@@ -27,10 +27,14 @@ pub struct Zuban {
 }
 
 impl Zuban {
-    pub fn start(cx: &App) -> Result<Self> {
-        let root = Url::from_directory_path(std::env::current_dir()?)
-            .map_err(|_| anyhow::anyhow!("Invalid project path"))?;
-        let uri = root.join("untitled.py")?.to_string();
+    pub fn start(path: Option<&std::path::Path>, cx: &App) -> Result<Self> {
+        let path = match path {
+            Some(path) => path.to_owned(),
+            None => std::env::current_dir()?.join("untitled.py"),
+        };
+        let file = Url::from_file_path(path).map_err(|_| anyhow::anyhow!("Invalid file path"))?;
+        let root = file.join(".")?;
+        let uri = file.to_string();
         let (requests, receiver) = channel::unbounded::<Request>();
         let document = uri.clone();
         let worker = cx.background_spawn(async move {
@@ -39,9 +43,11 @@ impl Zuban {
             }
         });
         let mut worker = Some(worker);
-        let shutdown = requests.clone();
+        let shutdown = requests.downgrade();
         cx.on_app_quit(move |_| {
-            shutdown.close();
+            if let Some(requests) = shutdown.upgrade() {
+                requests.close();
+            }
             worker.take().unwrap_or_else(|| gpui::Task::ready(()))
         })
         .detach();

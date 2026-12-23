@@ -1,4 +1,4 @@
-use std::{io, process::Stdio};
+use std::{io, process::Stdio, time::Instant};
 
 use anyhow::{Context, Result};
 use smol::{
@@ -37,6 +37,7 @@ pub async fn run(
     } else {
         command.arg("-");
     }
+    let mut started = Instant::now();
     let mut child = command
         .env("PYTHONIOENCODING", "utf-8")
         .stdin(Stdio::piped())
@@ -67,7 +68,9 @@ pub async fn run(
         {
             bytes.truncate(output.len());
             show(String::from_utf8_lossy(&bytes).into_owned(), true);
+            let paused = Instant::now();
             let command = commands.recv().await?;
+            started += paused.elapsed();
             stdin.write_all(command.as_bytes()).await?;
         } else {
             show(String::from_utf8_lossy(&bytes).into_owned(), false);
@@ -75,7 +78,12 @@ pub async fn run(
     }
     let status = child.status().await?;
     Ok(if status.success() {
-        "Finished".into()
+        let elapsed = started.elapsed();
+        if elapsed.as_secs() == 0 {
+            format!("Ran in {} ms", elapsed.as_millis())
+        } else {
+            format!("Ran in {:.2} s", elapsed.as_secs_f64())
+        }
     } else {
         status.to_string()
     })
@@ -87,7 +95,7 @@ fn captures_prints_and_tracebacks_in_order() {
     let status = smol::block_on(run("print('hello 🐍')\n1/0", None, |s, _| output = s)).unwrap();
     assert!(output.starts_with("hello 🐍\nTraceback"));
     assert!(output.contains("ZeroDivisionError"));
-    assert_ne!(status, "Finished");
+    assert!(!status.starts_with("Ran in "));
 }
 
 #[test]
@@ -99,7 +107,7 @@ fn debug_steps_and_inspects_locals() {
     drop(tx);
     let mut output = String::new();
     let status = smol::block_on(run("x = 41\nprint(x + 1)", Some(rx), |s, _| output = s)).unwrap();
-    assert_eq!(status, "Finished", "{output}");
+    assert!(status.starts_with("Ran in "), "{status}: {output}");
     assert!(
         output.contains("-> x = 41") && output.contains("'x': 41") && output.ends_with("42\n"),
         "{output}"

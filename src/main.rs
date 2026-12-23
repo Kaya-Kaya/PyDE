@@ -1,8 +1,11 @@
+mod document;
 mod providers;
 mod python;
 mod zuban;
 
-use std::{rc::Rc, time::Duration};
+use std::{path::PathBuf, rc::Rc, time::Duration};
+
+use document::Document;
 
 use gpui::{
     App, AppContext, Bounds, Context, Entity, InteractiveElement, IntoElement, KeyBinding,
@@ -21,6 +24,8 @@ use lsp_types::{Diagnostic, DiagnosticSeverity, SignatureHelp};
 use serde::Deserialize;
 use zuban::Zuban;
 
+gpui::actions!(pyde, [Save]);
+
 #[derive(Deserialize)]
 struct Report {
     items: Vec<Diagnostic>,
@@ -28,6 +33,10 @@ struct Report {
 
 struct Workspace {
     editor: Entity<EditorState>,
+    document: Document,
+    client: Option<Rc<Zuban>>,
+    save_error: Option<String>,
+    choosing_path: bool,
     output: SharedString,
     run_status: String,
     run_task: Option<Task<()>>,
@@ -41,11 +50,19 @@ struct Workspace {
 }
 
 impl Workspace {
-    fn empty(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let editor = cx.new(|cx| EditorState::new(window, cx).language("python"));
+    fn with_document(document: Document, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let editor = cx.new(|cx| {
+            EditorState::new(window, cx)
+                .language("python")
+                .default_value(document.saved.to_string())
+        });
         editor.update(cx, |editor, cx| editor.focus(window, cx));
         Self {
             editor,
+            document,
+            client: None,
+            save_error: None,
+            choosing_path: false,
             output: "Run your code to see output here.".into(),
             run_status: String::new(),
             run_task: None,
@@ -59,39 +76,112 @@ impl Workspace {
         }
     }
 
-    fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let mut workspace = Self::empty(window, cx);
-        let editor = workspace.editor.clone();
-        let Ok(client) = Zuban::start(cx) else {
-            workspace.status = "Zuban: invalid project path".into();
-            return workspace;
+    fn connect(&mut self, cx: &mut Context<Self>) {
+        let Ok(client) = Zuban::start(self.document.path.as_deref(), cx) else {
+            self.status = "Zuban: invalid project path".into();
+            return;
         };
         let client = Rc::new(client);
-        editor.update(cx, |editor, _| {
+        self.editor.update(cx, |editor, _| {
             let lsp = editor.lsp_mut();
             lsp.completion_provider = Some(client.clone());
             lsp.hover_provider = Some(client.clone());
             lsp.definition_provider = Some(client.clone());
         });
-        workspace.check(&client, cx);
-        let changes = client.clone();
-        cx.subscribe(&editor, move |this, _, event, cx| {
+        self.check(&client, cx);
+        self.client = Some(client);
+    }
+
+    fn new(document: Document, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let mut workspace = Self::with_document(document, window, cx);
+        workspace.connect(cx);
+        let editor = &workspace.editor;
+        cx.subscribe(editor, |this, _, event, cx| {
             if matches!(event, InputEvent::Change) {
-                this.check(&changes, cx);
-                this.signature_help(&changes, cx);
+                cx.notify();
+                if let Some(client) = this.client.clone() {
+                    this.check(&client, cx);
+                    this.signature_help(&client, cx);
+                }
             }
         })
         .detach();
         let mut cursor = editor.read(cx).cursor();
-        cx.observe(&editor, move |this, editor, cx| {
+        cx.observe(editor, move |this, editor, cx| {
             let next = editor.read(cx).cursor();
             if next != cursor {
                 cursor = next;
-                this.signature_help(&client, cx);
+                if let Some(client) = this.client.clone() {
+                    this.signature_help(&client, cx);
+                }
             }
         })
         .detach();
         workspace
+    }
+
+    fn save(&mut self, _: &Save, _: &mut Window, cx: &mut Context<Self>) {
+        if self.choosing_path {
+            return;
+        }
+        if let Some(path) = self.document.path.clone() {
+            self.save_to(path, cx);
+            return;
+        }
+        self.choosing_path = true;
+        let directory = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+        let prompt = cx.prompt_for_new_path(&directory, Some("untitled.py"));
+        cx.spawn(async move |this, cx| {
+            let result = prompt.await.map_err(anyhow::Error::from).flatten();
+            let _ = this.update(cx, |this, cx| {
+                this.choosing_path = false;
+                match result {
+                    Ok(Some(path)) => this.save_to(path, cx),
+                    Ok(None) => (),
+                    Err(err) => this.save_error = Some(format!("Save failed: {err}")),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn save_to(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        let first_save = self.document.path.is_none();
+        match self.document.save(path, self.editor.read(cx).text()) {
+            Ok(()) => {
+                self.save_error = None;
+                if first_save {
+                    self.connect(cx);
+                }
+            }
+            Err(err) => self.save_error = Some(format!("Save failed: {err}")),
+        }
+        cx.notify();
+    }
+
+    fn file_status(&self, cx: &App) -> impl IntoElement {
+        let name = self
+            .document
+            .path
+            .as_deref()
+            .and_then(|p| p.file_name())
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "Untitled".into());
+        div()
+            .flex()
+            .gap_2()
+            .child(name)
+            .children(
+                self.document
+                    .is_dirty(self.editor.read(cx).text())
+                    .then(|| div().text_color(cx.theme().yellow).child("● Unsaved")),
+            )
+            .children(
+                self.save_error
+                    .clone()
+                    .map(|err| div().text_color(cx.theme().red).child(err)),
+            )
     }
 
     fn toggle_run(&mut self, debug: bool, cx: &mut Context<Self>) {
@@ -327,6 +417,7 @@ impl Render for Workspace {
             .size_full()
             .flex()
             .flex_col()
+            .on_action(cx.listener(Self::save))
             .capture_action(cx.listener(|this, _: &IndentInline, window, cx| {
                 if this.editor.read(cx).completion_menu_state().open {
                     cx.stop_propagation();
@@ -365,41 +456,81 @@ impl Render for Workspace {
                             .overflow_hidden()
                             .child(self.signature.clone())
                     }))
-                    .child(self.status.clone()),
+                    .child(
+                        div()
+                            .flex()
+                            .justify_between()
+                            .child(self.file_status(cx))
+                            .child(self.status.clone()),
+                    ),
             )
     }
 }
 
-fn main() {
+fn bind_keys(cx: &mut App) {
+    cx.bind_keys([
+        KeyBinding::new("cmd-s", Save, None),
+        KeyBinding::new("ctrl-s", Save, None),
+        KeyBinding::new("ctrl-space", ShowCompletions, Some("Input")),
+        KeyBinding::new("f12", GoToDefinition, Some("Input")),
+    ]);
+}
+
+fn main() -> anyhow::Result<()> {
+    let document = Document::from_args()?;
     application()
         .with_quit_mode(QuitMode::LastWindowClosed)
-        .run(|cx: &mut App| {
+        .run(move |cx: &mut App| {
             gpui_component::init(cx);
-            cx.bind_keys([
-                KeyBinding::new("ctrl-space", ShowCompletions, Some("Input")),
-                KeyBinding::new("f12", GoToDefinition, Some("Input")),
-            ]);
+            bind_keys(cx);
             let bounds = Bounds::centered(None, size(px(960.0), px(620.0)), cx);
             cx.open_window(
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
                     ..Default::default()
                 },
-                |window, cx| {
-                    let workspace = cx.new(|cx| Workspace::new(window, cx));
+                move |window, cx| {
+                    let workspace = cx.new(|cx| Workspace::new(document, window, cx));
                     cx.new(|cx| Root::new(workspace, window, cx))
                 },
             )
             .detach_and_log_err(cx);
             cx.activate(true);
         });
+    Ok(())
+}
+
+#[cfg(test)]
+#[gpui::test]
+fn save_focused_editor(cx: &mut gpui::TestAppContext) {
+    cx.update(gpui_component::init);
+    cx.update(bind_keys);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("test.py");
+    std::fs::write(&path, "x = 1\n").unwrap();
+    let document = Document::open(&path).unwrap();
+    let (view, cx) =
+        cx.add_window_view(move |window, cx| Workspace::with_document(document, window, cx));
+    let dirty = |workspace: &Workspace, cx: &App| {
+        workspace
+            .document
+            .is_dirty(workspace.editor.read(cx).text())
+    };
+    assert!(!view.read_with(cx, dirty));
+    cx.simulate_keystrokes("a");
+    assert!(view.read_with(cx, dirty));
+    cx.simulate_keystrokes("cmd-s");
+    cx.run_until_parked();
+    assert!(!view.read_with(cx, dirty));
+    assert_eq!(std::fs::read_to_string(path).unwrap(), "ax = 1\n");
 }
 
 #[cfg(test)]
 #[gpui::test]
 fn tab_accepts_selection_then_indents(cx: &mut gpui::TestAppContext) {
     cx.update(gpui_component::init);
-    let (view, cx) = cx.add_window_view(Workspace::empty);
+    let (view, cx) =
+        cx.add_window_view(|window, cx| Workspace::with_document(Document::default(), window, cx));
     let editor = view.read_with(cx, |view, _| view.editor.clone());
     cx.update(|window, cx| {
         editor.update(cx, |editor, cx| {

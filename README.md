@@ -1,13 +1,20 @@
 # Pyde
 
-Run `cargo run` from the project directory. Pyde starts `zuban server` from
+Open a UTF-8 Python file with `cargo run -- path/to/script.py` or `pyde path/to/script.py`.
+Run `cargo run` without a path to start with an untitled buffer.
+
+Press **Cmd+S** or **Ctrl+S** to save. For an untitled buffer, choose a location
+in the save dialog. **● Unsaved** appears beside the filename until you save
+or undo back to the saved text.
+
+Pyde starts `zuban server` from
 `PATH`, falling back to `uvx zuban==0.11.2 server` (which can download Zuban
 on first use). To install the server directly, run `uv tool install zuban`.
 If the server is unavailable, the editor still works and shows its status below.
 
 Tree-sitter highlights Python syntax as you type, even when Zuban is offline.
-The Python buffer is in memory. Zuban sees it as `untitled.py` in the working
-directory; Pyde does not read or write that file.
+Zuban uses the file's directory as its project root. Untitled buffers use a
+virtual `untitled.py` in the working directory until their first save.
 
 Click **▶** at the top right to execute the current buffer with `python3`
 in the working directory. Output and tracebacks appear in the right pane.
