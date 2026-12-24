@@ -1,11 +1,13 @@
 mod document;
 mod providers;
 mod python;
+mod ruff;
 mod zuban;
 
 use std::{path::PathBuf, rc::Rc, time::Duration};
 
 use document::Document;
+use gpui::prelude::FluentBuilder;
 
 use gpui::{
     App, AppContext, Bounds, Context, Entity, InteractiveElement, IntoElement, KeyBinding,
@@ -15,7 +17,9 @@ use gpui::{
 use gpui_component::{
     ActiveTheme, Root,
     input::{
-        Editor, EditorState, Enter, GoToDefinition, IndentInline, InputEvent, ShowCompletions,
+        Backspace, Editor, EditorState, Enter, GoToDefinition, IndentInline, InputEvent,
+        InputHitArea, RangeDecoration, RangeDecorationCollection, RangeDecorationStyle, RopeExt,
+        ShowCompletions,
     },
     tooltip::Tooltip,
 };
@@ -43,6 +47,10 @@ struct Workspace {
     debug_commands: Option<smol::channel::Sender<&'static str>>,
     paused: bool,
     output_scroll: ScrollHandle,
+    problems_scroll: ScrollHandle,
+    hovered_problem: Option<usize>,
+    preview_row: Option<usize>,
+    problem_highlight: RangeDecorationCollection,
     status: String,
     signature: String,
     diagnostics_task: Task<()>,
@@ -56,7 +64,10 @@ impl Workspace {
                 .language("python")
                 .default_value(document.saved.to_string())
         });
-        editor.update(cx, |editor, cx| editor.focus(window, cx));
+        let problem_highlight = editor.update(cx, |editor, cx| {
+            editor.focus(window, cx);
+            editor.create_range_decorations_collection(Vec::new(), cx)
+        });
         Self {
             editor,
             document,
@@ -69,7 +80,11 @@ impl Workspace {
             debug_commands: None,
             paused: false,
             output_scroll: ScrollHandle::new(),
-            status: "Starting Zuban…".into(),
+            problems_scroll: ScrollHandle::new(),
+            hovered_problem: None,
+            preview_row: None,
+            problem_highlight,
+            status: "Starting Zuban and Ruff…".into(),
             signature: String::new(),
             diagnostics_task: Task::ready(()),
             signature_task: Task::ready(()),
@@ -78,7 +93,8 @@ impl Workspace {
 
     fn connect(&mut self, cx: &mut Context<Self>) {
         let Ok(client) = Zuban::start(self.document.path.as_deref(), cx) else {
-            self.status = "Zuban: invalid project path".into();
+            self.client = None;
+            self.check(cx);
             return;
         };
         let client = Rc::new(client);
@@ -88,8 +104,8 @@ impl Workspace {
             lsp.hover_provider = Some(client.clone());
             lsp.definition_provider = Some(client.clone());
         });
-        self.check(&client, cx);
         self.client = Some(client);
+        self.check(cx);
     }
 
     fn new(document: Document, window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -99,8 +115,8 @@ impl Workspace {
         cx.subscribe(editor, |this, _, event, cx| {
             if matches!(event, InputEvent::Change) {
                 cx.notify();
+                this.check(cx);
                 if let Some(client) = this.client.clone() {
-                    this.check(&client, cx);
                     this.signature_help(&client, cx);
                 }
             }
@@ -108,6 +124,10 @@ impl Workspace {
         .detach();
         let mut cursor = editor.read(cx).cursor();
         cx.observe(editor, move |this, editor, cx| {
+            // Keep native squiggles, but show diagnostics only in the Problems pane.
+            if editor.read(cx).diagnostic_popover().is_some() {
+                editor.update(cx, |editor, cx| editor.clear_diagnostic_popover(cx));
+            }
             let next = editor.read(cx).cursor();
             if next != cursor {
                 cursor = next;
@@ -329,43 +349,215 @@ impl Workspace {
                     .whitespace_nowrap()
                     .child(self.output.clone()),
             )
+            .children(self.problems_pane(cx))
     }
 
-    fn check(&mut self, client: &Zuban, cx: &mut Context<Self>) {
-        let client = client.clone();
+    fn problem_at(editor: &EditorState, position: gpui::Point<gpui::Pixels>) -> Option<usize> {
+        let diagnostics = editor.diagnostics()?;
+        if diagnostics.is_empty() {
+            return None;
+        }
+        let hit = editor.hit_test(position)?;
+        let InputHitArea::Text { offset, .. } = hit.area else {
+            return None;
+        };
+        if hit.spacer || offset > editor.text().len() {
+            return None;
+        }
+        // A hit is the nearest insertion point. The pointer can be over the
+        // character on either side of it, including the last one in a range.
+        let caret = editor.range_to_bounds(&(offset..offset))?;
+        let offset = if position.y < caret.top() || position.x < caret.left() {
+            editor.text().floor_char_boundary(offset.checked_sub(1)?)
+        } else {
+            offset
+        };
+        diagnostics
+            .iter()
+            .position(|entry| entry.range.contains(&offset))
+    }
+
+    fn hover_problem(&mut self, next: Option<usize>, cx: &mut Context<Self>) {
+        if next != self.hovered_problem {
+            self.hovered_problem = next;
+            if let Some(index) = next {
+                self.problems_scroll.scroll_to_item(index);
+            }
+            cx.notify();
+        }
+    }
+
+    fn problem_tracker(&self, cx: &Context<Self>) -> impl IntoElement {
+        let workspace = cx.weak_entity();
+        let editor = self.editor.clone();
+        let hovered = self.hovered_problem;
+        gpui::canvas(
+            |_, _, _| (),
+            move |_, _, window, cx| {
+                // Recheck after layout, even if diagnostics or scrolling changed
+                // underneath a stationary pointer.
+                let next = Self::problem_at(editor.read(cx), window.mouse_position());
+                if next != hovered {
+                    let workspace = workspace.clone();
+                    cx.defer(move |cx| {
+                        let _ = workspace.update(cx, |this, cx| this.hover_problem(next, cx));
+                    });
+                }
+                // Capture before the editor or its overlays handle the event.
+                let exit = workspace.clone();
+                window.on_mouse_event(move |_: &gpui::MouseExitEvent, phase, _, cx| {
+                    if phase == gpui::DispatchPhase::Capture {
+                        let _ = exit.update(cx, |this, cx| this.hover_problem(None, cx));
+                    }
+                });
+                window.on_mouse_event(move |event: &gpui::MouseMoveEvent, phase, _, cx| {
+                    if phase == gpui::DispatchPhase::Capture {
+                        let next = Self::problem_at(editor.read(cx), event.position);
+                        let _ = workspace.update(cx, |this, cx| this.hover_problem(next, cx));
+                    }
+                });
+            },
+        )
+        .absolute()
+        .size_full()
+    }
+
+    fn preview_problem(&mut self, index: Option<usize>, cx: &mut Context<Self>) {
+        use gpui_component::highlighter::DiagnosticSeverity as Severity;
+
+        let entry = index.and_then(|i| self.editor.read(cx).diagnostics()?.iter().nth(i));
+        let Some(entry) = entry else {
+            self.preview_row = None;
+            self.problem_highlight.clear(cx);
+            return;
+        };
+        let color = match entry.diagnostic.severity {
+            Severity::Error => cx.theme().red,
+            Severity::Warning => cx.theme().yellow,
+            _ => cx.theme().muted_foreground,
+        };
+        let highlight = RangeDecoration::new(entry.range.clone())
+            .with_style(RangeDecorationStyle::Fill)
+            .with_color(color.opacity(0.25));
+        self.preview_row = index;
+        self.problem_highlight.set(vec![highlight], cx);
+    }
+
+    fn problems_pane(&self, cx: &Context<Self>) -> Option<impl IntoElement> {
+        use gpui_component::highlighter::DiagnosticSeverity as Severity;
+
+        let diagnostics = self.editor.read(cx).diagnostics()?;
+        if diagnostics.is_empty() {
+            return None;
+        }
+        let rows = diagnostics.iter().enumerate().map(|(index, entry)| {
+            let diagnostic = &entry.diagnostic;
+            let start = diagnostic.range.start;
+            let (label, color) = match diagnostic.severity {
+                Severity::Error => ("Error", cx.theme().red),
+                Severity::Warning => ("Warning", cx.theme().yellow),
+                Severity::Info => ("Info", cx.theme().muted_foreground),
+                Severity::Hint => ("Hint", cx.theme().muted_foreground),
+            };
+            let hover = cx.theme().secondary;
+            div()
+                .id(("problem", index))
+                .cursor_pointer()
+                .px_3()
+                .py_2()
+                .when(self.hovered_problem == Some(index), |row| {
+                    row.bg(color.opacity(0.14)).border_l_2().border_color(color)
+                })
+                .hover(move |style| style.bg(hover))
+                .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                    if *hovered {
+                        this.preview_problem(Some(index), cx);
+                    } else if this.preview_row == Some(index) {
+                        this.preview_problem(None, cx);
+                    }
+                }))
+                .child(div().text_xs().text_color(color).child(format!(
+                    "{label} · Ln {}, Col {}",
+                    start.line + 1,
+                    start.character + 1
+                )))
+                .child(diagnostic.message.clone())
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.editor.update(cx, |editor, cx| {
+                        editor.set_cursor_position(start, window, cx);
+                        editor.focus(window, cx);
+                    });
+                }))
+        });
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .max_h(relative(0.4))
+                .border_t_1()
+                .border_color(cx.theme().border)
+                .child(div().flex_shrink_0().p_2().child("Problems"))
+                .child(
+                    div()
+                        .id("problems")
+                        .track_scroll(&self.problems_scroll)
+                        .min_h_0()
+                        .overflow_y_scroll()
+                        .children(rows),
+                ),
+        )
+    }
+
+    fn check(&mut self, cx: &mut Context<Self>) {
+        let client = self.client.clone();
+        let path = self.document.path.clone();
         let text = self.editor.read(cx).text().clone();
         self.diagnostics_task = cx.spawn(async move |this, cx| {
             smol::Timer::after(Duration::from_millis(180)).await;
-            let report = client
-                .request::<Report>("textDocument/diagnostic", text.clone(), None)
-                .await;
+            // Spawn from the UI thread: macOS dispatch workers mask SIGCHLD,
+            // which can leave uvx waiting forever after Ruff exits.
+            let source = text.to_string();
+            let lint = smol::future::race(ruff::check(path.as_deref(), &source), async {
+                smol::Timer::after(Duration::from_secs(10)).await;
+                anyhow::bail!("Ruff timed out")
+            });
+            let report = async {
+                let client = client
+                    .as_ref()
+                    .ok_or_else(|| anyhow::anyhow!("Invalid project path"))?;
+                client
+                    .request::<Report>("textDocument/diagnostic", text.clone(), None)
+                    .await
+            };
+            let (report, lint) = smol::future::zip(report, lint).await;
             let _ = this.update(cx, |this, cx| {
                 if this.editor.read(cx).text() != &text {
                     return;
                 }
-                let items = match report {
-                    Ok(mut report) => {
-                        report.items.sort_by_key(|d| d.range.start);
-                        let count = |severity| {
-                            report
-                                .items
-                                .iter()
-                                .filter(|d| d.severity == Some(severity))
-                                .count()
-                        };
-                        this.status = format!(
-                            "Zuban   Errors: {}   Warnings: {}",
-                            count(DiagnosticSeverity::ERROR),
-                            count(DiagnosticSeverity::WARNING)
-                        );
-                        report.items
-                    }
-                    Err(err) => {
-                        eprintln!("Diagnostics: {err:#}");
-                        this.status = "Zuban unavailable · check zuban or uvx on PATH".into();
-                        Vec::new()
-                    }
+                let mut status = Vec::new();
+                let mut fallback = |name, err: anyhow::Error| {
+                    eprintln!("{name}: {err:#}");
+                    status.push(format!("{name} unavailable"));
+                    Vec::new()
                 };
+                let items = ruff::merge(
+                    report
+                        .map(|r| r.items)
+                        .unwrap_or_else(|err| fallback("Zuban", err)),
+                    lint.unwrap_or_else(|err| fallback("Ruff", err)),
+                );
+                let count = |severity| {
+                    items
+                        .iter()
+                        .filter(|d| d.severity == Some(severity))
+                        .count()
+                };
+                status.push(format!(
+                    "Errors: {}   Warnings: {}",
+                    count(DiagnosticSeverity::ERROR),
+                    count(DiagnosticSeverity::WARNING)
+                ));
+                this.status = status.join(" · ");
                 this.editor.update(cx, |editor, cx| {
                     if let Some(set) = editor.diagnostics_mut() {
                         set.reset(&text);
@@ -373,6 +565,9 @@ impl Workspace {
                         cx.notify();
                     }
                 });
+                if this.preview_row.is_some() {
+                    this.preview_problem(this.preview_row, cx);
+                }
                 cx.notify();
             });
         });
@@ -411,6 +606,33 @@ impl Workspace {
     }
 }
 
+// Expand the deletion before GPUI handles Backspace so it remains one undoable edit.
+fn select_soft_indent(editor: &mut EditorState, cx: &mut Context<EditorState>) {
+    let tab = editor.indent_tab_size();
+    if tab.hard_tabs
+        || tab.tab_size < 2
+        || !editor.selected_range().is_empty()
+        || editor.selections().len() != 1
+    {
+        return;
+    }
+    let cursor = editor.cursor();
+    let text = editor.text();
+    let start = cursor - text.offset_to_point(cursor).column;
+    let mut spaces = 0;
+    for ch in text.slice(start..cursor).chars() {
+        match ch {
+            ' ' => spaces += 1,
+            '\t' => spaces = 0,
+            _ => return,
+        }
+    }
+    if spaces > 1 {
+        let count = (spaces - 1) % tab.tab_size + 1;
+        editor.set_selected_range(cursor - count..cursor, cx);
+    }
+}
+
 impl Render for Workspace {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div()
@@ -418,6 +640,9 @@ impl Render for Workspace {
             .flex()
             .flex_col()
             .on_action(cx.listener(Self::save))
+            .capture_action(cx.listener(|this, _: &Backspace, _, cx| {
+                this.editor.update(cx, select_soft_indent);
+            }))
             .capture_action(cx.listener(|this, _: &IndentInline, window, cx| {
                 if this.editor.read(cx).completion_menu_state().open {
                     cx.stop_propagation();
@@ -440,7 +665,8 @@ impl Render for Workspace {
                             .flex_1()
                             .min_w_0()
                             .h_full()
-                            .child(Editor::new(&self.editor).h(relative(1.)).appearance(false)),
+                            .child(Editor::new(&self.editor).h(relative(1.)).appearance(false))
+                            .child(self.problem_tracker(cx)),
                     )
                     .child(self.output_pane(cx)),
             )
@@ -502,6 +728,64 @@ fn main() -> anyhow::Result<()> {
 
 #[cfg(test)]
 #[gpui::test]
+fn hover_tracks_both_halves_of_a_single_character(cx: &mut gpui::TestAppContext) {
+    cx.update(gpui_component::init);
+    let (view, cx) =
+        cx.add_window_view(|window, cx| Workspace::with_document(Document::default(), window, cx));
+    cx.simulate_input("abc x");
+    let editor = view.read_with(cx, |workspace, _| workspace.editor.clone());
+    let draw = |cx: &mut gpui::VisualTestContext, starts: &[u32]| {
+        cx.update(|window, cx| {
+            editor.update(cx, |editor, cx| {
+                let text = editor.text().clone();
+                let set = editor.diagnostics_mut().unwrap();
+                set.reset(&text);
+                for &col in starts {
+                    set.push(Diagnostic {
+                        range: lsp_types::Range::new(
+                            lsp_types::Position::new(0, col),
+                            lsp_types::Position::new(0, col + 1),
+                        ),
+                        severity: Some(DiagnosticSeverity::ERROR),
+                        message: "Unknown name".into(),
+                        ..Default::default()
+                    });
+                }
+                cx.notify();
+            });
+            view.update(cx, |_, cx| cx.notify());
+            window.draw(cx).clear(cx);
+        });
+        cx.run_until_parked();
+    };
+    draw(cx, &[4]);
+    let bounds = editor.read_with(cx, |editor, _| editor.range_to_bounds(&(4..5)).unwrap());
+    let hovered = |view: &Workspace, _: &App| view.hovered_problem;
+    for x in [bounds.left() + px(1.), bounds.right() - px(1.)] {
+        cx.simulate_mouse_move(gpui::point(x, bounds.center().y), None, Default::default());
+        assert_eq!(view.read_with(cx, hovered), Some(0));
+    }
+    draw(cx, &[0, 4]);
+    assert_eq!(view.read_with(cx, hovered), Some(1));
+    let highlights = |view: &Workspace, cx: &App| view.problem_highlight.get_ranges(cx);
+    for (index, range) in [(0, 0..1), (1, 4..5)] {
+        let row = view.read_with(cx, |view, _| {
+            view.problems_scroll.bounds_for_item(index).unwrap()
+        });
+        cx.simulate_mouse_move(row.center(), None, Default::default());
+        assert_eq!(view.read_with(cx, highlights), vec![range]);
+    }
+    cx.simulate_mouse_move(
+        gpui::point(bounds.right() + px(4.), bounds.center().y),
+        None,
+        Default::default(),
+    );
+    assert_eq!(view.read_with(cx, hovered), None);
+    assert!(view.read_with(cx, highlights).is_empty());
+}
+
+#[cfg(test)]
+#[gpui::test]
 fn save_focused_editor(cx: &mut gpui::TestAppContext) {
     cx.update(gpui_component::init);
     cx.update(bind_keys);
@@ -552,4 +836,14 @@ fn tab_accepts_selection_then_indents(cx: &mut gpui::TestAppContext) {
     cx.run_until_parked();
     let value = editor.read_with(cx, |e, _| e.value().to_string());
     assert!(value.len() > 5 && value.trim() == "print");
+    cx.simulate_keystrokes("backspace");
+    assert_eq!(editor.read_with(cx, |e, _| e.text().len()), value.len() - 1);
+    cx.simulate_keystrokes("enter tab tab backspace");
+    let indent = editor.read_with(cx, |e, _| e.indent_tab_size().tab_size);
+    assert_eq!(
+        editor.read_with(cx, |e, _| e.value().split('\n').next_back().unwrap().len()),
+        indent
+    );
+    cx.simulate_keystrokes("backspace");
+    assert!(editor.read_with(cx, |e, _| e.value().ends_with('\n')));
 }

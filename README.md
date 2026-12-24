@@ -12,6 +12,12 @@ Pyde starts `zuban server` from
 on first use). To install the server directly, run `uv tool install zuban`.
 If the server is unavailable, the editor still works and shows its status below.
 
+Pyde also runs `ruff check` on the unsaved buffer after a short typing pause.
+It uses `ruff` on `PATH` or `uvx ruff==0.17.8` (downloaded on first use).
+Ruff checks for unused imports and locals, shadowed built-ins, suspicious code,
+and long lines. It uses the file path for configuration and applies no fixes.
+The Problems panel shows severity, location, and message.
+
 Tree-sitter highlights Python syntax as you type, even when Zuban is offline.
 Zuban uses the file's directory as its project root. Untitled buffers use a
 virtual `untitled.py` in the working directory until their first save.
@@ -27,10 +33,11 @@ the paused line. **Step** enters a function call, **Next** steps over it,
 
 - Type a name or `.` to see suggestions, or press **Ctrl+Space**. Use the arrow
   keys and **Tab** to accept. **Esc** dismisses the menu. Tab otherwise indents.
-- Red squiggles mark errors and yellow squiggles mark warnings. Hover over a
-  squiggle for details or over a symbol for type information.
+- Red squiggles mark errors and yellow squiggles mark warnings. Click a message
+  in **Problems** below Output to jump to its location. Hover over a symbol for
+  type information.
 - Inside a call, the signature and active argument appear above the diagnostic counts.
 - Press **F12** on a symbol to jump to its definition in the current buffer.
 
 `cargo test` runs the editor and Python runner tests. `cargo test -- --include-ignored` also runs
-the live language-server test using the same Zuban launch options.
+the live Zuban and Ruff integration test using the same launch options.

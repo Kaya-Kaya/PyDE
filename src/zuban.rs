@@ -278,6 +278,23 @@ mod tests {
                 .request("textDocument/diagnostic", Rope::from("print(1)"), None)
                 .await?;
             assert!(fixed.items.is_empty());
+            let source =
+                "import os\n\n\ndef example():\n    unused = 42\n    return missing_name\n";
+            let report: crate::Report = client
+                .request("textDocument/diagnostic", Rope::from(source), None)
+                .await?;
+            let lint = crate::ruff::check(None, source).await?;
+            let items = crate::ruff::merge(report.items, lint);
+            let codes: Vec<_> = items.iter().map(|d| (d.code.clone(), d.severity)).collect();
+            use lsp_types::{DiagnosticSeverity as Severity, NumberOrString::String as Code};
+            assert_eq!(
+                codes,
+                vec![
+                    (Some(Code("F401".into())), Some(Severity::WARNING)),
+                    (Some(Code("F841".into())), Some(Severity::WARNING)),
+                    (Some(Code("name-defined".into())), Some(Severity::ERROR)),
+                ]
+            );
             drop(client);
             worker.await
         })
