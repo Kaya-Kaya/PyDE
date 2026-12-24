@@ -10,21 +10,22 @@ use document::Document;
 use gpui::prelude::FluentBuilder;
 
 use gpui::{
-    App, AppContext, Bounds, Context, Entity, InteractiveElement, IntoElement, KeyBinding,
-    ParentElement, QuitMode, Render, ScrollHandle, SharedString, StatefulInteractiveElement,
-    Styled, Task, TaskExt, Window, WindowBounds, WindowOptions, div, px, relative, rgb, size,
+    App, AppContext, AvailableSpace, Bounds, Context, Entity, Focusable, InteractiveElement,
+    IntoElement, KeyBinding, ParentElement, QuitMode, Render, ScrollHandle, SharedString,
+    StatefulInteractiveElement, Styled, Task, TaskExt, Window, WindowBounds, WindowOptions, div,
+    px, relative, rgb, size,
 };
 use gpui_component::{
-    ActiveTheme, Root,
+    ActiveTheme, Root, ThemeStyled,
     input::{
-        Backspace, Editor, EditorState, Enter, GoToDefinition, IndentInline, InputEvent,
+        Backspace, Editor, EditorState, Enter, Escape, GoToDefinition, IndentInline, InputEvent,
         InputHitArea, RangeDecoration, RangeDecorationCollection, RangeDecorationStyle, RopeExt,
         ShowCompletions,
     },
     tooltip::Tooltip,
 };
 use gpui_platform::application;
-use lsp_types::{Diagnostic, DiagnosticSeverity, SignatureHelp};
+use lsp_types::{Diagnostic, DiagnosticSeverity, ParameterLabel, SignatureHelp};
 use serde::Deserialize;
 use zuban::Zuban;
 
@@ -33,6 +34,204 @@ gpui::actions!(pyde, [Save]);
 #[derive(Deserialize)]
 struct Report {
     items: Vec<Diagnostic>,
+}
+
+#[derive(Default, PartialEq)]
+struct Signature {
+    label: String,
+    active: Option<std::ops::Range<usize>>,
+    documentation: Option<String>,
+}
+
+struct CallSite {
+    callee: usize,
+    last_argument_end: Option<usize>,
+}
+
+impl Signature {
+    async fn for_call(
+        client: &Zuban,
+        text: gpui_component::input::Rope,
+        cursor: usize,
+    ) -> Option<Self> {
+        let position = text.offset_to_position(cursor);
+        let mut help = client
+            .request::<Option<SignatureHelp>>("textDocument/signatureHelp", text.clone(), position)
+            .await
+            .ok()??;
+        // Zuban chooses an overload using only arguments up to the requested
+        // position. Ask again at the final argument, keeping the original
+        // response's per-overload active parameter for the actual caret.
+        let snapshot = text.clone();
+        let call = smol::unblock(move || Self::call_site(&snapshot.to_string(), cursor)).await;
+        if help.signatures.len() > 1 {
+            if let Some(end) = call.as_ref().and_then(|call| call.last_argument_end)
+                && end > cursor
+                && let Ok(Some(full)) = client
+                    .request::<Option<SignatureHelp>>(
+                        "textDocument/signatureHelp",
+                        text.clone(),
+                        text.offset_to_position(end),
+                    )
+                    .await
+                && let Some(selected) = full
+                    .signatures
+                    .get(full.active_signature.unwrap_or(0) as usize)
+                && let Some(index) = help
+                    .signatures
+                    .iter()
+                    .position(|sig| sig.label == selected.label)
+            {
+                help.active_signature = Some(index as u32);
+            }
+        }
+        let mut signature = Self::from_help(help)?;
+        if signature.documentation.is_none()
+            && let Some(call) = call
+            && let Ok(Some(hover)) = client.documented_hover(text, call.callee).await
+        {
+            signature.documentation = providers::hover_docs(&hover).map(str::to_owned);
+        }
+        Some(signature)
+    }
+
+    fn call_site(source: &str, cursor: usize) -> Option<CallSite> {
+        let mut parser = tree_sitter::Parser::new();
+        parser
+            .set_language(&tree_sitter_python::LANGUAGE.into())
+            .ok()?;
+        let tree = parser.parse(source, None)?;
+        let mut node = tree
+            .root_node()
+            .descendant_for_byte_range(cursor.checked_sub(1)?, cursor)?;
+        while node.kind() != "argument_list" || node.end_byte() <= cursor {
+            node = node.parent()?;
+        }
+        let function = node.parent()?.child_by_field_name("function")?;
+        let callee = function
+            .child_by_field_name("attribute")
+            .unwrap_or(function)
+            .start_byte();
+        let mut walk = node.walk();
+        let last_argument_end = node
+            .named_children(&mut walk)
+            .filter(|arg| !arg.is_extra() && !arg.is_missing())
+            .map(|arg| arg.end_byte())
+            .last();
+        Some(CallSite {
+            callee,
+            last_argument_end,
+        })
+    }
+
+    fn from_help(help: SignatureHelp) -> Option<Self> {
+        let sig = help
+            .signatures
+            .get(help.active_signature.unwrap_or(0) as usize)?;
+        let active = sig
+            .active_parameter
+            .or(help.active_parameter)
+            .and_then(|index| {
+                let parameter = sig.parameters.as_ref()?.get(index as usize)?;
+                let start = match &parameter.label {
+                    ParameterLabel::LabelOffsets([start, _]) => {
+                        // LSP signature offsets count UTF-16 units; GPUI styles byte ranges.
+                        let mut chars = sig.label.chars();
+                        let mut units = *start;
+                        while units > 0 {
+                            units = units.checked_sub(chars.next()?.len_utf16() as u32)?;
+                        }
+                        sig.label.len() - chars.as_str().len()
+                    }
+                    ParameterLabel::Simple(name) => sig.label.find(name)?,
+                };
+                Some(Self::parameter_range(&sig.label, start))
+            });
+        let (label, active) = Self::format_label(&sig.label, active);
+        Some(Self {
+            label,
+            active,
+            documentation: sig
+                .documentation
+                .as_ref()
+                .map(|docs| match docs {
+                    lsp_types::Documentation::String(text) => text.clone(),
+                    lsp_types::Documentation::MarkupContent(markup) => markup.value.clone(),
+                })
+                .filter(|docs| !docs.trim().is_empty()),
+        })
+    }
+
+    fn format_label(
+        label: &str,
+        active: Option<std::ops::Range<usize>>,
+    ) -> (String, Option<std::ops::Range<usize>>) {
+        let fallback = || (label.to_owned(), active.clone());
+        if label.chars().count() <= 56 || label.contains('\n') {
+            return fallback();
+        }
+        let prefix = label.find("def ").map_or(0, |i| i + 4);
+        let Some(open) = label[prefix..].find('(').map(|i| prefix + i) else {
+            return fallback();
+        };
+        let mut formatted = label[..=open].to_owned();
+        let mut highlight = None;
+        let mut pos = open + 1;
+        loop {
+            pos = label.len() - label[pos..].trim_start().len();
+            if label[pos..].starts_with(')') {
+                formatted.push('\n');
+                formatted.push_str(&label[pos..]);
+                return (formatted, highlight);
+            }
+            let range = Self::parameter_range(label, pos);
+            if range.is_empty() {
+                return fallback();
+            }
+            formatted.push_str("\n    ");
+            let start = formatted.len();
+            formatted.push_str(&label[range.clone()]);
+            if active.as_ref().is_some_and(|a| range.contains(&a.start)) {
+                highlight = Some(start..formatted.len());
+            }
+            pos = label.len() - label[range.end..].trim_start().len();
+            match label.as_bytes().get(pos) {
+                Some(b',') => {
+                    formatted.push(',');
+                    pos += 1;
+                }
+                Some(b')') => (),
+                _ => return fallback(),
+            }
+        }
+    }
+
+    fn parameter_range(label: &str, start: usize) -> std::ops::Range<usize> {
+        // Zuban identifies just the name. Include *args / **kwargs and scan
+        // past commas inside annotations, quoted defaults and nested calls.
+        let start = label[..start].trim_end_matches('*').len();
+        let mut depth = 0;
+        let mut quote = None;
+        let mut chars = label[start..].char_indices();
+        while let Some((i, ch)) = chars.next() {
+            if let Some(delimiter) = quote {
+                if ch == '\\' {
+                    chars.next();
+                } else if ch == delimiter {
+                    quote = None;
+                }
+                continue;
+            }
+            match ch {
+                '\'' | '"' => quote = Some(ch),
+                '(' | '[' | '{' => depth += 1,
+                ',' | ')' if depth == 0 => return start..label[..start + i].trim_end().len(),
+                ')' | ']' | '}' if depth > 0 => depth -= 1,
+                _ => {}
+            }
+        }
+        start..label.len()
+    }
 }
 
 struct Workspace {
@@ -52,7 +251,7 @@ struct Workspace {
     preview_row: Option<usize>,
     problem_highlight: RangeDecorationCollection,
     status: String,
-    signature: String,
+    signature: Signature,
     diagnostics_task: Task<()>,
     signature_task: Task<()>,
 }
@@ -85,7 +284,7 @@ impl Workspace {
             preview_row: None,
             problem_highlight,
             status: "Starting Zuban and Ruff…".into(),
-            signature: String::new(),
+            signature: Signature::default(),
             diagnostics_task: Task::ready(()),
             signature_task: Task::ready(()),
         }
@@ -392,11 +591,19 @@ impl Workspace {
         let editor = self.editor.clone();
         let hovered = self.hovered_problem;
         gpui::canvas(
-            |_, _, _| (),
-            move |_, _, window, cx| {
+            |bounds, window, _| window.insert_hitbox(bounds, gpui::HitboxBehavior::Normal),
+            move |_, hitbox, window, cx| {
+                // Global mouse listeners bypass popup occlusion unless we check
+                // the editor's hitbox before resolving the underlying text.
+                let problem_under_mouse = move |window: &Window, cx: &App| {
+                    if !hitbox.is_hovered(window) {
+                        return None;
+                    }
+                    Self::problem_at(editor.read(cx), window.mouse_position())
+                };
                 // Recheck after layout, even if diagnostics or scrolling changed
                 // underneath a stationary pointer.
-                let next = Self::problem_at(editor.read(cx), window.mouse_position());
+                let next = problem_under_mouse(window, cx);
                 if next != hovered {
                     let workspace = workspace.clone();
                     cx.defer(move |cx| {
@@ -410,15 +617,17 @@ impl Workspace {
                         let _ = exit.update(cx, |this, cx| this.hover_problem(None, cx));
                     }
                 });
-                window.on_mouse_event(move |event: &gpui::MouseMoveEvent, phase, _, cx| {
+                window.on_mouse_event(move |_: &gpui::MouseMoveEvent, phase, window, cx| {
                     if phase == gpui::DispatchPhase::Capture {
-                        let next = Self::problem_at(editor.read(cx), event.position);
+                        let next = problem_under_mouse(window, cx);
                         let _ = workspace.update(cx, |this, cx| this.hover_problem(next, cx));
                     }
                 });
             },
         )
         .absolute()
+        .top_0()
+        .left_0()
         .size_full()
     }
 
@@ -573,32 +782,103 @@ impl Workspace {
         });
     }
 
+    fn signature_popup(&self) -> impl IntoElement {
+        let editor = self.editor.clone();
+        let docs = self.signature.documentation.clone();
+        let signature = gpui::StyledText::new(self.signature.label.clone()).with_highlights(
+            self.signature.active.clone().map(|range| {
+                (
+                    range,
+                    gpui::HighlightStyle {
+                        font_weight: Some(gpui::FontWeight::BOLD),
+                        ..Default::default()
+                    },
+                )
+            }),
+        );
+        // Resolve the caret after the editor lays out this frame, including scroll changes.
+        gpui::deferred(
+            gpui::canvas(
+                move |_, window, cx| {
+                    let editor = editor.read(cx);
+                    if !editor.focus_handle(cx).is_focused(window)
+                        || editor.completion_menu_state().open
+                    {
+                        return None;
+                    }
+                    let geometry = editor.prepaint_caret_geometry()?;
+                    let room = geometry.input_bounds();
+                    let caret = geometry.cursor_bounds().origin;
+                    let top = caret.y + geometry.scroll_offset().y;
+                    let below = top + geometry.line_height() + px(4.);
+                    if !room.contains(&gpui::point(caret.x, top + geometry.line_height() / 2.)) {
+                        return None;
+                    }
+                    let mut popup = div()
+                        .id("signature-help")
+                        .occlude()
+                        .popover_style(cx)
+                        .text_sm()
+                        .px_2()
+                        .py_1()
+                        .max_w(room.size.width.min(px(480.)))
+                        .max_h((room.size.height / 2.).min(px(240.)))
+                        .overflow_y_scroll()
+                        .child(
+                            div()
+                                .font_family(cx.theme().mono_font_family.clone())
+                                .child(signature),
+                        )
+                        .children(docs.map(|docs| {
+                            div()
+                                .mt_1()
+                                .pt_1()
+                                .border_t_1()
+                                .border_color(cx.theme().border)
+                                .child(docs)
+                        }))
+                        .into_any_element();
+                    let size = popup.layout_as_root(
+                        size(AvailableSpace::MaxContent, AvailableSpace::MaxContent),
+                        window,
+                        cx,
+                    );
+                    let x = (caret.x - px(4.))
+                        .min(room.right() - size.width)
+                        .max(room.left());
+                    let y = if below + size.height > room.bottom()
+                        && top - room.top() > room.bottom() - below
+                    {
+                        top - size.height - px(4.)
+                    } else {
+                        below
+                    };
+                    popup.prepaint_at(gpui::point(x, y), window, cx);
+                    Some(popup)
+                },
+                |_, popup, window, cx| {
+                    if let Some(mut popup) = popup {
+                        popup.paint(window, cx);
+                    }
+                },
+            )
+            .absolute(),
+        )
+    }
+
     fn signature_help(&mut self, client: &Zuban, cx: &mut Context<Self>) {
         let client = client.clone();
         let editor = self.editor.read(cx);
         let text = editor.text().clone();
-        let position = editor.cursor_position();
+        let cursor = editor.cursor();
         self.signature_task = cx.spawn(async move |this, cx| {
             smol::Timer::after(Duration::from_millis(90)).await;
-            let help = client
-                .request::<Option<SignatureHelp>>("textDocument/signatureHelp", text, position)
-                .await;
-            let label = help
-                .ok()
-                .flatten()
-                .and_then(|help| {
-                    let sig = help
-                        .signatures
-                        .get(help.active_signature.unwrap_or(0) as usize)?;
-                    Some(match sig.active_parameter.or(help.active_parameter) {
-                        Some(n) if n < u32::MAX => format!("Argument {} · {}", n + 1, sig.label),
-                        _ => sig.label.clone(),
-                    })
-                })
+            let signature = Signature::for_call(&client, text, cursor)
+                .await
                 .unwrap_or_default();
             let _ = this.update(cx, |this, cx| {
-                if this.signature != label {
-                    this.signature = label;
+                if this.signature != signature {
+                    this.signature = signature;
                     cx.notify();
                 }
             });
@@ -640,6 +920,11 @@ impl Render for Workspace {
             .flex()
             .flex_col()
             .on_action(cx.listener(Self::save))
+            .capture_action(cx.listener(|this, _: &Escape, _, cx| {
+                this.signature_task = Task::ready(());
+                this.signature = Signature::default();
+                cx.notify();
+            }))
             .capture_action(cx.listener(|this, _: &Backspace, _, cx| {
                 this.editor.update(cx, select_soft_indent);
             }))
@@ -666,29 +951,21 @@ impl Render for Workspace {
                             .min_w_0()
                             .h_full()
                             .child(Editor::new(&self.editor).h(relative(1.)).appearance(false))
-                            .child(self.problem_tracker(cx)),
+                            .child(self.problem_tracker(cx))
+                            .children(
+                                (!self.signature.label.is_empty()).then(|| self.signature_popup()),
+                            ),
                     )
                     .child(self.output_pane(cx)),
             )
             .child(
-                div()
-                    .flex_shrink_0()
-                    .px_2()
-                    .py_1()
-                    .text_sm()
-                    .children((!self.signature.is_empty()).then(|| {
-                        div()
-                            .max_h(px(84.))
-                            .overflow_hidden()
-                            .child(self.signature.clone())
-                    }))
-                    .child(
-                        div()
-                            .flex()
-                            .justify_between()
-                            .child(self.file_status(cx))
-                            .child(self.status.clone()),
-                    ),
+                div().flex_shrink_0().px_2().py_1().text_sm().child(
+                    div()
+                        .flex()
+                        .justify_between()
+                        .child(self.file_status(cx))
+                        .child(self.status.clone()),
+                ),
             )
     }
 }

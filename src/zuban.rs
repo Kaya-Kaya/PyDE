@@ -146,7 +146,10 @@ impl Server {
             "processId":std::process::id(), "rootUri":root.as_str(),
             "capabilities":{
                 "general":{"positionEncodings":["utf-32"]},
-                "textDocument":{"diagnostic":{},"hover":{"contentFormat":["markdown","plaintext"]}}
+                "textDocument":{
+                    "diagnostic":{},"hover":{"contentFormat":["markdown","plaintext"]},
+                    "signatureHelp":{"signatureInformation":{"documentationFormat":["plaintext","markdown"],"parameterInformation":{"labelOffsetSupport":true}}}
+                }
             }
         })).await??;
         ensure!(
@@ -265,6 +268,31 @@ mod tests {
                 )
                 .await?;
             assert!(help.signatures[0].label.contains("a: int"));
+            let call = Rope::from("range(1, 10, 2)");
+            for (cursor, name) in [(6, "start"), (9, "stop"), (13, "step")] {
+                let sig = crate::Signature::for_call(&client, call.clone(), cursor)
+                    .await
+                    .unwrap();
+                assert!(sig.label.contains("step:"), "{}", sig.label);
+                assert!(sig.label[sig.active.unwrap()].starts_with(name));
+            }
+            let single = crate::Signature::for_call(&client, Rope::from("range(10)"), 6)
+                .await
+                .unwrap();
+            assert!(single.label.starts_with("(stop:"));
+            assert!(single.documentation.is_some());
+            let documented =
+                Rope::from("def show(x):\n    \"\"\"Display a value.\"\"\"\n    print(x)\nshow(1)");
+            let signature =
+                crate::Signature::for_call(&client, documented.clone(), documented.len() - 1)
+                    .await
+                    .unwrap();
+            assert_eq!(signature.documentation.as_deref(), Some("Display a value."));
+            let print = client
+                .documented_hover(Rope::from("print(1)"), 1)
+                .await?
+                .unwrap();
+            assert!(crate::providers::hover_docs(&print).is_some());
             let _: Hover = client
                 .request("textDocument/hover", text.clone(), Position::new(1, 1))
                 .await?;

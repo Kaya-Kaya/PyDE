@@ -36,7 +36,8 @@ the paused line. **Step** enters a function call, **Next** steps over it,
 - Red squiggles mark errors and yellow squiggles mark warnings. Click a message
   in **Problems** below Output to jump to its location. Hover over a symbol for
   type information.
-- Inside a call, the signature and active argument appear above the diagnostic counts.
+- Inside a call, the signature and active argument appear beside the cursor.
+  Press **Esc** to dismiss the popup.
 - Press **F12** on a symbol to jump to its definition in the current buffer.
 
 `cargo test` runs the editor and Python runner tests. `cargo test -- --include-ignored` also runs
