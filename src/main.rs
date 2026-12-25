@@ -147,9 +147,8 @@ impl Signature {
                 };
                 Some(Self::parameter_range(&sig.label, start))
             });
-        let (label, active) = Self::format_label(&sig.label, active);
         Some(Self {
-            label,
+            label: sig.label.clone(),
             active,
             documentation: sig
                 .documentation
@@ -162,38 +161,29 @@ impl Signature {
         })
     }
 
-    fn format_label(
-        label: &str,
-        active: Option<std::ops::Range<usize>>,
-    ) -> (String, Option<std::ops::Range<usize>>) {
-        let fallback = || (label.to_owned(), active.clone());
+    fn format_hover_label(label: &str) -> String {
         if label.chars().count() <= 56 || label.contains('\n') {
-            return fallback();
+            return label.to_owned();
         }
         let prefix = label.find("def ").map_or(0, |i| i + 4);
         let Some(open) = label[prefix..].find('(').map(|i| prefix + i) else {
-            return fallback();
+            return label.to_owned();
         };
         let mut formatted = label[..=open].to_owned();
-        let mut highlight = None;
         let mut pos = open + 1;
         loop {
             pos = label.len() - label[pos..].trim_start().len();
             if label[pos..].starts_with(')') {
                 formatted.push('\n');
                 formatted.push_str(&label[pos..]);
-                return (formatted, highlight);
+                return formatted;
             }
             let range = Self::parameter_range(label, pos);
             if range.is_empty() {
-                return fallback();
+                return label.to_owned();
             }
             formatted.push_str("\n    ");
-            let start = formatted.len();
             formatted.push_str(&label[range.clone()]);
-            if active.as_ref().is_some_and(|a| range.contains(&a.start)) {
-                highlight = Some(start..formatted.len());
-            }
             pos = label.len() - label[range.end..].trim_start().len();
             match label.as_bytes().get(pos) {
                 Some(b',') => {
@@ -201,7 +191,7 @@ impl Signature {
                     pos += 1;
                 }
                 Some(b')') => (),
-                _ => return fallback(),
+                _ => return label.to_owned(),
             }
         }
     }
@@ -297,10 +287,13 @@ impl Workspace {
             return;
         };
         let client = Rc::new(client);
-        self.editor.update(cx, |editor, _| {
+        self.editor.update(cx, |editor, cx| {
             let lsp = editor.lsp_mut();
             lsp.completion_provider = Some(client.clone());
-            lsp.hover_provider = Some(client.clone());
+            lsp.hover_provider = Some(Rc::new(providers::IdentifierHover {
+                client: client.as_ref().clone(),
+                editor: cx.weak_entity(),
+            }));
             lsp.definition_provider = Some(client.clone());
         });
         self.client = Some(client);
@@ -551,11 +544,7 @@ impl Workspace {
             .children(self.problems_pane(cx))
     }
 
-    fn problem_at(editor: &EditorState, position: gpui::Point<gpui::Pixels>) -> Option<usize> {
-        let diagnostics = editor.diagnostics()?;
-        if diagnostics.is_empty() {
-            return None;
-        }
+    fn character_at(editor: &EditorState, position: gpui::Point<gpui::Pixels>) -> Option<usize> {
         let hit = editor.hit_test(position)?;
         let InputHitArea::Text { offset, .. } = hit.area else {
             return None;
@@ -571,6 +560,17 @@ impl Workspace {
         } else {
             offset
         };
+        let ch = editor.text().char_at(offset)?;
+        let bounds = editor.range_to_bounds(&(offset..offset + ch.len_utf8()))?;
+        (ch != '\n' && bounds.contains(&position)).then_some(offset)
+    }
+
+    fn problem_at(editor: &EditorState, position: gpui::Point<gpui::Pixels>) -> Option<usize> {
+        let diagnostics = editor.diagnostics()?;
+        if diagnostics.is_empty() {
+            return None;
+        }
+        let offset = Self::character_at(editor, position)?;
         diagnostics
             .iter()
             .position(|entry| entry.range.contains(&offset))
@@ -595,15 +595,13 @@ impl Workspace {
             move |_, hitbox, window, cx| {
                 // Global mouse listeners bypass popup occlusion unless we check
                 // the editor's hitbox before resolving the underlying text.
-                let problem_under_mouse = move |window: &Window, cx: &App| {
-                    if !hitbox.is_hovered(window) {
-                        return None;
-                    }
-                    Self::problem_at(editor.read(cx), window.mouse_position())
-                };
                 // Recheck after layout, even if diagnostics or scrolling changed
                 // underneath a stationary pointer.
-                let next = problem_under_mouse(window, cx);
+                let next = if hitbox.is_hovered(window) {
+                    Self::problem_at(editor.read(cx), window.mouse_position())
+                } else {
+                    None
+                };
                 if next != hovered {
                     let workspace = workspace.clone();
                     cx.defer(move |cx| {
@@ -617,9 +615,23 @@ impl Workspace {
                         let _ = exit.update(cx, |this, cx| this.hover_problem(None, cx));
                     }
                 });
-                window.on_mouse_event(move |_: &gpui::MouseMoveEvent, phase, window, cx| {
+                window.on_mouse_event(move |event: &gpui::MouseMoveEvent, phase, window, cx| {
                     if phase == gpui::DispatchPhase::Capture {
-                        let next = problem_under_mouse(window, cx);
+                        // GPUI keeps the popup open when the nearest caret is still
+                        // in the symbol, even on the preceding space or punctuation.
+                        let state = editor.read(cx);
+                        if let Some(hover) = state.hover_popover()
+                            && hitbox.is_hovered(window)
+                            && !Self::character_at(state, event.position)
+                                .is_some_and(|offset| hover.symbol_range.contains(&offset))
+                        {
+                            editor.update(cx, |state, cx| state.dismiss_hover_popover(cx));
+                        }
+                        let next = if hitbox.is_hovered(window) {
+                            Self::problem_at(editor.read(cx), event.position)
+                        } else {
+                            None
+                        };
                         let _ = workspace.update(cx, |this, cx| this.hover_problem(next, cx));
                     }
                 });

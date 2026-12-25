@@ -56,18 +56,77 @@ impl CompletionProvider for Zuban {
     }
 }
 
-impl HoverProvider for Zuban {
+pub struct IdentifierHover {
+    pub client: Zuban,
+    pub editor: gpui::WeakEntity<gpui_component::input::EditorState>,
+}
+
+fn identifier_at(source: &str, offset: usize) -> Option<std::ops::Range<usize>> {
+    let ch = source.get(offset..)?.chars().next()?;
+    let mut parser = tree_sitter::Parser::new();
+    parser
+        .set_language(&tree_sitter_python::LANGUAGE.into())
+        .ok()?;
+    let tree = parser.parse(source, None)?;
+    let node = tree
+        .root_node()
+        .descendant_for_byte_range(offset, offset + ch.len_utf8())?;
+    (node.kind() == "identifier").then(|| node.byte_range())
+}
+
+#[test]
+fn hover_only_targets_python_names() {
+    let source = "print(obj.π, 'hello', 42)  # comment";
+    for (offset, _) in source.char_indices() {
+        let expected = match offset {
+            0..=4 => Some(0..5),
+            6..=8 => Some(6..9),
+            10 => Some(10..12),
+            _ => None,
+        };
+        assert_eq!(identifier_at(source, offset), expected, "byte {offset}");
+    }
+}
+
+impl HoverProvider for IdentifierHover {
     fn hover(
         &self,
         text: &Rope,
-        offset: usize,
-        _: &mut Window,
+        _: usize,
+        window: &mut Window,
         cx: &mut App,
     ) -> Task<Result<Option<Hover>>> {
-        let client = self.clone();
+        let client = self.client.clone();
+        let editor = self.editor.clone();
+        let position = window.mouse_position();
         let text = text.clone();
-        cx.background_spawn(async move {
-            let mut hover = client.documented_hover(text, offset).await?;
+        cx.spawn(async move |cx| {
+            let Some(offset) = editor.read_with(cx, |editor, _| {
+                crate::Workspace::character_at(editor, position)
+            })?
+            else {
+                return Ok(None);
+            };
+            if !text
+                .char_at(offset)
+                .is_some_and(|ch| !ch.is_ascii() || ch.is_ascii_alphanumeric() || ch == '_')
+            {
+                return Ok(None);
+            }
+            let snapshot = text.clone();
+            let Some(range) = cx
+                .background_spawn(async move { identifier_at(&snapshot.to_string(), offset) })
+                .await
+            else {
+                return Ok(None);
+            };
+            let mut hover = client.documented_hover(text.clone(), range.start).await?;
+            if let Some(hover) = &mut hover {
+                hover.range = Some(lsp_types::Range::new(
+                    text.offset_to_position(range.start),
+                    text.offset_to_position(range.end),
+                ));
+            }
             if let Some(Hover {
                 contents: HoverContents::Markup(markup),
                 ..
@@ -79,7 +138,7 @@ impl HoverProvider for Zuban {
                     .and_then(|s| s.split_once("\n```"))
             {
                 let signature = if signature.contains("def ") {
-                    crate::Signature::format_label(signature, None).0
+                    crate::Signature::format_hover_label(signature)
                 } else {
                     signature.to_owned()
                 };
