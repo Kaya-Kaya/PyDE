@@ -1,0 +1,98 @@
+use super::*;
+use crate::language::{Signature, diagnostics::Report, hover::hover_docs, ruff};
+use lsp_types::{CompletionResponse, GotoDefinitionResponse, Hover, SignatureHelp};
+
+#[test]
+#[ignore = "requires Zuban and Ruff or uvx"]
+fn python_session() -> Result<()> {
+    smol::block_on(async {
+        let root = Url::from_directory_path(std::env::current_dir()?).unwrap();
+        let uri = root.join("untitled.py")?.to_string();
+        let (requests, receiver) = channel::unbounded();
+        let worker = smol::spawn(serve(root, uri.clone(), receiver));
+        let client = Zuban { uri, requests };
+        let text = Rope::from("def foo(a: int): pass\nfoo(1)\ns='😀'; pri");
+        let report: Report = client
+            .request("textDocument/diagnostic", text.clone(), None)
+            .await?;
+        assert!(
+            report
+                .items
+                .iter()
+                .any(|d| d.range.start == Position::new(2, 7))
+        );
+        let completions: CompletionResponse = client
+            .request(
+                "textDocument/completion",
+                text.clone(),
+                Position::new(2, 10),
+            )
+            .await?;
+        assert!(
+            matches!(completions, CompletionResponse::Array(items) if items.iter().any(|item| item.label == "print"))
+        );
+        let help: SignatureHelp = client
+            .request(
+                "textDocument/signatureHelp",
+                text.clone(),
+                Position::new(1, 4),
+            )
+            .await?;
+        assert!(help.signatures[0].label.contains("a: int"));
+        let call = Rope::from("range(1, 10, 2)");
+        for (cursor, name) in [(6, "start"), (9, "stop"), (13, "step")] {
+            let sig = Signature::for_call(&client, call.clone(), cursor)
+                .await
+                .unwrap();
+            assert!(sig.label.contains("step:"), "{}", sig.label);
+            assert!(sig.label[sig.active.unwrap()].starts_with(name));
+        }
+        let single = Signature::for_call(&client, Rope::from("range(10)"), 6)
+            .await
+            .unwrap();
+        assert!(single.label.starts_with("(stop:"));
+        assert!(single.documentation.is_some());
+        let documented =
+            Rope::from("def show(x):\n    \"\"\"Display a value.\"\"\"\n    print(x)\nshow(1)");
+        let signature = Signature::for_call(&client, documented.clone(), documented.len() - 1)
+            .await
+            .unwrap();
+        assert_eq!(signature.documentation.as_deref(), Some("Display a value."));
+        let print = client
+            .documented_hover(Rope::from("print(1)"), 1)
+            .await?
+            .unwrap();
+        assert!(hover_docs(&print).is_some());
+        let _: Hover = client
+            .request("textDocument/hover", text.clone(), Position::new(1, 1))
+            .await?;
+        let definition: GotoDefinitionResponse = client
+            .request("textDocument/definition", text, Position::new(1, 1))
+            .await?;
+        assert!(
+            matches!(definition, GotoDefinitionResponse::Array(items) if items[0].range.start == Position::new(0,4))
+        );
+        let fixed: Report = client
+            .request("textDocument/diagnostic", Rope::from("print(1)"), None)
+            .await?;
+        assert!(fixed.items.is_empty());
+        let source = "import os\n\n\ndef example():\n    unused = 42\n    return missing_name\n";
+        let report: Report = client
+            .request("textDocument/diagnostic", Rope::from(source), None)
+            .await?;
+        let lint = ruff::check(None, source).await?;
+        let items = ruff::merge(report.items, lint);
+        let codes: Vec<_> = items.iter().map(|d| (d.code.clone(), d.severity)).collect();
+        use lsp_types::{DiagnosticSeverity as Severity, NumberOrString::String as Code};
+        assert_eq!(
+            codes,
+            vec![
+                (Some(Code("F401".into())), Some(Severity::WARNING)),
+                (Some(Code("F841".into())), Some(Severity::WARNING)),
+                (Some(Code("name-defined".into())), Some(Severity::ERROR)),
+            ]
+        );
+        drop(client);
+        worker.await
+    })
+}

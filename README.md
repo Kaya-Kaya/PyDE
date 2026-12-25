@@ -42,3 +42,15 @@ the paused line. **Step** enters a function call, **Next** steps over it,
 
 `cargo test` runs the editor and Python runner tests. `cargo test -- --include-ignored` also runs
 the live Zuban and Ruff integration test using the same launch options.
+
+## Source map
+
+- `src/main.rs` starts the app and opens the window.
+- `src/workspace/mod.rs` connects the editor to the UI and defines the layout
+  and key bindings. The other files in `workspace/` handle saving, Python
+  output and debug controls, the Problems panel, and the signature popup.
+- `src/language/` contains the Zuban client, Ruff checks, combined diagnostics,
+  completion and definition providers, hover documentation, and signature logic.
+- `src/document.rs` handles file I/O and tracks the saved version.
+- `src/editor.rs` handles indentation and pointer-to-text hit testing.
+- `src/python.rs` runs Python and manages debugger commands.

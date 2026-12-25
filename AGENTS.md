@@ -1,0 +1,46 @@
+# Pyde contributor guide
+
+Pyde is a Rust desktop Python editor built with GPUI and `gpui-component`.
+These instructions apply throughout the repository. See the README for setup,
+user-facing behavior, and the source map.
+
+## Where changes belong
+
+- `src/main.rs`: launch arguments, application startup, and window creation.
+- `src/workspace/mod.rs`: shared window state, subscriptions, key bindings, and
+  top-level layout. Put feature-specific actions and rendering in sibling files
+  such as `files.rs`, `output.rs`, `problems.rs`, and `signature_popup.rs`.
+- `src/editor.rs`: reusable text editing and pointer hit testing. Keep GPUI's
+  `EditorState` as the source of truth for live text, selections, and undo.
+- `src/document.rs`: file paths, loading, saving, and the last saved snapshot.
+- `src/language/`: Zuban transport, Ruff checks, diagnostic merging, editor
+  providers, and signature and hover logic. Keep these independent of `Workspace`.
+- `src/python.rs`: Python execution, process lifetime, and debugger commands.
+  Controls and output presentation belong in `workspace/output.rs`.
+
+## Extending the project
+
+- Start with the closest existing feature. Split out a named module when a file
+  takes on a second responsibility. Avoid catch-all `utils` or `helpers` files.
+- Keep state close to the feature that owns it. Use private items by default,
+  `pub(super)` for sibling access, and narrow re-exports at module boundaries.
+- For a feature spanning UI and language services, keep data processing separate
+  from presentation. For example, select overloads in `language/signature.rs`
+  and position the popup in `workspace/signature_popup.rs`.
+- Keep render methods free of file I/O, process launches, and language requests.
+  Cancel superseded requests and discard stale results before updating the UI.
+- Use the existing rope conversions for editor byte offsets and Zuban's UTF-32
+  positions. Signature label offsets are UTF-16; Ruff locations are one-based.
+- Update the README when commands, shortcuts, setup, or the source map change.
+
+## Verification
+
+- For Rust changes, run `cargo +stable fmt --check` and `cargo test --locked`.
+  Use the project's pinned toolchain for builds and tests.
+- For language integration changes, run `cargo test --locked -- --include-ignored`
+  to include live Zuban and Ruff checks. This requires Python 3 and either the
+  installed tools or `uvx`.
+- Keep focused tests beside the logic they cover. Use `src/workspace/tests.rs`
+  for GPUI interactions and `src/language/zuban/tests.rs` for live integration.
+- For visual changes, check the affected interaction with `cargo run` or
+  `cargo run -- path/to/script.py`. Report any checks you couldn't perform.
