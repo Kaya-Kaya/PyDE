@@ -8,20 +8,24 @@ mod tests;
 
 use crate::{
     document::Document,
-    editor::select_soft_indent,
+    editor::{select_soft_indent, toggle_comment},
     language::{IdentifierHover, Signature, Zuban},
 };
 use gpui::{
     App, AppContext, Context, Entity, InteractiveElement, IntoElement, KeyBinding, ParentElement,
-    Render, ScrollHandle, SharedString, Styled, Task, Window, div, relative,
+    Pixels, Render, ScrollHandle, SharedString, Styled, Task, Window, div, px, relative,
 };
+use gpui_component::highlighter::DiagnosticSet;
 use gpui_component::input::{
     Backspace, Editor, EditorState, Enter, Escape, GoToDefinition, IndentInline, InputEvent,
-    RangeDecorationCollection, ShowCompletions,
+    InputState, RangeDecorationCollection, ShowCompletions,
+};
+use gpui_component::resizable::{
+    ResizablePanelGroup, ResizableState, h_resizable, resizable_panel, v_resizable,
 };
 use std::rc::Rc;
 
-gpui::actions!(pyde, [Save]);
+gpui::actions!(pyde, [Save, ToggleComment]);
 
 pub(crate) struct Workspace {
     editor: Entity<EditorState>,
@@ -30,12 +34,16 @@ pub(crate) struct Workspace {
     save_error: Option<String>,
     choosing_path: bool,
     output: SharedString,
+    stdin_field: Entity<InputState>,
+    stdin: Option<smol::channel::Sender<String>>,
     run_status: String,
     run_task: Option<Task<()>>,
     debug_commands: Option<smol::channel::Sender<&'static str>>,
     paused: bool,
     output_scroll: ScrollHandle,
+    sidebar_split: Entity<ResizableState>,
     problems_scroll: ScrollHandle,
+    last_problems: Option<DiagnosticSet>,
     hovered_problem: Option<usize>,
     preview_row: Option<usize>,
     problem_highlight: RangeDecorationCollection,
@@ -63,12 +71,16 @@ impl Workspace {
             save_error: None,
             choosing_path: false,
             output: "Run your code to see output here.".into(),
+            stdin_field: Self::new_stdin_field(window, cx),
+            stdin: None,
             run_status: String::new(),
             run_task: None,
             debug_commands: None,
             paused: false,
             output_scroll: ScrollHandle::new(),
+            sidebar_split: cx.new(|_| ResizableState::default()),
             problems_scroll: ScrollHandle::new(),
+            last_problems: None,
             hovered_problem: None,
             preview_row: None,
             problem_highlight,
@@ -132,13 +144,28 @@ impl Workspace {
     }
 }
 
-impl Render for Workspace {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+fn blue_divider(group: ResizablePanelGroup) -> ResizablePanelGroup {
+    group.with_handle_appearance(Rc::new(|handle, _, _| {
+        if handle.state() == Default::default() {
+            return None; // Use the standard hairline while idle.
+        }
+        let line = div().flex_none().bg(gpui::rgb(0x3b82f6));
+        let line = match handle.axis() {
+            gpui::Axis::Horizontal => line.w(px(3.)).h_full().ml(-px(1.)),
+            gpui::Axis::Vertical => line.h(px(3.)).w_full().mt(-px(1.)),
+        };
+        Some(line.into_any_element())
+    }))
+}
+
+impl Workspace {
+    fn editor_pane(&self, cx: &Context<Self>) -> impl IntoElement {
         div()
             .size_full()
-            .flex()
-            .flex_col()
-            .on_action(cx.listener(Self::save))
+            .on_action(cx.listener(|this, _: &ToggleComment, window, cx| {
+                this.editor
+                    .update(cx, |editor, cx| toggle_comment(editor, window, cx));
+            }))
             .capture_action(cx.listener(|this, _: &Escape, _, cx| {
                 this.signature_task = Task::ready(());
                 this.signature = Signature::default();
@@ -159,24 +186,55 @@ impl Render for Workspace {
                     );
                 }
             }))
+            .child(Editor::new(&self.editor).h(relative(1.)).appearance(false))
+            .child(self.problem_tracker(cx))
+            .children((!self.signature.label.is_empty()).then(|| self.signature_popup()))
+    }
+
+    fn panes(&self, cx: &Context<Self>) -> impl IntoElement {
+        let output = self.output_pane(cx);
+        let sidebar = if let Some(problems) = self.problems_pane(cx) {
+            blue_divider(v_resizable("sidebar-split"))
+                .with_state(&self.sidebar_split)
+                .child(
+                    resizable_panel()
+                        .size_range(px(120.)..Pixels::MAX)
+                        .child(output),
+                )
+                .child(
+                    resizable_panel()
+                        .size(px(220.))
+                        .size_range(px(90.)..Pixels::MAX)
+                        .child(problems),
+                )
+                .into_any_element()
+        } else {
+            output.into_any_element()
+        };
+
+        blue_divider(h_resizable("workspace-split"))
             .child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .flex()
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .h_full()
-                            .child(Editor::new(&self.editor).h(relative(1.)).appearance(false))
-                            .child(self.problem_tracker(cx))
-                            .children(
-                                (!self.signature.label.is_empty()).then(|| self.signature_popup()),
-                            ),
-                    )
-                    .child(self.output_pane(cx)),
+                resizable_panel()
+                    .size_range(px(220.)..Pixels::MAX)
+                    .child(self.editor_pane(cx)),
             )
+            .child(
+                resizable_panel()
+                    .size(px(346.))
+                    .size_range(px(200.)..Pixels::MAX)
+                    .child(sidebar),
+            )
+    }
+}
+
+impl Render for Workspace {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .on_action(cx.listener(Self::save))
+            .child(div().flex_1().min_h_0().child(self.panes(cx)))
             .child(
                 div().flex_shrink_0().px_2().py_1().text_sm().child(
                     div()
@@ -193,6 +251,8 @@ pub(crate) fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("cmd-s", Save, None),
         KeyBinding::new("ctrl-s", Save, None),
+        KeyBinding::new("cmd-/", ToggleComment, Some("Input")),
+        KeyBinding::new("ctrl-/", ToggleComment, Some("Input")),
         KeyBinding::new("ctrl-space", ShowCompletions, Some("Input")),
         KeyBinding::new("f12", GoToDefinition, Some("Input")),
     ]);

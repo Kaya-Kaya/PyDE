@@ -4,6 +4,82 @@ use gpui::{App, px};
 use lsp_types::{Diagnostic, DiagnosticSeverity};
 
 #[gpui::test]
+fn enter_sends_console_input_without_editing_the_buffer(cx: &mut gpui::TestAppContext) {
+    cx.update(gpui_component::init);
+    cx.update(bind_keys);
+    let (tx, rx) = smol::channel::bounded(2);
+    let (view, cx) = cx.add_window_view(move |window, cx| {
+        let mut workspace = Workspace::with_document(Document::default(), window, cx);
+        workspace.stdin = Some(tx);
+        workspace.output = "Earlier output\nName: ".into();
+        workspace
+            .stdin_field
+            .update(cx, |field, cx| field.focus(window, cx));
+        workspace
+    });
+    cx.simulate_input("Ada");
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    view.read_with(cx, |workspace, cx| {
+        let previous = workspace.output_scroll.bounds_for_item(0).unwrap();
+        let prompt = workspace.output_scroll.bounds_for_item(1).unwrap();
+        let typed = workspace
+            .stdin_field
+            .read(cx)
+            .range_to_bounds(&(0..3))
+            .unwrap();
+        assert_eq!(prompt.size.height, previous.size.height);
+        assert_eq!(typed.top(), previous.bottom());
+        assert_eq!(typed.bottom(), prompt.bottom());
+    });
+    cx.simulate_keystrokes("enter enter");
+    assert_eq!(rx.try_recv().unwrap(), "Ada\n");
+    assert_eq!(rx.try_recv().unwrap(), "\n");
+    assert!(view.read_with(cx, |workspace, cx| {
+        workspace.editor.read(cx).text().len() == 0
+    }));
+}
+
+#[gpui::test]
+fn drag_workspace_dividers(cx: &mut gpui::TestAppContext) {
+    use gpui::{MouseButton::Left, point};
+    cx.update(gpui_component::init);
+    let (view, cx) = cx.add_window_view(|window, cx| {
+        let mut workspace = Workspace::with_document(Document::default(), window, cx);
+        workspace.set_problems(vec![Diagnostic::default()], cx);
+        workspace
+    });
+    cx.run_until_parked();
+    let bounds = |workspace: &Workspace, _: &App| workspace.output_scroll.bounds();
+    let initial = view.read_with(cx, bounds);
+    let mut drag = |start, end| {
+        cx.simulate_mouse_down(start, Left, Default::default());
+        cx.simulate_mouse_move(end, Some(Left), Default::default());
+        cx.simulate_mouse_up(end, Left, Default::default());
+        cx.run_until_parked();
+        view.read_with(cx, bounds)
+    };
+    let edge = point(initial.left() - px(2.), initial.center().y);
+    let wider = drag(edge, edge - point(px(60.), px(0.)));
+    assert!(wider.size.width > initial.size.width + px(40.));
+    let edge = point(wider.center().x, wider.bottom() - px(2.));
+    let shorter = drag(edge, edge - point(px(0.), px(60.)));
+    assert!(shorter.size.height < wider.size.height - px(40.));
+
+    // Editing clears GPUI's diagnostics before the next report arrives.
+    cx.simulate_input("x");
+    cx.update(|window, cx| {
+        view.update(cx, |_, cx| cx.notify());
+        window.draw(cx).clear(cx);
+    });
+    assert_eq!(view.read_with(cx, bounds).size.height, shorter.size.height);
+    cx.update(|window, cx| {
+        view.update(cx, |workspace, cx| workspace.set_problems(Vec::new(), cx));
+        window.draw(cx).clear(cx);
+    });
+    assert!(view.read_with(cx, bounds).size.height > shorter.size.height);
+}
+
+#[gpui::test]
 fn hover_tracks_both_halves_of_a_single_character(cx: &mut gpui::TestAppContext) {
     cx.update(gpui_component::init);
     let (view, cx) =
@@ -12,24 +88,19 @@ fn hover_tracks_both_halves_of_a_single_character(cx: &mut gpui::TestAppContext)
     let editor = view.read_with(cx, |workspace, _| workspace.editor.clone());
     let draw = |cx: &mut gpui::VisualTestContext, starts: &[u32]| {
         cx.update(|window, cx| {
-            editor.update(cx, |editor, cx| {
-                let text = editor.text().clone();
-                let set = editor.diagnostics_mut().unwrap();
-                set.reset(&text);
-                for &col in starts {
-                    set.push(Diagnostic {
-                        range: lsp_types::Range::new(
-                            lsp_types::Position::new(0, col),
-                            lsp_types::Position::new(0, col + 1),
-                        ),
-                        severity: Some(DiagnosticSeverity::ERROR),
-                        message: "Unknown name".into(),
-                        ..Default::default()
-                    });
-                }
-                cx.notify();
-            });
-            view.update(cx, |_, cx| cx.notify());
+            let items = starts
+                .iter()
+                .map(|&col| Diagnostic {
+                    range: lsp_types::Range::new(
+                        lsp_types::Position::new(0, col),
+                        lsp_types::Position::new(0, col + 1),
+                    ),
+                    severity: Some(DiagnosticSeverity::ERROR),
+                    message: "Unknown name".into(),
+                    ..Default::default()
+                })
+                .collect();
+            view.update(cx, |workspace, cx| workspace.set_problems(items, cx));
             window.draw(cx).clear(cx);
         });
         cx.run_until_parked();
@@ -58,6 +129,32 @@ fn hover_tracks_both_halves_of_a_single_character(cx: &mut gpui::TestAppContext)
     );
     assert_eq!(view.read_with(cx, hovered), None);
     assert!(view.read_with(cx, highlights).is_empty());
+}
+
+#[gpui::test]
+fn toggle_comments_preserves_selected_lines(cx: &mut gpui::TestAppContext) {
+    cx.update(gpui_component::init);
+    cx.update(bind_keys);
+    let (view, cx) =
+        cx.add_window_view(|window, cx| Workspace::with_document(Document::default(), window, cx));
+    let editor = view.read_with(cx, |workspace, _| workspace.editor.clone());
+    let source = "if π:\n    print(π)\n\nnext_line";
+    cx.simulate_input(source);
+    cx.update(|_, cx| {
+        editor.update(cx, |e, cx| {
+            e.set_selected_range(1..source.find("next_line").unwrap(), cx)
+        })
+    });
+    let value = |e: &gpui_component::input::EditorState, _: &App| e.value().to_string();
+    cx.simulate_keystrokes("cmd-/");
+    assert_eq!(
+        editor.read_with(cx, value),
+        "# if π:\n#     print(π)\n\nnext_line"
+    );
+    cx.simulate_keystrokes("cmd-/");
+    assert_eq!(editor.read_with(cx, value), source);
+    cx.simulate_keystrokes("right cmd-/");
+    assert!(editor.read_with(cx, value).ends_with("# next_line"));
 }
 
 #[gpui::test]

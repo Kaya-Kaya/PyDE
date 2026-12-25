@@ -22,15 +22,22 @@ Tree-sitter highlights Python syntax as you type, even when Zuban is offline.
 Zuban uses the file's directory as its project root. Untitled buffers use a
 virtual `untitled.py` in the working directory until their first save.
 
+Drag the vertical divider to resize the editor and sidebar. When Problems is
+visible, drag the horizontal divider to adjust its height below Output.
+
 Click **▶** at the top right to execute the current buffer with `python3`
 in the working directory. Output and tracebacks appear in the right pane.
 Click **■** to stop. Output is capped at 256 KiB per run.
-Interactive stdin is unavailable because Python reads the source from stdin.
+During a run, type directly after the prompt in Output and press **Enter** to
+send a line to Python. Press **Enter** without typing to send a blank line.
+Click **EOF** in the Output header to close stdin for the current run, for example to finish
+`sys.stdin.read()`. Input is also available while debugging between pauses.
 
 Click **🐞** to debug with Python's built-in `pdb`. The output pane shows
 the paused line. **Step** enters a function call, **Next** steps over it,
 **Locals** shows local variables, and **Continue** resumes execution.
 
+- Press **Cmd+/** or **Ctrl+/** to toggle comments on the current line or selected lines.
 - Type a name or `.` to see suggestions, or press **Ctrl+Space**. Use the arrow
   keys and **Tab** to accept. **Esc** dismisses the menu. Tab otherwise indents.
 - Red squiggles mark errors and yellow squiggles mark warnings. Click a message

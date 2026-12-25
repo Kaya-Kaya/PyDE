@@ -1,6 +1,76 @@
-//! Text hit testing and indentation shared by the workspace and hover provider.
-use gpui::Context;
+//! Text editing commands and pointer hit testing.
+use gpui::{Context, Window};
 use gpui_component::input::{EditorState, InputHitArea, RopeExt};
+
+pub(crate) fn toggle_comment(
+    editor: &mut EditorState,
+    window: &mut Window,
+    cx: &mut Context<EditorState>,
+) {
+    if !editor.is_editable() {
+        return;
+    }
+    let text = editor.text();
+    let mut selections = editor.selections();
+    let mut rows = std::collections::BTreeSet::new();
+    for (range, _) in &selections {
+        let first = text.offset_to_point(range.start).row;
+        let end = text.offset_to_point(range.end);
+        // A selection ending at column zero excludes that line.
+        let last = end.row - usize::from(end.column == 0 && end.row > first);
+        rows.extend(first..=last);
+    }
+
+    let mut markers = Vec::new();
+    let skip_blank = !editor.selected_range().is_empty();
+    for row in rows {
+        if skip_blank && text.slice_line(row).chars().all(char::is_whitespace) {
+            continue;
+        }
+        let at = text.line_start_offset(row);
+        let len = match text.char_at(at) {
+            Some('#') => 1 + usize::from(text.char_at(at + 1) == Some(' ')),
+            _ => 0,
+        };
+        markers.push((at, len));
+    }
+    let Some(&(start, _)) = markers.first() else {
+        return;
+    };
+    let uncomment = markers.iter().all(|&(_, len)| len > 0);
+    let mut replacement = String::new();
+    let mut end = start;
+    for &(at, len) in &markers {
+        replacement.push_str(&text.slice(end..at).to_string());
+        end = at;
+        if uncomment {
+            end += len;
+        } else {
+            replacement.push_str("# ");
+        }
+    }
+    // Map the original byte offsets through the edits from right to left.
+    for &(at, len) in markers.iter().rev() {
+        for (range, _) in &mut selections {
+            for offset in [&mut range.start, &mut range.end] {
+                if *offset >= at {
+                    if uncomment {
+                        *offset -= len.min(*offset - at);
+                    } else {
+                        *offset += 2;
+                    }
+                }
+            }
+        }
+    }
+    let range = lsp_types::Range::new(text.offset_to_position(start), text.offset_to_position(end));
+    editor.apply_lsp_edits(
+        &vec![lsp_types::TextEdit::new(range, replacement)],
+        window,
+        cx,
+    );
+    editor.set_selections(selections, cx);
+}
 
 pub(crate) fn character_at(
     editor: &EditorState,

@@ -1,43 +1,85 @@
 use super::Workspace;
 use crate::python;
 use gpui::{
-    Context, InteractiveElement, IntoElement, ParentElement, SharedString,
-    StatefulInteractiveElement, Styled, div, px, relative, rgb,
+    AppContext, Context, Entity, Focusable, InteractiveElement, IntoElement, ParentElement,
+    SharedString, StatefulInteractiveElement, Styled, Window, div, px, rgb,
 };
-use gpui_component::{ActiveTheme, tooltip::Tooltip};
+use gpui_component::{
+    ActiveTheme,
+    input::{InputEvent, InputState},
+    tooltip::Tooltip,
+};
 
 impl Workspace {
-    fn toggle_run(&mut self, debug: bool, cx: &mut Context<Self>) {
+    pub(super) fn new_stdin_field(
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<InputState> {
+        let field = cx.new(|cx| InputState::new(window, cx));
+        cx.subscribe_in(&field, window, |this, field, event, window, cx| {
+            if matches!(event, InputEvent::PressEnter { .. })
+                && !this.paused
+                && let Some(sender) = &this.stdin
+                && sender
+                    .try_send(format!("{}\n", field.read(cx).value()))
+                    .is_ok()
+            {
+                field.update(cx, |field, cx| field.set_value("", window, cx));
+            }
+        })
+        .detach();
+        field
+    }
+
+    fn close_stdin(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.stdin = None;
+        if self.stdin_field.focus_handle(cx).is_focused(window) {
+            self.editor
+                .update(cx, |editor, cx| editor.focus(window, cx));
+        }
+        cx.notify();
+    }
+
+    fn toggle_run(&mut self, debug: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.paused = false;
         self.debug_commands = None;
         if self.run_task.take().is_some() {
             // Dropping the task also drops the kill-on-drop Python child.
             self.run_status = "Stopped".into();
-            cx.notify();
+            self.close_stdin(window, cx);
             return;
         }
         let source = self.editor.read(cx).value();
         self.output = SharedString::default();
+        let (sender, input) = smol::channel::bounded(32);
+        self.stdin = Some(sender);
+        self.stdin_field.update(cx, |field, cx| {
+            field.set_value("", window, cx);
+            if !debug {
+                field.focus(window, cx);
+            }
+        });
         let commands = debug.then(|| {
             let (sender, receiver) = smol::channel::bounded(1);
             self.debug_commands = Some(sender);
             receiver
         });
         self.run_status = if debug { "Debugging…" } else { "Running…" }.into();
-        self.run_task = Some(cx.spawn(async move |this, cx| {
-            let result = python::run(&source, commands, |output, paused| {
+        self.run_task = Some(cx.spawn_in(window, async move |this, cx| {
+            let result = python::run(&source, input, commands, |output, paused| {
                 let _ = this.update(cx, |this, cx| {
                     this.output = output.into();
                     this.paused = paused;
+                    this.output_scroll.scroll_to_bottom();
                     if paused {
                         this.run_status = "Paused".into();
-                        this.output_scroll.scroll_to_bottom();
                     }
                     cx.notify();
                 });
             })
             .await;
-            let _ = this.update(cx, |this, cx| {
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.close_stdin(window, cx);
                 this.run_task = None;
                 this.debug_commands = None;
                 this.paused = false;
@@ -52,6 +94,57 @@ impl Workspace {
             });
         }));
         cx.notify();
+    }
+
+    fn transcript(&self, cx: &Context<Self>) -> impl IntoElement {
+        let line_height = px(21.);
+        let output = div()
+            .id("python-output")
+            .track_scroll(&self.output_scroll)
+            .flex_1()
+            .min_h_0()
+            .overflow_scroll()
+            .p_3()
+            .font_family(cx.theme().mono_font_family.clone())
+            .line_height(line_height);
+        if self.stdin.is_none() || self.paused {
+            return output.whitespace_nowrap().child(self.output.clone());
+        }
+
+        // Keep completed lines together and let the last line share its
+        // remaining width with the editable part of the terminal.
+        let (history, prompt) = self
+            .output
+            .rsplit_once('\n')
+            .map_or((None, self.output.as_ref()), |(history, prompt)| {
+                (Some(history), prompt)
+            });
+        output
+            .children(history.map(|history| {
+                div()
+                    .min_h(line_height)
+                    .whitespace_nowrap()
+                    .child(history.to_owned())
+            }))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_end()
+                    .child(prompt.to_owned())
+                    .child(
+                        // Render the editable text directly: the standard Input
+                        // frame would stretch this terminal row to form-control height.
+                        div()
+                            .id("stdin-line")
+                            .flex()
+                            .flex_1()
+                            .min_w(px(24.))
+                            .h(line_height)
+                            .aria_label("Python standard input")
+                            .child(self.stdin_field.clone()),
+                    ),
+            )
     }
 
     pub(super) fn output_pane(&self, cx: &Context<Self>) -> impl IntoElement {
@@ -70,17 +163,16 @@ impl Workspace {
                 .bg(rgb(color))
                 .hover(|style| style.opacity(0.85))
                 .tooltip(move |window, cx| Tooltip::new(label).build(window, cx))
-                .on_click(cx.listener(move |this, _, _, cx| this.toggle_run(debug, cx)))
+                .on_click(
+                    cx.listener(move |this, _, window, cx| this.toggle_run(debug, window, cx)),
+                )
                 .child(icon)
         };
         div()
-            .w(relative(0.36))
-            .h_full()
-            .flex_shrink_0()
+            .size_full()
+            .min_w_0()
             .flex()
             .flex_col()
-            .border_l_1()
-            .border_color(cx.theme().border)
             .text_sm()
             .child(
                 div()
@@ -102,6 +194,23 @@ impl Workspace {
                         (!running)
                             .then(|| action("debug-python", "🐞", "Debug Python", 0x1d4ed8, true)),
                     )
+                    .children((self.stdin.is_some() && !self.paused).then(|| {
+                        div()
+                            .id("stdin-eof")
+                            .cursor_pointer()
+                            .rounded_md()
+                            .px_2()
+                            .py_1()
+                            .text_xs()
+                            .bg(cx.theme().secondary)
+                            .child("EOF")
+                            .tooltip(|window, cx| {
+                                Tooltip::new("Close standard input").build(window, cx)
+                            })
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.close_stdin(window, cx)),
+                            )
+                    }))
                     .child(if running {
                         action("stop-python", "■", "Stop", 0xb91c1c, false)
                     } else {
@@ -127,12 +236,16 @@ impl Workspace {
                             .text_xs()
                             .bg(cx.theme().secondary)
                             .hover(|style| style.opacity(0.8))
-                            .on_click(cx.listener(move |this, _, _, cx| {
+                            .on_click(cx.listener(move |this, _, window, cx| {
                                 if let Some(sender) = &this.debug_commands
                                     && sender.try_send(command).is_ok()
                                 {
                                     this.paused = false;
                                     this.run_status = "Debugging…".into();
+                                    if this.stdin.is_some() {
+                                        this.stdin_field
+                                            .update(cx, |field, cx| field.focus(window, cx));
+                                    }
                                     cx.notify();
                                 }
                             }))
@@ -140,18 +253,6 @@ impl Workspace {
                     }),
                 )
             }))
-            .child(
-                div()
-                    .id("python-output")
-                    .track_scroll(&self.output_scroll)
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_scroll()
-                    .p_3()
-                    .font_family(cx.theme().mono_font_family.clone())
-                    .whitespace_nowrap()
-                    .child(self.output.clone()),
-            )
-            .children(self.problems_pane(cx))
+            .child(self.transcript(cx))
     }
 }

@@ -2,7 +2,7 @@ use super::Workspace;
 use crate::{editor::character_at, language::collect_diagnostics};
 use gpui::{
     Context, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement, Styled,
-    div, prelude::FluentBuilder, relative,
+    div, prelude::FluentBuilder,
 };
 use gpui_component::{
     ActiveTheme,
@@ -113,10 +113,9 @@ impl Workspace {
     pub(super) fn problems_pane(&self, cx: &Context<Self>) -> Option<impl IntoElement> {
         use gpui_component::highlighter::DiagnosticSeverity as Severity;
 
-        let diagnostics = self.editor.read(cx).diagnostics()?;
-        if diagnostics.is_empty() {
-            return None;
-        }
+        // GPUI clears the editor's diagnostics on each keystroke. Keep the
+        // last completed report visible while a replacement is pending.
+        let diagnostics = self.last_problems.as_ref()?;
         let rows = diagnostics.iter().enumerate().map(|(index, entry)| {
             let diagnostic = &entry.diagnostic;
             let start = diagnostic.range.start;
@@ -160,14 +159,15 @@ impl Workspace {
             div()
                 .flex()
                 .flex_col()
-                .max_h(relative(0.4))
-                .border_t_1()
-                .border_color(cx.theme().border)
+                .size_full()
+                .min_w_0()
+                .text_sm()
                 .child(div().flex_shrink_0().p_2().child("Problems"))
                 .child(
                     div()
                         .id("problems")
                         .track_scroll(&self.problems_scroll)
+                        .flex_1()
                         .min_h_0()
                         .overflow_y_scroll()
                         .children(rows),
@@ -190,18 +190,27 @@ impl Workspace {
                     return;
                 }
                 this.status = status;
-                this.editor.update(cx, |editor, cx| {
-                    if let Some(set) = editor.diagnostics_mut() {
-                        set.reset(&text);
-                        set.extend(items);
-                        cx.notify();
-                    }
-                });
-                if this.preview_row.is_some() {
-                    this.preview_problem(this.preview_row, cx);
-                }
-                cx.notify();
+                this.set_problems(items, cx);
             });
         });
+    }
+
+    pub(super) fn set_problems(
+        &mut self,
+        items: Vec<lsp_types::Diagnostic>,
+        cx: &mut Context<Self>,
+    ) {
+        self.last_problems = self.editor.update(cx, |editor, cx| {
+            let text = editor.text().clone();
+            let set = editor.diagnostics_mut()?;
+            set.reset(&text);
+            set.extend(items);
+            cx.notify();
+            (!set.is_empty()).then(|| set.clone())
+        });
+        if self.preview_row.is_some() {
+            self.preview_problem(self.preview_row, cx);
+        }
+        cx.notify();
     }
 }
