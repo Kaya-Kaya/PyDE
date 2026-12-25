@@ -4,6 +4,34 @@ use gpui::{App, px};
 use lsp_types::{Diagnostic, DiagnosticSeverity};
 
 #[gpui::test]
+fn gutter_click_toggles_breakpoint_and_tracks_insertions(cx: &mut gpui::TestAppContext) {
+    use gpui::{MouseButton::Left, point};
+    cx.update(gpui_component::init);
+    let (view, cx) =
+        cx.add_window_view(|window, cx| Workspace::with_document(Document::default(), window, cx));
+    cx.simulate_input("x = 1\nprint(x)");
+    let editor = view.read_with(cx, |w, _| w.editor.clone());
+    let lines = |w: &Workspace, cx: &App| w.breakpoint_lines(cx);
+    let click = |cx: &mut gpui::VisualTestContext, row| {
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let bounds = editor.read_with(cx, |e, _| e.row_bounds(row).unwrap());
+        let pos = point(
+            bounds.left() + super::breakpoints::WIDTH / 2.,
+            bounds.center().y,
+        );
+        cx.simulate_mouse_down(pos, Left, Default::default());
+        cx.simulate_mouse_up(pos, Left, Default::default());
+    };
+    click(cx, 1);
+    assert_eq!(view.read_with(cx, lines), vec![2]);
+    cx.update(|_, cx| editor.update(cx, |e, cx| e.set_selected_range(0..0, cx)));
+    cx.simulate_input("# before\n");
+    assert_eq!(view.read_with(cx, lines), vec![3]);
+    click(cx, 2);
+    assert!(view.read_with(cx, lines).is_empty());
+}
+
+#[gpui::test]
 fn enter_sends_console_input_without_editing_the_buffer(cx: &mut gpui::TestAppContext) {
     cx.update(gpui_component::init);
     cx.update(bind_keys);

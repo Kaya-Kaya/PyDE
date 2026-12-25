@@ -33,8 +33,11 @@ send a line to Python. Press **Enter** without typing to send a blank line.
 Click **EOF** in the Output header to close stdin for the current run, for example to finish
 `sys.stdin.read()`. Input is also available while debugging between pauses.
 
-Click **🐞** to debug with Python's built-in `pdb`. The output pane shows
-the paused line. **Step** enters a function call, **Next** steps over it,
+Click left of a line number to toggle a red breakpoint. Click **🐞** to run
+to the first breakpoint reached, or pause at the first executable line if
+none are set. **▶** ignores breakpoints. Changes to breakpoints while paused
+apply when you resume. The output pane shows the paused line.
+**Step** enters a function call, **Next** steps over it,
 **Locals** shows local variables, and **Continue** resumes execution.
 
 - Press **Cmd+/** or **Ctrl+/** to toggle comments on the current line or selected lines.
@@ -54,7 +57,7 @@ the live Zuban and Ruff integration test using the same launch options.
 
 - `src/main.rs` starts the app and opens the window.
 - `src/workspace/mod.rs` connects the editor to the UI and defines the layout
-  and key bindings. The other files in `workspace/` handle saving, Python
+  and key bindings. The other files in `workspace/` handle saving, breakpoints, Python
   output and debug controls, the Problems panel, and the signature popup.
 - `src/language/` contains the Zuban client, Ruff checks, combined diagnostics,
   completion and definition providers, hover documentation, and signature logic.

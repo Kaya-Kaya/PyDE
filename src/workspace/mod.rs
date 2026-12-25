@@ -1,4 +1,5 @@
 //! Window state, editor subscriptions and top-level layout.
+mod breakpoints;
 mod files;
 mod output;
 mod problems;
@@ -17,8 +18,8 @@ use gpui::{
 };
 use gpui_component::highlighter::DiagnosticSet;
 use gpui_component::input::{
-    Backspace, Editor, EditorState, Enter, Escape, GoToDefinition, IndentInline, InputEvent,
-    InputState, RangeDecorationCollection, ShowCompletions,
+    Backspace, Editor, EditorState, Enter, Escape, GoToDefinition, GutterDecorationCollection,
+    IndentInline, InputEvent, InputState, RangeDecorationCollection, ShowCompletions,
 };
 use gpui_component::resizable::{
     ResizablePanelGroup, ResizableState, h_resizable, resizable_panel, v_resizable,
@@ -29,6 +30,7 @@ gpui::actions!(pyde, [Save, ToggleComment]);
 
 pub(crate) struct Workspace {
     editor: Entity<EditorState>,
+    breakpoints: GutterDecorationCollection,
     document: Document,
     client: Option<Rc<Zuban>>,
     save_error: Option<String>,
@@ -38,7 +40,7 @@ pub(crate) struct Workspace {
     stdin: Option<smol::channel::Sender<String>>,
     run_status: String,
     run_task: Option<Task<()>>,
-    debug_commands: Option<smol::channel::Sender<&'static str>>,
+    debug_commands: Option<smol::channel::Sender<crate::python::DebugCommand>>,
     paused: bool,
     output_scroll: ScrollHandle,
     sidebar_split: Entity<ResizableState>,
@@ -58,14 +60,20 @@ impl Workspace {
         let editor = cx.new(|cx| {
             EditorState::new(window, cx)
                 .language("python")
+                .line_number(true)
+                .gutter_decorations_width(breakpoints::WIDTH)
                 .default_value(document.saved.to_string())
         });
-        let problem_highlight = editor.update(cx, |editor, cx| {
+        let (problem_highlight, breakpoints) = editor.update(cx, |editor, cx| {
             editor.focus(window, cx);
-            editor.create_range_decorations_collection(Vec::new(), cx)
+            (
+                editor.create_range_decorations_collection(Vec::new(), cx),
+                editor.create_gutter_decorations_collection(Vec::new(), cx),
+            )
         });
         Self {
             editor,
+            breakpoints,
             document,
             client: None,
             save_error: None,
@@ -188,6 +196,7 @@ impl Workspace {
             }))
             .child(Editor::new(&self.editor).h(relative(1.)).appearance(false))
             .child(self.problem_tracker(cx))
+            .child(self.breakpoint_gutter(cx))
             .children((!self.signature.label.is_empty()).then(|| self.signature_popup()))
     }
 

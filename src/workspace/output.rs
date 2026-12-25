@@ -59,14 +59,17 @@ impl Workspace {
                 field.focus(window, cx);
             }
         });
-        let commands = debug.then(|| {
+        let session = debug.then(|| {
             let (sender, receiver) = smol::channel::bounded(1);
             self.debug_commands = Some(sender);
-            receiver
+            python::DebugSession {
+                commands: receiver,
+                breakpoints: self.breakpoint_lines(cx),
+            }
         });
         self.run_status = if debug { "Debugging…" } else { "Running…" }.into();
         self.run_task = Some(cx.spawn_in(window, async move |this, cx| {
-            let result = python::run(&source, input, commands, |output, paused| {
+            let result = python::run(&source, input, session, |output, paused| {
                 let _ = this.update(cx, |this, cx| {
                     this.output = output.into();
                     this.paused = paused;
@@ -238,7 +241,9 @@ impl Workspace {
                             .hover(|style| style.opacity(0.8))
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 if let Some(sender) = &this.debug_commands
-                                    && sender.try_send(command).is_ok()
+                                    && sender
+                                        .try_send((command, this.breakpoint_lines(cx)))
+                                        .is_ok()
                                 {
                                     this.paused = false;
                                     this.run_status = "Debugging…".into();
