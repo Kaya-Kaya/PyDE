@@ -243,6 +243,41 @@ fn save_focused_editor(cx: &mut gpui::TestAppContext) {
 }
 
 #[gpui::test]
+fn opening_method_parameters_inserts_the_receiver(cx: &mut gpui::TestAppContext) {
+    cx.update(gpui_component::init);
+    let (view, cx) =
+        cx.add_window_view(|window, cx| Workspace::with_document(Document::default(), window, cx));
+    let editor = view.read_with(cx, |w, _| w.editor.clone());
+    for (prefix, receiver) in [
+        ("class A:\n    def greet", "self"),
+        ("class A:\n    @property\n    def name", "self"),
+        ("class A:\n    async def fetch", "self"),
+        ("class A:\n    @classmethod\n    def create", "cls"),
+        ("class A:\n    def __new__", "cls"),
+        ("class A:\n    @staticmethod\n    def validate", ""),
+        ("class A:\n    def f(self):\n        def helper", ""),
+        ("def calculate", ""),
+    ] {
+        cx.update(|window, cx| {
+            editor.update(cx, |e, cx| {
+                e.set_value(prefix, window, cx);
+                e.set_selected_range(prefix.len()..prefix.len(), cx);
+            })
+        });
+        cx.simulate_input("(");
+        editor.read_with(cx, |e, _| {
+            assert_eq!(e.value().as_ref(), format!("{prefix}({receiver})"));
+            assert_eq!(e.cursor(), prefix.len() + 1 + receiver.len());
+        });
+        cx.simulate_input(")");
+        assert_eq!(
+            editor.read_with(cx, |e, _| e.value().to_string()),
+            format!("{prefix}({receiver})")
+        );
+    }
+}
+
+#[gpui::test]
 fn class_method_completion_selects_body_and_undo_restores_prefix(cx: &mut gpui::TestAppContext) {
     cx.update(gpui_component::init);
     cx.update(bind_keys);

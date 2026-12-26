@@ -1,6 +1,8 @@
 mod context;
 mod methods;
 
+pub(crate) use context::method_receiver;
+
 use super::Zuban;
 use anyhow::Result;
 use gpui::{App, AppContext, Task, Window};

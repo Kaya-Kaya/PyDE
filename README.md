@@ -42,6 +42,9 @@ apply when you resume. The output pane shows the paused line.
 
 - Press **Cmd+/** or **Ctrl+/** to toggle comments on the current line or selected lines.
 - Press **Option+↑/↓** (**Alt+↑/↓**) to move the current line or selected lines up or down.
+- Type `(` after a method name to insert `self` automatically. Class methods,
+  `__new__`, `__init_subclass__`, and `__class_getitem__` get `cls` instead.
+  Static methods and standalone or nested functions get no implicit parameter.
 - Type a name or `.` to see suggestions, or press **Ctrl+Space**. Use the arrow
   keys and **Tab** to accept. **Esc** dismisses the menu. Tab otherwise indents.
 - Inside a class, type `def ` and start a dunder name, such as `def __eq`.

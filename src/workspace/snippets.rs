@@ -1,6 +1,6 @@
 use super::Workspace;
 use crate::snippets::Session;
-use gpui::{Context, Entity};
+use gpui::{Context, Entity, Window};
 use gpui_component::input::{EditorState, InputEdit, InputEditsEvent, Rope, RopeExt};
 use lsp_types::CompletionTextEdit;
 
@@ -28,21 +28,42 @@ fn accepted_snippet(editor: &EditorState, edit: &InputEdit, text: &Rope) -> Opti
 }
 
 impl Workspace {
-    pub(super) fn track_snippets(editor: &Entity<EditorState>, cx: &mut Context<Self>) {
-        cx.subscribe(editor, |this, editor, event: &InputEditsEvent, cx| {
-            let [(edit, text)] = event.edits() else {
-                this.snippet = None;
-                return;
-            };
-            if let Some(session) = accepted_snippet(editor.read(cx), edit, text) {
-                this.snippet = Some(session);
-                this.select_stop(cx);
-            } else if let Some(session) = &mut this.snippet
-                && !session.edit(edit.start_byte..edit.old_end_byte, edit.new_end_byte)
-            {
-                this.snippet = None;
-            }
-        })
+    pub(super) fn track_snippets(
+        editor: &Entity<EditorState>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        cx.subscribe_in(
+            editor,
+            window,
+            |this, editor, event: &InputEditsEvent, window, cx| {
+                let [(edit, text)] = event.edits() else {
+                    this.snippet = None;
+                    return;
+                };
+                // GPUI inserts the matching pair and leaves the caret between it.
+                // Only fill that fresh pair, never pasted definitions or existing arguments.
+                if edit.start_byte == edit.old_end_byte
+                    && edit.new_end_byte == edit.start_byte + 2
+                    && text.slice(edit.start_byte..edit.new_end_byte) == "()"
+                    && editor.read(cx).cursor() == edit.start_byte + 1
+                    && editor.read(cx).text() == text
+                    && let Some(receiver) = crate::language::method_receiver(text, edit.start_byte)
+                {
+                    this.snippet = None;
+                    editor.update(cx, |editor, cx| editor.insert(receiver, window, cx));
+                    return;
+                }
+                if let Some(session) = accepted_snippet(editor.read(cx), edit, text) {
+                    this.snippet = Some(session);
+                    this.select_stop(cx);
+                } else if let Some(session) = &mut this.snippet
+                    && !session.edit(edit.start_byte..edit.old_end_byte, edit.new_end_byte)
+                {
+                    this.snippet = None;
+                }
+            },
+        )
         .detach();
     }
 

@@ -8,10 +8,15 @@ pub(super) struct MethodContext {
     pub existing: HashSet<String>,
     pub range: lsp_types::Range,
     pub asynchronous: bool,
+    receiver: Option<&'static str>,
 }
 
 impl MethodContext {
     pub fn detect(text: &Rope, offset: usize, line: &str) -> Option<Self> {
+        Self::parse(text, offset, line, false)
+    }
+
+    fn parse(text: &Rope, offset: usize, line: &str, after_open: bool) -> Option<Self> {
         let statement = line.trim_start_matches([' ', '\t']);
         let indent = &line[..line.len() - statement.len()];
         let asynchronous = statement.starts_with("async ");
@@ -21,7 +26,8 @@ impl MethodContext {
             .strip_prefix("def ")?
             .trim_start();
         if indent.is_empty()
-            || (!prefix.is_empty() && !prefix.starts_with('_'))
+            || (after_open && prefix.is_empty())
+            || (!after_open && !prefix.is_empty() && !prefix.starts_with('_'))
             || !prefix.chars().all(|c| c.is_alphanumeric() || c == '_')
         {
             return None;
@@ -50,7 +56,25 @@ impl MethodContext {
             return None;
         }
         let mut block = method.parent()?;
+        let mut receiver = match prefix {
+            "__new__" | "__init_subclass__" | "__class_getitem__" => Some("cls"),
+            _ => Some("self"),
+        };
         if block.kind() == "decorated_definition" {
+            let mut walk = block.walk();
+            for decorator in block
+                .named_children(&mut walk)
+                .filter(|n| n.kind() == "decorator")
+            {
+                let Some(expr) = decorator.named_child(0) else {
+                    continue;
+                };
+                match &source[expr.byte_range()] {
+                    "staticmethod" | "builtins.staticmethod" => receiver = None,
+                    "classmethod" | "builtins.classmethod" => receiver = Some("cls"),
+                    _ => (),
+                }
+            }
             block = block.parent()?;
         }
         let class = block.parent()?;
@@ -78,12 +102,19 @@ impl MethodContext {
             body_indent: format!("{indent}{unit}"),
             existing,
             asynchronous,
+            receiver,
             range: lsp_types::Range::new(
                 text.offset_to_position(start),
                 text.offset_to_position(end),
             ),
         })
     }
+}
+
+pub(crate) fn method_receiver(text: &Rope, open: usize) -> Option<&'static str> {
+    let start = text.line_start_offset(text.offset_to_point(open).row);
+    let line = text.slice(start..open).to_string();
+    MethodContext::parse(text, open, &line, true)?.receiver
 }
 
 #[cfg(test)]

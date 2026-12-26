@@ -78,7 +78,7 @@ impl Workspace {
                 editor.create_gutter_decorations_collection(Vec::new(), cx),
             )
         });
-        Self::track_snippets(&editor, cx);
+        Self::track_snippets(&editor, window, cx);
         Self {
             editor,
             snippet: None,
