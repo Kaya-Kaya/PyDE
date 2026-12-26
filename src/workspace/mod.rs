@@ -1,6 +1,8 @@
 //! Window state, editor subscriptions and top-level layout.
 mod breakpoints;
 mod files;
+#[cfg(target_os = "macos")]
+mod macos;
 mod output;
 mod problems;
 mod signature_popup;
@@ -9,7 +11,7 @@ mod tests;
 
 use crate::{
     document::Document,
-    editor::{select_soft_indent, toggle_comment},
+    editor::{Direction, select_soft_indent, toggle_comment},
     language::{IdentifierHover, Signature, Zuban},
 };
 use gpui::{
@@ -26,7 +28,7 @@ use gpui_component::resizable::{
 };
 use std::rc::Rc;
 
-gpui::actions!(pyde, [Save, ToggleComment]);
+gpui::actions!(pyde, [Save, ToggleComment, MoveLinesUp, MoveLinesDown]);
 
 pub(crate) struct Workspace {
     editor: Entity<EditorState>,
@@ -121,6 +123,8 @@ impl Workspace {
 
     pub(crate) fn new(document: Document, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut workspace = Self::with_document(document, window, cx);
+        #[cfg(target_os = "macos")]
+        macos::install_line_shortcuts(window, cx);
         workspace.connect(cx);
         let editor = &workspace.editor;
         cx.subscribe(editor, |this, _, event, cx| {
@@ -170,6 +174,12 @@ impl Workspace {
     fn editor_pane(&self, cx: &Context<Self>) -> impl IntoElement {
         div()
             .size_full()
+            .on_action(cx.listener(|this, _: &MoveLinesUp, window, cx| {
+                this.move_lines(Direction::Up, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &MoveLinesDown, window, cx| {
+                this.move_lines(Direction::Down, window, cx)
+            }))
             .on_action(cx.listener(|this, _: &ToggleComment, window, cx| {
                 this.editor
                     .update(cx, |editor, cx| toggle_comment(editor, window, cx));
@@ -260,6 +270,8 @@ pub(crate) fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("cmd-s", Save, None),
         KeyBinding::new("ctrl-s", Save, None),
+        KeyBinding::new("alt-up", MoveLinesUp, Some("Input")),
+        KeyBinding::new("alt-down", MoveLinesDown, Some("Input")),
         KeyBinding::new("cmd-/", ToggleComment, Some("Input")),
         KeyBinding::new("ctrl-/", ToggleComment, Some("Input")),
         KeyBinding::new("ctrl-space", ShowCompletions, Some("Input")),

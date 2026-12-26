@@ -1,6 +1,99 @@
 //! Text editing commands and pointer hit testing.
 use gpui::{Context, Window};
-use gpui_component::input::{EditorState, InputHitArea, RopeExt};
+use gpui_component::input::{EditorState, InputHitArea, Rope, RopeExt};
+use std::{collections::BTreeSet, ops::Range};
+
+fn selected_rows(text: &Rope, selections: &[(Range<usize>, bool)]) -> BTreeSet<usize> {
+    let mut rows = BTreeSet::new();
+    for (range, _) in selections {
+        let first = text.offset_to_point(range.start).row;
+        let end = text.offset_to_point(range.end);
+        // A selection ending at column zero excludes that line.
+        let last = end.row - usize::from(end.column == 0 && end.row > first);
+        rows.extend(first..=last);
+    }
+    rows
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Direction {
+    Up,
+    Down,
+}
+
+pub(crate) fn move_lines(
+    editor: &mut EditorState,
+    direction: Direction,
+    breakpoints: &mut [usize],
+    window: &mut Window,
+    cx: &mut Context<EditorState>,
+) {
+    if !editor.is_editable() {
+        return;
+    }
+    let text = editor.text();
+    let mut selections = editor.selections();
+    let rows = selected_rows(text, &selections);
+    let (Some(&first), Some(&last)) = (rows.first(), rows.last()) else {
+        return;
+    };
+    // A final newline terminates the last line; don't swap it into the buffer.
+    let line_count =
+        text.lines_len() - usize::from(text.slice_line(text.lines_len() - 1).len() == 0);
+    if last >= line_count {
+        return;
+    }
+    let (top, bottom) = match direction {
+        Direction::Up if first > 0 => (first - 1, last),
+        Direction::Down if last + 1 < line_count => (first, last + 1),
+        _ => return,
+    };
+
+    // Swap in movement order so adjacent selected lines stay together.
+    let mut order: Vec<_> = (top..=bottom).collect();
+    match direction {
+        Direction::Up => {
+            for &row in &rows {
+                order.swap(row - top, row - top - 1);
+            }
+        }
+        Direction::Down => {
+            for &row in rows.iter().rev() {
+                order.swap(row - top, row - top + 1);
+            }
+        }
+    }
+    let start = text.line_start_offset(top);
+    let end = text.line_end_offset(bottom);
+    let mut replacement = String::with_capacity(end - start);
+    let mut destinations = vec![(0, 0); order.len()];
+    for (index, row) in order.into_iter().enumerate() {
+        if index > 0 {
+            replacement.push('\n');
+        }
+        destinations[row - top] = (top + index, start + replacement.len());
+        replacement.push_str(&text.slice_line(row).to_string());
+    }
+    for (range, _) in &mut selections {
+        let row = text.offset_to_point(range.start).row;
+        let old = text.line_start_offset(row);
+        let new = destinations[row - top].1;
+        *range = new + (range.start - old)..(new + (range.end - old)).min(text.len());
+    }
+    for line in breakpoints {
+        let row = *line - 1;
+        if (top..=bottom).contains(&row) {
+            *line = destinations[row - top].0 + 1;
+        }
+    }
+    let range = lsp_types::Range::new(text.offset_to_position(start), text.offset_to_position(end));
+    editor.apply_lsp_edits(
+        &vec![lsp_types::TextEdit::new(range, replacement)],
+        window,
+        cx,
+    );
+    editor.set_selections(selections, cx);
+}
 
 pub(crate) fn toggle_comment(
     editor: &mut EditorState,
@@ -12,14 +105,7 @@ pub(crate) fn toggle_comment(
     }
     let text = editor.text();
     let mut selections = editor.selections();
-    let mut rows = std::collections::BTreeSet::new();
-    for (range, _) in &selections {
-        let first = text.offset_to_point(range.start).row;
-        let end = text.offset_to_point(range.end);
-        // A selection ending at column zero excludes that line.
-        let last = end.row - usize::from(end.column == 0 && end.row > first);
-        rows.extend(first..=last);
-    }
+    let rows = selected_rows(text, &selections);
 
     let mut markers = Vec::new();
     let skip_blank = !editor.selected_range().is_empty();

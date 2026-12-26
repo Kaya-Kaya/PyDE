@@ -4800,10 +4800,12 @@ name = "pyde"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "block2 0.6.2",
  "gpui",
  "gpui-component",
  "gpui_platform",
  "lsp-types",
+ "objc2-app-kit 0.3.2",
  "serde",
  "serde_json",
  "smol",

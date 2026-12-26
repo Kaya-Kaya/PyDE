@@ -41,6 +41,7 @@ apply when you resume. The output pane shows the paused line.
 **Locals** shows local variables, and **Continue** resumes execution.
 
 - Press **Cmd+/** or **Ctrl+/** to toggle comments on the current line or selected lines.
+- Press **Option+↑/↓** (**Alt+↑/↓**) to move the current line or selected lines up or down.
 - Type a name or `.` to see suggestions, or press **Ctrl+Space**. Use the arrow
   keys and **Tab** to accept. **Esc** dismisses the menu. Tab otherwise indents.
 - Red squiggles mark errors and yellow squiggles mark warnings. Click a message

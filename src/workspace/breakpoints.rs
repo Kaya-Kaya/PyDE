@@ -61,6 +61,30 @@ impl Workspace {
             };
             ranges.push(range);
         }
+        self.set_breakpoint_ranges(ranges, cx);
+    }
+
+    pub(super) fn move_lines(
+        &mut self,
+        direction: crate::editor::Direction,
+        window: &mut gpui::Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mut lines = self.breakpoint_lines(cx);
+        self.editor.update(cx, |editor, cx| {
+            crate::editor::move_lines(editor, direction, &mut lines, window, cx)
+        });
+        if !lines.is_empty() {
+            let editor = self.editor.read(cx);
+            let ranges = lines
+                .into_iter()
+                .filter_map(|line| code_range(editor, line - 1))
+                .collect();
+            self.set_breakpoint_ranges(ranges, cx);
+        }
+    }
+
+    fn set_breakpoint_ranges(&self, ranges: Vec<std::ops::Range<usize>>, cx: &mut Context<Self>) {
         // Let GPUI track the ranges across edits, but paint dots instead of bars.
         self.breakpoints.set(
             ranges

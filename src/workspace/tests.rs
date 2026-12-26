@@ -160,6 +160,39 @@ fn hover_tracks_both_halves_of_a_single_character(cx: &mut gpui::TestAppContext)
 }
 
 #[gpui::test]
+fn option_arrows_move_lines_and_keep_the_selection(cx: &mut gpui::TestAppContext) {
+    cx.update(gpui_component::init);
+    cx.update(bind_keys);
+    let (view, cx) =
+        cx.add_window_view(|window, cx| Workspace::with_document(Document::default(), window, cx));
+    let editor = view.read_with(cx, |workspace, _| workspace.editor.clone());
+    let source = "top\nπ = 1\nprint(π)\nlast\n";
+    cx.simulate_input(source);
+    let block = "π = 1\nprint(π)\n";
+    cx.update(|_, cx| {
+        editor.update(cx, |e, cx| {
+            e.set_selected_range_with_direction(4..4 + block.len(), true, cx)
+        })
+    });
+    cx.simulate_keystrokes("alt-up alt-up");
+    editor.read_with(cx, |e, _| {
+        assert_eq!(e.value().as_ref(), "π = 1\nprint(π)\ntop\nlast\n");
+        assert_eq!(e.selections(), vec![(0..block.len(), true)]);
+    });
+    cx.simulate_keystrokes("alt-down alt-down alt-down");
+    editor.read_with(cx, |e, _| {
+        assert_eq!(e.value().as_ref(), "top\nlast\nπ = 1\nprint(π)\n");
+        assert_eq!(e.selected_text().to_string(), block);
+    });
+    cx.update(|_, cx| editor.update(cx, |e, cx| e.set_selected_range(1..1, cx)));
+    cx.simulate_keystrokes("alt-down");
+    editor.read_with(cx, |e, _| {
+        assert!(e.value().starts_with("last\ntop\n"));
+        assert_eq!(e.cursor(), 6);
+    });
+}
+
+#[gpui::test]
 fn toggle_comments_preserves_selected_lines(cx: &mut gpui::TestAppContext) {
     cx.update(gpui_component::init);
     cx.update(bind_keys);
