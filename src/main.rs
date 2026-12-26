@@ -2,6 +2,7 @@ mod document;
 mod editor;
 mod language;
 mod python;
+mod snippets;
 mod workspace;
 
 use gpui::{App, AppContext, Bounds, QuitMode, TaskExt, WindowBounds, WindowOptions, px, size};

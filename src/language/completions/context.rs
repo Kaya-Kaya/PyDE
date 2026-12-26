@@ -1,0 +1,129 @@
+use std::collections::HashSet;
+
+use gpui_component::input::{Rope, RopeExt};
+
+pub(super) struct MethodContext {
+    pub prefix: String,
+    pub body_indent: String,
+    pub existing: HashSet<String>,
+    pub range: lsp_types::Range,
+    pub asynchronous: bool,
+}
+
+impl MethodContext {
+    pub fn detect(text: &Rope, offset: usize, line: &str) -> Option<Self> {
+        let statement = line.trim_start_matches([' ', '\t']);
+        let indent = &line[..line.len() - statement.len()];
+        let asynchronous = statement.starts_with("async ");
+        let prefix = statement
+            .strip_prefix("async ")
+            .unwrap_or(statement)
+            .strip_prefix("def ")?
+            .trim_start();
+        if indent.is_empty()
+            || (!prefix.is_empty() && !prefix.starts_with('_'))
+            || !prefix.chars().all(|c| c.is_alphanumeric() || c == '_')
+        {
+            return None;
+        }
+        let row = text.offset_to_point(offset).row;
+        let end = text.line_end_offset(row);
+        let suffix = text.slice(offset..end).to_string();
+        if !matches!(suffix.trim(), "" | "()" | "():" | ":") {
+            return None;
+        }
+
+        // Parse a complete declaration in place of the unfinished line. Otherwise
+        // Tree-sitter can put `def __` outside the class in an ERROR node.
+        let start = offset - statement.len();
+        let mut source = text.to_string();
+        source.replace_range(start..end, "def __pyde_candidate__(): pass");
+        let mut parser = tree_sitter::Parser::new();
+        parser
+            .set_language(&tree_sitter_python::LANGUAGE.into())
+            .ok()?;
+        let tree = parser.parse(&source, None)?;
+        let method = tree
+            .root_node()
+            .named_descendant_for_byte_range(start, start + 3)?;
+        if method.kind() != "function_definition" {
+            return None;
+        }
+        let mut block = method.parent()?;
+        if block.kind() == "decorated_definition" {
+            block = block.parent()?;
+        }
+        let class = block.parent()?;
+        if block.kind() != "block" || class.kind() != "class_definition" {
+            return None;
+        }
+        let class_indent = class.start_position().column;
+        let unit = indent.get(class_indent..)?;
+        if unit.is_empty() {
+            return None;
+        }
+        let mut existing = HashSet::new();
+        let mut walk = block.walk();
+        for child in block.named_children(&mut walk) {
+            let definition = child.child_by_field_name("definition").unwrap_or(child);
+            if definition.kind() == "function_definition"
+                && definition != method
+                && let Some(name) = definition.child_by_field_name("name")
+            {
+                existing.insert(source[name.byte_range()].to_owned());
+            }
+        }
+        Some(Self {
+            prefix: prefix.to_owned(),
+            body_indent: format!("{indent}{unit}"),
+            existing,
+            asynchronous,
+            range: lsp_types::Range::new(
+                text.offset_to_position(start),
+                text.offset_to_position(end),
+            ),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn detect(source: &str) -> Option<MethodContext> {
+        let (before, after) = source.split_once('|').unwrap();
+        let text = Rope::from(format!("{before}{after}").as_str());
+        MethodContext::detect(&text, before.len(), before.lines().last().unwrap())
+    }
+
+    #[test]
+    fn requires_def_in_a_class_body() {
+        for source in [
+            "def __|",
+            "class A:\n    __|",
+            "class A:\n    # def __|",
+            "class A:\n    def f(self):\n        def __|",
+            "class A:\n    \"\"\"doc\n    def __|\n    \"\"\"",
+            "class A:\n    def __|(self, custom): pass",
+        ] {
+            assert!(detect(source).is_none(), "{source}");
+        }
+    }
+
+    #[test]
+    fn detects_decorated_and_later_methods_in_the_same_class_only() {
+        let context = detect("class Outer:\n  def __eq__(self, other): pass\n  class Inner:\n    @staticmethod\n    def __new__(cls): pass\n    def __|():\n    def __len__(self): pass").unwrap();
+        assert_eq!(
+            context.existing,
+            HashSet::from(["__new__".into(), "__len__".into()])
+        );
+        assert_eq!(context.body_indent, "      ");
+        let items = super::super::methods::suggestions(context);
+        assert!(items.iter().any(|i| i.label == "__eq__"));
+        assert!(
+            !items
+                .iter()
+                .any(|i| matches!(i.label.as_str(), "__new__" | "__len__"))
+        );
+    }
+}

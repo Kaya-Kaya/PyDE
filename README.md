@@ -44,6 +44,10 @@ apply when you resume. The output pane shows the paused line.
 - Press **Option+↑/↓** (**Alt+↑/↓**) to move the current line or selected lines up or down.
 - Type a name or `.` to see suggestions, or press **Ctrl+Space**. Use the arrow
   keys and **Tab** to accept. **Esc** dismisses the menu. Tab otherwise indents.
+- Inside a class, type `def ` and start a dunder name, such as `def __eq`.
+  Accept with **Tab** or **Enter** to insert an annotated method and select
+  `pass` for replacement. **Tab** advances through snippet stops, **Shift+Tab**
+  goes back and **Esc** ends the snippet. Already defined methods are omitted.
 - Red squiggles mark errors and yellow squiggles mark warnings. Click a message
   in **Problems** below Output to jump to its location. Hover over a symbol for
   type information.
@@ -62,6 +66,9 @@ the live Zuban and Ruff integration test using the same launch options.
   output and debug controls, the Problems panel, and the signature popup.
 - `src/language/` contains the Zuban client, Ruff checks, combined diagnostics,
   completion and definition providers, hover documentation, and signature logic.
+- `src/language/completions/` routes Python completions and generates methods
+  from `assets/snippets/dunder.json`. `src/snippets/` expands placeholders and
+  tracks tab stops; `src/workspace/snippets.rs` connects them to the editor.
 - `src/document.rs` handles file I/O and tracks the saved version.
 - `src/editor.rs` handles indentation and pointer-to-text hit testing.
 - `src/python.rs` runs Python and manages debugger commands.

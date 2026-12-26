@@ -243,6 +243,46 @@ fn save_focused_editor(cx: &mut gpui::TestAppContext) {
 }
 
 #[gpui::test]
+fn class_method_completion_selects_body_and_undo_restores_prefix(cx: &mut gpui::TestAppContext) {
+    cx.update(gpui_component::init);
+    cx.update(bind_keys);
+    let (view, cx) =
+        cx.add_window_view(|window, cx| Workspace::with_document(Document::default(), window, cx));
+    let editor = view.read_with(cx, |w, _| w.editor.clone());
+    cx.simulate_input("class Person:\n    def");
+    cx.simulate_keystrokes("space");
+    cx.run_until_parked();
+    assert!(editor.read_with(cx, |e, _| e.completion_menu_state().open));
+    for ch in ["_", "_", "e", "q"] {
+        cx.simulate_input(ch);
+    }
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.simulate_keystrokes("tab");
+    cx.run_until_parked();
+    editor.read_with(cx, |e, _| {
+        assert_eq!(
+            e.value().as_ref(),
+            "class Person:\n    def __eq__(self, other: object) -> bool:\n        pass"
+        );
+        assert_eq!(e.selected_text().to_string(), "pass");
+    });
+    cx.simulate_keystrokes("tab");
+    editor.read_with(cx, |e, _| {
+        assert_eq!(e.selected_range(), e.text().len()..e.text().len())
+    });
+    cx.simulate_keystrokes(if cfg!(target_os = "macos") {
+        "cmd-z"
+    } else {
+        "ctrl-z"
+    });
+    assert_eq!(
+        editor.read_with(cx, |e, _| e.value().to_string()),
+        "class Person:\n    def __eq"
+    );
+}
+
+#[gpui::test]
 fn tab_accepts_selection_then_indents(cx: &mut gpui::TestAppContext) {
     cx.update(gpui_component::init);
     let (view, cx) =

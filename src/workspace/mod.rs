@@ -6,13 +6,15 @@ mod macos;
 mod output;
 mod problems;
 mod signature_popup;
+mod snippets;
 #[cfg(test)]
 mod tests;
 
 use crate::{
     document::Document,
     editor::{Direction, select_soft_indent, toggle_comment},
-    language::{IdentifierHover, Signature, Zuban},
+    language::{Completions, IdentifierHover, Signature, Zuban},
+    snippets::Session,
 };
 use gpui::{
     App, AppContext, Context, Entity, InteractiveElement, IntoElement, KeyBinding, ParentElement,
@@ -21,7 +23,8 @@ use gpui::{
 use gpui_component::highlighter::DiagnosticSet;
 use gpui_component::input::{
     Backspace, Editor, EditorState, Enter, Escape, GoToDefinition, GutterDecorationCollection,
-    IndentInline, InputEvent, InputState, RangeDecorationCollection, ShowCompletions,
+    IndentInline, InputEvent, InputState, OutdentInline, RangeDecorationCollection,
+    ShowCompletions,
 };
 use gpui_component::resizable::{
     ResizablePanelGroup, ResizableState, h_resizable, resizable_panel, v_resizable,
@@ -32,6 +35,7 @@ gpui::actions!(pyde, [Save, ToggleComment, MoveLinesUp, MoveLinesDown]);
 
 pub(crate) struct Workspace {
     editor: Entity<EditorState>,
+    snippet: Option<Session>,
     breakpoints: GutterDecorationCollection,
     document: Document,
     client: Option<Rc<Zuban>>,
@@ -67,14 +71,17 @@ impl Workspace {
                 .default_value(document.saved.to_string())
         });
         let (problem_highlight, breakpoints) = editor.update(cx, |editor, cx| {
+            editor.lsp_mut().completion_provider = Some(Rc::new(Completions(None)));
             editor.focus(window, cx);
             (
                 editor.create_range_decorations_collection(Vec::new(), cx),
                 editor.create_gutter_decorations_collection(Vec::new(), cx),
             )
         });
+        Self::track_snippets(&editor, cx);
         Self {
             editor,
+            snippet: None,
             breakpoints,
             document,
             client: None,
@@ -110,7 +117,7 @@ impl Workspace {
         let client = Rc::new(client);
         self.editor.update(cx, |editor, cx| {
             let lsp = editor.lsp_mut();
-            lsp.completion_provider = Some(client.clone());
+            lsp.completion_provider = Some(Rc::new(Completions(Some(client.as_ref().clone()))));
             lsp.hover_provider = Some(Rc::new(IdentifierHover {
                 client: client.as_ref().clone(),
                 editor: cx.weak_entity(),
@@ -185,12 +192,16 @@ impl Workspace {
                     .update(cx, |editor, cx| toggle_comment(editor, window, cx));
             }))
             .capture_action(cx.listener(|this, _: &Escape, _, cx| {
+                this.snippet = None;
                 this.signature_task = Task::ready(());
                 this.signature = Signature::default();
                 cx.notify();
             }))
             .capture_action(cx.listener(|this, _: &Backspace, _, cx| {
                 this.editor.update(cx, select_soft_indent);
+            }))
+            .capture_action(cx.listener(|this, _: &OutdentInline, _, cx| {
+                this.navigate_snippet(true, cx);
             }))
             .capture_action(cx.listener(|this, _: &IndentInline, window, cx| {
                 if this.editor.read(cx).completion_menu_state().open {
@@ -202,6 +213,8 @@ impl Workspace {
                         }),
                         cx,
                     );
+                } else {
+                    this.navigate_snippet(false, cx);
                 }
             }))
             .child(Editor::new(&self.editor).h(relative(1.)).appearance(false))
