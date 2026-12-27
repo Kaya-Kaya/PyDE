@@ -3,8 +3,9 @@ use crate::icons::Icon;
 use crate::python::{DebugCommand, Variable, Variables};
 use crate::workspace::typography;
 use gpui::{
-    AppContext, ClipboardItem, Context, Entity, InteractiveElement, IntoElement, ParentElement,
-    StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder, px, relative,
+    AppContext, ClipboardItem, Context, Entity, Focusable, InteractiveElement, IntoElement,
+    ParentElement, StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder, px,
+    relative,
 };
 use gpui_component::{
     ActiveTheme,
@@ -166,6 +167,17 @@ impl Workspace {
             .bg(cx.theme().background)
             .border_1()
             .border_color(cx.theme().blue)
+            .on_mouse_down_out(cx.listener(|this, _, window, cx| {
+                // Cancel before the clicked control runs, without consuming its press.
+                if matches!(this.inspector.entry, Some(Entry::Edit { .. })) {
+                    this.inspector.entry = None;
+                    if this.inspector.input.focus_handle(cx).is_focused(window) {
+                        window.blur(cx);
+                    }
+                    cx.notify();
+                }
+            }))
+            .on_click(|_, _, cx| cx.stop_propagation())
             .capture_action(cx.listener(|this, _: &Escape, window, cx| {
                 cx.stop_propagation();
                 this.cancel_entry(window, cx);

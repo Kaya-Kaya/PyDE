@@ -35,7 +35,7 @@ impl Workspace {
             .py_0p5()
             .items_center()
             .hover(move |style| style.bg(hover))
-            .when(!editing && (var.expanded.is_some() || var.group), |line| {
+            .when(var.expanded.is_some() || var.group, |line| {
                 line.cursor_pointer()
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.inspect(DebugCommand::Toggle { row }, cx);
@@ -68,7 +68,10 @@ impl Workspace {
             )
             .child(cell(var.type_name.clone(), 0.22).text_color(cx.theme().muted_foreground));
         if editing {
-            return line.child(self.value_editor(cx)).into_any_element();
+            return line
+                .child(self.value_editor(cx))
+                .context_menu(self.variable_menu(row, var, cx))
+                .into_any_element();
         }
         let detail = format!("{}: {} = {}", var.name, var.type_name, var.value);
         let line = line

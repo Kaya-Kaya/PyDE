@@ -211,7 +211,7 @@ fn double_click_edits_the_value_cell_without_expanding_the_row(cx: &mut gpui::Te
         workspace
     });
     cx.run_until_parked();
-    for cancel in [true, false] {
+    for action in ["escape", "expand", "enter"] {
         let bounds = cx.debug_bounds("value-0").unwrap();
         let position = bounds.center();
         cx.simulate_click(position, Default::default());
@@ -247,7 +247,19 @@ fn double_click_edits_the_value_cell_without_expanding_the_row(cx: &mut gpui::Te
         });
         assert!(cx.debug_bounds("edit-value").unwrap().contains(&position));
         cx.simulate_input("42");
-        if cancel {
+        if action == "expand" {
+            cx.simulate_click(position, Default::default());
+            assert!(rx.is_empty());
+            assert!(cx.debug_bounds("edit-value").is_some());
+            let name = gpui::point(bounds.left() - px(40.), position.y);
+            cx.simulate_click(name, Default::default());
+            cx.run_until_parked();
+            assert!(cx.debug_bounds("edit-value").is_none());
+            assert!(matches!(rx.try_recv(), Ok(DebugCommand::Toggle { row: 0 })));
+            cx.update(|window, cx| {
+                view.update(cx, |w, cx| w.receive_variables(snapshot(), window, cx));
+            });
+        } else if action == "escape" {
             cx.simulate_keystrokes("escape");
             assert!(rx.is_empty());
         } else {

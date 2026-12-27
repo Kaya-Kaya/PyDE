@@ -280,15 +280,19 @@ impl Workspace {
                         _ => "information",
                     }
                 );
-                let hover = cx.theme().secondary;
+                let theme = cx.theme();
+                let hover = theme.secondary;
                 div()
                     .id(label)
                     .debug_selector(move || format!("filter-{label}"))
                     .cursor_pointer()
                     .rounded_sm()
                     .px_1()
+                    .py_0p5()
+                    .when(hidden, |button| {
+                        button.text_color(theme.muted_foreground.opacity(0.75))
+                    })
                     .hover(move |style| style.bg(hover))
-                    .when(hidden, |button| button.opacity(0.5))
                     .flex()
                     .items_center()
                     .gap_1()
@@ -306,7 +310,7 @@ impl Workspace {
                         this.hovered_problem = None;
                         cx.notify();
                     }))
-                    .child(icon.at(15.).text_color(color))
+                    .child(icon.at(15.).when(!hidden, |icon| icon.text_color(color)))
                     .child(count.to_string())
             }))
     }
