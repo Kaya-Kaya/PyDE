@@ -1,13 +1,16 @@
+use crate::theme::ColorTheme;
 use serde::Deserialize;
 use std::num::NonZeroU8;
 
 #[derive(Default, Deserialize)]
 struct Preferences {
+    theme: Option<String>,
     format_on_save: Option<bool>,
     tab_size: Option<NonZeroU8>,
 }
 
 pub(crate) struct Settings {
+    pub theme: ColorTheme,
     pub format_on_save: bool,
     pub tab_size_override: Option<NonZeroU8>,
 }
@@ -37,7 +40,19 @@ impl Settings {
     }
 
     fn from_preferences(user: Preferences) -> Self {
+        let theme = user
+            .theme
+            .as_deref()
+            .and_then(ColorTheme::parse)
+            .or_else(|| {
+                Self::defaults()
+                    .theme
+                    .as_deref()
+                    .and_then(ColorTheme::parse)
+            })
+            .expect("invalid bundled theme");
         Self {
+            theme,
             format_on_save: user
                 .format_on_save
                 .or(Self::defaults().format_on_save)
@@ -61,4 +76,29 @@ impl Settings {
         }
         Self::default()
     }
+}
+
+#[gpui::test]
+fn configured_theme_reaches_the_editor_and_workspace(cx: &mut gpui::TestAppContext) {
+    use gpui_component::{ActiveTheme, ThemeMode};
+    cx.update(gpui_component::init);
+    for (config, mode) in [
+        (r#"{"theme":"light"}"#, ThemeMode::Light),
+        (r#"{"theme":"dark"}"#, ThemeMode::Dark),
+        (r#"{"tab_size":2}"#, ThemeMode::Dark),
+    ] {
+        let settings = Settings::from_preferences(serde_json::from_str(config).unwrap());
+        cx.update(|cx| {
+            settings.theme.apply(cx);
+            assert_eq!(cx.theme().mode, mode);
+            assert_eq!(cx.theme().highlight_theme.appearance, mode);
+        });
+    }
+    cx.update(|cx| {
+        assert_eq!(cx.theme().background, gpui::rgb(0x191724).into());
+        assert_eq!(
+            cx.theme().highlight_theme.style.editor_background,
+            Some(cx.theme().background)
+        );
+    });
 }

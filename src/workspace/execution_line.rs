@@ -1,7 +1,7 @@
 use super::Workspace;
 use gpui::{
     App, AvailableSpace, Context, InteractiveElement, IntoElement, ParentElement,
-    StatefulInteractiveElement, Styled, canvas, deferred, div, fill, point, px, rgba, size,
+    StatefulInteractiveElement, Styled, canvas, deferred, div, fill, point, px, size,
 };
 use gpui_component::{
     ActiveTheme,
@@ -23,7 +23,7 @@ impl SpacerProvider for ExceptionSpace {
 }
 
 impl Workspace {
-    pub(super) fn execution_highlight(&self) -> Option<impl IntoElement> {
+    pub(super) fn execution_highlight(&self, cx: &App) -> Option<impl IntoElement> {
         let exception = self.exception_row();
         let paused = exception.or_else(|| {
             let frame = self.stack.frames.first()?;
@@ -35,16 +35,16 @@ impl Workspace {
         }
         let editor = self.editor.clone();
         let mut color = if exception.is_some() {
-            rgba(0xef444448)
+            cx.theme().red.opacity(0.28)
         } else {
-            rgba(0xffc10750)
+            cx.theme().yellow.opacity(0.31)
         };
         if paused != self.execution_row {
             color.a *= 0.6;
         }
         let highlights = [
             paused.map(|row| (row, color)),
-            selected.map(|row| (row, rgba(0x3b82f640))),
+            selected.map(|row| (row, cx.theme().blue.opacity(0.25))),
         ];
         // Native line decorations sit behind the opaque caret row. Paint a
         // translucent band after the editor so it stays visible there too.

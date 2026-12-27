@@ -4,6 +4,57 @@ use gpui::{App, px};
 use lsp_types::{Diagnostic, DiagnosticSeverity};
 
 #[gpui::test]
+fn search_keys_navigate_and_replace_without_editing_the_query(cx: &mut gpui::TestAppContext) {
+    cx.update(gpui_component::init);
+    cx.update(bind_keys);
+    let (view, cx) =
+        cx.add_window_view(|window, cx| Workspace::with_document(Document::default(), window, cx));
+    let editor = view.read_with(cx, |w, _| w.editor.clone());
+    cx.simulate_input("var VAR variable");
+    cx.simulate_keystrokes(if cfg!(target_os = "macos") {
+        "cmd-f"
+    } else {
+        "ctrl-f"
+    });
+    cx.run_until_parked();
+    cx.simulate_input("var");
+    cx.run_until_parked();
+    let label =
+        |e: &gpui_component::input::EditorState, _: &App| e.search_session().matcher.label();
+    assert_eq!(editor.read_with(cx, label), "1/3");
+    for (key, expected) in [
+        ("enter", "2/3"),
+        ("shift-enter", "1/3"),
+        ("shift-enter", "3/3"),
+        ("enter", "1/3"),
+    ] {
+        cx.simulate_keystrokes(key);
+        cx.run_until_parked();
+        assert_eq!(editor.read_with(cx, label), expected);
+    }
+    for (button, expected) in [
+        ("Match case", "1/2"),
+        ("Match whole word", "1/1"),
+        ("Toggle replace", "1/1"),
+    ] {
+        let point = cx.debug_bounds(button).unwrap().center();
+        cx.simulate_click(point, Default::default());
+        cx.run_until_parked();
+        assert_eq!(editor.read_with(cx, label), expected);
+    }
+    cx.simulate_input("name");
+    cx.dispatch_action(gpui_component::input::ReplaceNext);
+    cx.run_until_parked();
+    assert_eq!(
+        editor.read_with(cx, |e, _| e.value().to_string()),
+        "name VAR variable"
+    );
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert!(!editor.read_with(cx, |e, _| e.search_session().is_active()));
+}
+
+#[gpui::test]
 fn definition_click_does_not_drag_back_to_the_call(cx: &mut gpui::TestAppContext) {
     use gpui::{Modifiers, MouseButton::Left, Task, Window};
     use gpui_component::input::{DefinitionProvider, Rope};

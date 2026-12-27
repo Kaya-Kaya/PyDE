@@ -2,7 +2,7 @@ use super::Workspace;
 use crate::{icons::Icon, python};
 use gpui::{
     AppContext, Context, Entity, Focusable, InteractiveElement, IntoElement, ParentElement,
-    SharedString, StatefulInteractiveElement, Styled, Window, div, px, rgb,
+    SharedString, StatefulInteractiveElement, Styled, Window, div, px,
 };
 use gpui_component::{
     ActiveTheme,
@@ -136,6 +136,7 @@ impl Workspace {
             .min_h_0()
             .overflow_scroll()
             .p_3()
+            .pr(cx.theme().font_size * 0.75 + self.edge_inset)
             .font_family(cx.theme().mono_font_family.clone())
             .line_height(line_height);
         if self.stdin.is_none() || self.variables.is_some() {
@@ -181,26 +182,28 @@ impl Workspace {
 
     pub(super) fn output_pane(&self, cx: &Context<Self>) -> impl IntoElement {
         let running = self.run_task.is_some();
-        let action = |id: &'static str, icon: Icon, label: &'static str, color, debug| {
-            div()
-                .id(id)
-                .aria_label(label)
-                .cursor_pointer()
-                .rounded_md()
-                .size(px(30.))
-                .flex_shrink_0()
-                .flex()
-                .items_center()
-                .justify_center()
-                .text_color(rgb(0xffffff))
-                .bg(rgb(color))
-                .hover(|style| style.opacity(0.85))
-                .tooltip(move |window, cx| Tooltip::new(label).build(window, cx))
-                .on_click(
-                    cx.listener(move |this, _, window, cx| this.toggle_run(debug, window, cx)),
-                )
-                .child(icon.at(15.))
-        };
+        let theme = cx.theme();
+        let action =
+            |id: &'static str, icon: Icon, label: &'static str, color: gpui::Hsla, debug| {
+                div()
+                    .id(id)
+                    .aria_label(label)
+                    .cursor_pointer()
+                    .rounded_md()
+                    .size(px(30.))
+                    .flex_shrink_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_color(theme.background)
+                    .bg(color)
+                    .hover(|style| style.opacity(0.85))
+                    .tooltip(move |window, cx| Tooltip::new(label).build(window, cx))
+                    .on_click(
+                        cx.listener(move |this, _, window, cx| this.toggle_run(debug, window, cx)),
+                    )
+                    .child(icon.at(15.))
+            };
         div()
             .size_full()
             .min_w_0()
@@ -213,6 +216,7 @@ impl Workspace {
                     .items_center()
                     .gap_1()
                     .px_1()
+                    .pr(cx.theme().font_size * 0.25 + self.edge_inset)
                     .py_2()
                     .border_b_1()
                     .border_color(cx.theme().border)
@@ -234,7 +238,13 @@ impl Workspace {
                             ),
                     )
                     .children((!running).then(|| {
-                        action("debug-python", Icon::Debug, "Debug Python", 0x1d4ed8, true)
+                        action(
+                            "debug-python",
+                            Icon::Debug,
+                            "Debug Python",
+                            theme.magenta,
+                            true,
+                        )
                     }))
                     .children((self.stdin.is_some() && self.variables.is_none()).then(|| {
                         div()
@@ -255,9 +265,9 @@ impl Workspace {
                     }))
                     .children(self.variables.is_some().then(|| self.debug_controls(cx)))
                     .child(if running {
-                        action("stop-python", Icon::Stop, "Stop", 0xb91c1c, false)
+                        action("stop-python", Icon::Stop, "Stop", theme.red, false)
                     } else {
-                        action("run-python", Icon::Run, "Run Python", 0x15803d, false)
+                        action("run-python", Icon::Run, "Run Python", theme.green, false)
                     }),
             )
             .child(self.transcript(cx))

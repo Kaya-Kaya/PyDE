@@ -5,6 +5,7 @@ mod language;
 mod python;
 mod settings;
 mod snippets;
+mod theme;
 mod workspace;
 
 use gpui::{App, AppContext, Bounds, QuitMode, TaskExt, WindowBounds, WindowOptions, px, size};
@@ -17,11 +18,14 @@ use workspace::{Workspace, bind_keys};
 fn main() -> anyhow::Result<()> {
     let document = Document::from_args()?;
     application()
+        .with_assets(icons::SearchAssets::new())
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(move |cx: &mut App| {
             gpui_component::init(cx);
             icons::init(cx);
-            cx.set_global(settings::Settings::load());
+            let settings = settings::Settings::load();
+            settings.theme.apply(cx);
+            cx.set_global(settings);
             bind_keys(cx);
             let bounds = Bounds::centered(None, size(px(960.0), px(620.0)), cx);
             cx.open_window(

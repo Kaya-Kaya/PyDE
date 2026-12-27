@@ -338,6 +338,7 @@ impl Workspace {
                 .debug_selector(|| format!("problem-{index}"))
                 .cursor_pointer()
                 .px_3()
+                .pr(cx.theme().font_size * 0.75 + self.edge_inset)
                 .py_2()
                 .when(self.hovered_problem == Some(index), |row| {
                     row.bg(color.opacity(0.14)).border_l_2().border_color(color)

@@ -28,6 +28,11 @@ anything outside that scope, including substituting a different design change.
 - Use `crate::icons::Icon` for all Pyde UI icons. Add glyphs to `src/icons.rs`
   from Symbols Nerd Font, regenerate with `python3 assets/build_icons.py`,
   and commit the updated subset. Keep accessible labels on icon-only buttons.
+- Keep backgrounds and dividers edge-to-edge. Add `Workspace::edge_inset` to
+  normal content padding only where content touches the window's left, right,
+  or bottom edge. It compensates for the native border (one logical pixel on
+  windowed macOS, zero in fullscreen or on other platforms). Apply it once
+  per edge, never to the root container or the top edge below the title bar.
 
 - Start with the closest existing feature. Split out a named module when a file
   takes on a second responsibility. Avoid catch-all `utils` or `helpers` files.

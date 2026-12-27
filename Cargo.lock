@@ -4814,6 +4814,7 @@ dependencies = [
  "tempfile",
  "tree-sitter",
  "tree-sitter-python",
+ "ttf-parser",
  "url",
 ]
 

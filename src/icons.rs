@@ -1,13 +1,14 @@
 //! Shared Symbols Nerd Font glyphs. Run `python3 assets/build_icons.py` after additions.
 use gpui::{App, ParentElement, Styled, div, px};
+mod search;
+pub(crate) use search::SearchAssets;
 
 const FAMILY: &str = "Pyde Icons";
+const FONT: &[u8] = include_bytes!("../assets/pyde-icons.ttf");
 
 pub(crate) fn init(cx: &App) {
     cx.text_system()
-        .add_fonts(vec![std::borrow::Cow::Borrowed(include_bytes!(
-            "../assets/pyde-icons.ttf"
-        ))])
+        .add_fonts(vec![std::borrow::Cow::Borrowed(FONT)])
         .expect("invalid bundled icon font");
 }
 
@@ -29,6 +30,11 @@ pub(crate) enum Icon {
     Error,
     Warning,
     Info,
+    MatchCase,
+    WholeWord,
+    Replace,
+    PreviousMatch,
+    NextMatch,
 }
 
 impl Icon {
@@ -54,6 +60,11 @@ impl Icon {
             Self::Error => "\u{ea87}",
             Self::Warning => "\u{ea6c}",
             Self::Info => "\u{ea74}",
+            Self::MatchCase => "\u{eab1}",
+            Self::WholeWord => "\u{eb7e}",
+            Self::Replace => "\u{eb3d}",
+            Self::PreviousMatch => "\u{eab5}",
+            Self::NextMatch => "\u{eab6}",
         }
     }
 

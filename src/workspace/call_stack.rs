@@ -179,6 +179,7 @@ impl Workspace {
                 .flex_shrink_0()
                 .items_center()
                 .border_b_1()
+                .pr(self.edge_inset)
                 .border_color(cx.theme().border)
                 .children(tabs.into_iter().map(|(tab, title)| {
                     let hover = cx.theme().secondary;
@@ -220,7 +221,7 @@ impl Workspace {
             .flex_col()
             .text_size(typography::SECONDARY)
             .child(toolbar)
-            .child(div().flex_1().min_h_0().child(body))
+            .child(div().flex_1().min_h_0().pr(self.edge_inset).child(body))
     }
 
     fn stack_list(&self, cx: &Context<Self>) -> impl IntoElement {

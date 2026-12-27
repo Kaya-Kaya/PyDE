@@ -8,6 +8,7 @@ mod hover_popup;
 mod macos;
 mod output;
 mod problems;
+mod search;
 mod signature_popup;
 mod snippets;
 #[cfg(test)]
@@ -40,7 +41,9 @@ use std::rc::Rc;
 gpui::actions!(pyde, [Save, ToggleComment, MoveLinesUp, MoveLinesDown]);
 
 pub(crate) struct Workspace {
+    edge_inset: Pixels,
     editor: Entity<EditorState>,
+    search: search::SearchBar,
     snippet: Option<Session>,
     method_name: Rc<std::cell::Cell<Option<usize>>>,
     breakpoints: GutterDecorationCollection,
@@ -107,9 +110,12 @@ impl Workspace {
             )
         });
         Self::track_snippets(&editor, window, cx);
+        let search = search::SearchBar::new(&editor, window, cx);
         Self::track_hover(&editor, cx);
         Self {
+            edge_inset: Pixels::ZERO,
             editor,
+            search,
             snippet: None,
             method_name,
             breakpoints,
@@ -214,11 +220,11 @@ impl Workspace {
 }
 
 fn blue_divider(group: ResizablePanelGroup) -> ResizablePanelGroup {
-    group.with_handle_appearance(Rc::new(|handle, _, _| {
+    group.with_handle_appearance(Rc::new(|handle, _, cx| {
         if handle.state() == Default::default() {
             return None; // Use the standard hairline while idle.
         }
-        let line = div().flex_none().bg(gpui::rgb(0x3b82f6));
+        let line = div().flex_none().bg(cx.theme().drag_border);
         let line = match handle.axis() {
             gpui::Axis::Horizontal => line.w(px(3.)).h_full().ml(-px(1.)),
             gpui::Axis::Vertical => line.h(px(3.)).w_full().mt(-px(1.)),
@@ -229,9 +235,34 @@ fn blue_divider(group: ResizablePanelGroup) -> ResizablePanelGroup {
 
 impl Workspace {
     fn editor_pane(&self, cx: &Context<Self>) -> impl IntoElement {
-        let editor = self.editor.clone();
         div()
             .size_full()
+            .flex()
+            .flex_col()
+            .capture_action(
+                cx.listener(|this, _: &gpui_component::input::Search, window, cx| {
+                    cx.stop_propagation();
+                    this.open_search(false, window, cx);
+                }),
+            )
+            .capture_action(
+                cx.listener(|this, _: &gpui_component::input::Replace, window, cx| {
+                    cx.stop_propagation();
+                    this.open_search(true, window, cx);
+                }),
+            )
+            .children(self.search_bar(cx))
+            .child(self.editor_surface(cx))
+    }
+
+    fn editor_surface(&self, cx: &Context<Self>) -> impl IntoElement {
+        let editor = self.editor.clone();
+        div()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .pl(self.edge_inset)
+            .relative()
             .capture_any_mouse_down(move |event, window, cx| {
                 crate::editor::definition_click(&editor, event, window, cx);
             })
@@ -246,6 +277,7 @@ impl Workspace {
                     .update(cx, |editor, cx| toggle_comment(editor, window, cx));
             }))
             .capture_action(cx.listener(|this, _: &Escape, _, cx| {
+                this.close_search(cx);
                 this.dismiss_hover(cx);
                 this.snippet = None;
                 this.method_name.set(None);
@@ -289,7 +321,7 @@ impl Workspace {
                     .h(relative(1.))
                     .appearance(false),
             )
-            .children(self.execution_highlight())
+            .children(self.execution_highlight(cx))
             .children(self.exception_message())
             .child(self.problem_tracker(cx))
             .child(self.breakpoint_gutter(cx))
@@ -356,7 +388,14 @@ impl Workspace {
 }
 
 impl Render for Workspace {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // macOS overlays a one-point rim on the sides and bottom. Inset only
+        // content, keeping panel backgrounds and separators edge-to-edge.
+        self.edge_inset = if cfg!(target_os = "macos") && !window.is_fullscreen() {
+            px(1.)
+        } else {
+            Pixels::ZERO
+        };
         div()
             .size_full()
             .flex()
@@ -374,6 +413,8 @@ impl Render for Workspace {
                     .child(
                         div()
                             .flex()
+                            .px(self.edge_inset)
+                            .pb(self.edge_inset)
                             .justify_between()
                             .child(self.file_status(cx))
                             .child(self.diagnostic_status(cx)),

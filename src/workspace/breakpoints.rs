@@ -1,8 +1,9 @@
 use super::Workspace;
 use gpui::{
     App, Context, DispatchPhase, HitboxBehavior, IntoElement, MouseButton, MouseDownEvent,
-    MouseMoveEvent, Pixels, Point, Styled, canvas, point, px, rgb, rgba,
+    MouseMoveEvent, Pixels, Point, Styled, canvas, point, px,
 };
+use gpui_component::ActiveTheme;
 use gpui_component::input::{EditorState, GutterColumn, GutterDecoration, InputHitArea, RopeExt};
 
 pub(super) const WIDTH: Pixels = px(8.);
@@ -123,17 +124,11 @@ impl Workspace {
                         let center = point(row.left() + radius, row.top() + height / 2.);
                         if bounds.contains(&center) {
                             let color = if Some(index) == preview {
-                                rgba(0xe5484d66)
+                                cx.theme().red.opacity(0.4)
                             } else {
-                                rgb(0xe5484d)
+                                cx.theme().red
                             };
-                            crate::icons::Icon::Circle.paint(
-                                center,
-                                DOT_SIZE,
-                                color.into(),
-                                window,
-                                cx,
-                            );
+                            crate::icons::Icon::Circle.paint(center, DOT_SIZE, color, window, cx);
                         }
                     }
                 }

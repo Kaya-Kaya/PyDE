@@ -13,16 +13,17 @@ updates the file and editor together once Ruff finishes. If Ruff fails or
 you continue typing, the original save is preserved. Undo formatting with
 **Cmd+Z** or **Ctrl+Z**.
 
-Tab inserts **four spaces** by default. To change the width or disable format
-on save, create `pyde/settings.json` in your user configuration
+Pyde defaults to [Rosé Pine](https://github.com/rose-pine/palette) and four-space
+indentation. To change settings, create `pyde/settings.json` in your user configuration
 directory (`~/Library/Application Support` on macOS, `$XDG_CONFIG_HOME` or
 `~/.config` on Linux, `%APPDATA%` on Windows) and restart Pyde:
 
 ```json
-{ "tab_size": 2, "format_on_save": false }
+{ "theme": "rose-pine", "tab_size": 4, "format_on_save": true }
 ```
 
-Both settings are optional. An explicit `tab_size` also sets Ruff's indent
+All settings are optional. Set `theme` to `rose-pine`, `light`, or `dark`.
+An explicit `tab_size` also sets Ruff's indent
 width on save. Otherwise Ruff uses the project's formatting configuration.
 
 Pyde starts `ty server` from `PATH`, falling back to `uvx ty==1.5.0 server`
@@ -113,6 +114,9 @@ when execution resumes, including while the program waits for input.
 - Type `(` after a method name to insert `self` automatically. Class methods,
   `__new__`, `__init_subclass__`, and `__class_getitem__` get `cls` instead.
   Static methods and standalone or nested functions get no implicit parameter.
+- Press **Cmd+F** or **Ctrl+F** to search. The current match is outlined.
+  In the search bar, **Enter** moves forward, **Shift+Enter** moves back,
+  and **Esc** closes search. Hover over a button to see its action.
 - Type a name or `.` to see suggestions, or press **Ctrl+Space**. Use the arrow
   keys and **Tab** to accept. **Esc** dismisses the menu. Tab otherwise indents.
   Leading underscores are optional when searching for functions, methods and
@@ -161,7 +165,10 @@ the live ty and Ruff integration tests using the same launch options.
 ## Source map
 
 - `src/main.rs` starts the app and opens the window.
-- `src/icons.rs` loads the bundled icon subset. To regenerate it, install
+- `src/workspace/search.rs` renders search and replace controls and tracks the
+  active match using GPUI's search session.
+- `src/icons.rs` loads the bundled icon subset. `src/icons/search.rs` supplies
+  glyphs for GPUI's built-in SVG controls. To regenerate the font, install
   `fonttools` and run `python3 assets/build_icons.py`. The subset is derived
   from [Symbols Nerd Font v3.5.1](https://github.com/ryanoasis/nerd-fonts/releases/tag/v3.5.1)
   by Ryan L McIntyre, using [Font Awesome Free](https://fontawesome.com/)
