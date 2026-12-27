@@ -1,4 +1,5 @@
 use super::{DiagnosticSet, Workspace};
+use crate::icons::Icon;
 use crate::{editor::character_at, language::collect_diagnostics};
 use gpui::{
     Context, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement, Styled,
@@ -77,6 +78,15 @@ fn diagnostic_message(
         )
 }
 
+fn severity_style(severity: Severity, cx: &gpui::App) -> (&'static str, Icon, gpui::Hsla) {
+    match severity {
+        Severity::Error => ("Error", Icon::Error, cx.theme().red),
+        Severity::Warning => ("Warning", Icon::Warning, cx.theme().yellow),
+        Severity::Info => ("Info", Icon::Info, cx.theme().blue),
+        Severity::Hint => ("Hint", Icon::Info, cx.theme().muted_foreground),
+    }
+}
+
 fn priority(severity: Severity) -> u8 {
     match severity {
         Severity::Error => 0,
@@ -126,6 +136,7 @@ impl Workspace {
     fn problem_at(
         editor: &EditorState,
         report: Option<&DiagnosticSet>,
+        hidden: &[Severity],
         position: gpui::Point<gpui::Pixels>,
     ) -> Option<usize> {
         if editor.diagnostics()?.is_empty() {
@@ -135,7 +146,7 @@ impl Workspace {
         report?
             .iter()
             .enumerate()
-            .filter(|(_, entry)| entry.range.contains(&offset))
+            .filter(|(_, entry)| !hidden.contains(&entry.severity) && entry.range.contains(&offset))
             .min_by_key(|(_, entry)| priority(entry.severity))
             .map(|(index, _)| index)
     }
@@ -143,8 +154,15 @@ impl Workspace {
     fn hover_problem(&mut self, next: Option<usize>, cx: &mut Context<Self>) {
         if next != self.hovered_problem {
             self.hovered_problem = next;
-            if let Some(index) = next {
-                self.problems_scroll.scroll_to_item(index);
+            if let Some(index) = next
+                && let Some(report) = &self.last_problems
+            {
+                let row = report
+                    .iter()
+                    .take(index)
+                    .filter(|entry| !self.hidden_severities.contains(&entry.severity))
+                    .count();
+                self.problems_scroll.scroll_to_item(row);
             }
             cx.notify();
         }
@@ -155,6 +173,7 @@ impl Workspace {
         let editor = self.editor.clone();
         let hovered = self.hovered_problem;
         let report = self.last_problems.clone();
+        let hidden = self.hidden_severities.clone();
         gpui::canvas(
             |bounds, window, _| window.insert_hitbox(bounds, gpui::HitboxBehavior::Normal),
             move |_, hitbox, window, cx| {
@@ -163,7 +182,12 @@ impl Workspace {
                 // Recheck after layout, even if diagnostics or scrolling changed
                 // underneath a stationary pointer.
                 let next = if hitbox.is_hovered(window) {
-                    Self::problem_at(editor.read(cx), report.as_ref(), window.mouse_position())
+                    Self::problem_at(
+                        editor.read(cx),
+                        report.as_ref(),
+                        &hidden,
+                        window.mouse_position(),
+                    )
                 } else {
                     None
                 };
@@ -186,7 +210,12 @@ impl Workspace {
                 window.on_mouse_event(move |event: &gpui::MouseMoveEvent, phase, window, cx| {
                     if phase == gpui::DispatchPhase::Capture {
                         let next = if hitbox.is_hovered(window) {
-                            Self::problem_at(editor.read(cx), report.as_ref(), event.position)
+                            Self::problem_at(
+                                editor.read(cx),
+                                report.as_ref(),
+                                &hidden,
+                                event.position,
+                            )
                         } else {
                             None
                         };
@@ -206,18 +235,18 @@ impl Workspace {
             if self.editor.read(cx).diagnostics()?.is_empty() {
                 return None;
             }
-            self.last_problems.as_ref()?.iter().nth(i)
+            self.last_problems
+                .as_ref()?
+                .iter()
+                .nth(i)
+                .filter(|e| !self.hidden_severities.contains(&e.severity))
         });
         let Some(entry) = entry else {
             self.preview_row = None;
             self.problem_highlight.clear(cx);
             return;
         };
-        let color = match entry.diagnostic.severity {
-            Severity::Error => cx.theme().red,
-            Severity::Warning => cx.theme().yellow,
-            _ => cx.theme().muted_foreground,
-        };
+        let (_, _, color) = severity_style(entry.diagnostic.severity, cx);
         let highlight = RangeDecoration::new(entry.range.clone())
             .with_style(RangeDecorationStyle::Fill)
             .with_color(color.opacity(0.25));
@@ -225,24 +254,84 @@ impl Workspace {
         self.problem_highlight.set(vec![highlight], cx);
     }
 
+    pub(super) fn diagnostic_status(&self, cx: &Context<Self>) -> impl IntoElement {
+        let status = &self.status;
+        let counts = [
+            (Severity::Error, status.errors),
+            (Severity::Warning, status.warnings),
+            (Severity::Info, status.info),
+        ];
+        div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .when(!status.message.is_empty(), |row| {
+                row.child(status.message.clone())
+            })
+            .children(counts.into_iter().map(|(severity, count)| {
+                let (label, icon, color) = severity_style(severity, cx);
+                let hidden = self.hidden_severities.contains(&severity);
+                let action = if hidden { "Show" } else { "Hide" };
+                let tooltip = format!(
+                    "{action} {}",
+                    match severity {
+                        Severity::Error => "errors",
+                        Severity::Warning => "warnings",
+                        _ => "information",
+                    }
+                );
+                let hover = cx.theme().secondary;
+                div()
+                    .id(label)
+                    .debug_selector(move || format!("filter-{label}"))
+                    .cursor_pointer()
+                    .rounded_sm()
+                    .px_1()
+                    .hover(move |style| style.bg(hover))
+                    .when(hidden, |button| button.opacity(0.5))
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .aria_label(format!("{tooltip} ({count})"))
+                    .tooltip(move |window, cx| {
+                        gpui_component::tooltip::Tooltip::new(tooltip.clone()).build(window, cx)
+                    })
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if hidden {
+                            this.hidden_severities.retain(|s| *s != severity);
+                        } else {
+                            this.hidden_severities.push(severity);
+                        }
+                        this.preview_problem(None, cx);
+                        this.hovered_problem = None;
+                        cx.notify();
+                    }))
+                    .child(icon.at(15.).text_color(color))
+                    .child(count.to_string())
+            }))
+    }
+
     pub(super) fn problems_pane(&self, cx: &Context<Self>) -> Option<impl IntoElement> {
         // GPUI clears the editor's diagnostics on each keystroke. Keep the
         // last completed report visible while a replacement is pending.
         let diagnostics = self.last_problems.as_ref()?;
-        let rows = diagnostics.iter().enumerate().map(|(index, entry)| {
+        // Keep the original index for previews and expanded details.
+        let mut visible = diagnostics
+            .iter()
+            .enumerate()
+            .filter(|(_, entry)| !self.hidden_severities.contains(&entry.severity))
+            .peekable();
+        visible.peek()?;
+        let rows = visible.map(|(index, entry)| {
             let diagnostic = &entry.diagnostic;
             let start = diagnostic.range.start;
             let (summary, details) = message_parts(&diagnostic.message);
             let expanded = self.expanded_details.contains(&index);
-            let (label, color) = match diagnostic.severity {
-                Severity::Error => ("Error", cx.theme().red),
-                Severity::Warning => ("Warning", cx.theme().yellow),
-                Severity::Info => ("Info", cx.theme().muted_foreground),
-                Severity::Hint => ("Hint", cx.theme().muted_foreground),
-            };
+            let (label, icon, color) = severity_style(diagnostic.severity, cx);
             let hover = cx.theme().secondary;
             div()
                 .id(("problem", index))
+                .debug_selector(|| format!("problem-{index}"))
                 .cursor_pointer()
                 .px_3()
                 .py_2()
@@ -259,8 +348,12 @@ impl Workspace {
                 }))
                 .child(
                     div()
+                        .flex()
+                        .items_center()
+                        .gap_1()
                         .text_size(super::typography::SECONDARY)
                         .text_color(color)
+                        .child(icon.at(14.))
                         .child(format!(
                             "{label} · Ln {}, Col {}",
                             start.line + 1,

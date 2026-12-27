@@ -9,11 +9,19 @@ pub(super) struct Report {
     pub(super) items: Vec<Diagnostic>,
 }
 
+#[derive(Default)]
+pub(crate) struct DiagnosticStatus {
+    pub message: String,
+    pub errors: usize,
+    pub warnings: usize,
+    pub info: usize,
+}
+
 pub(crate) async fn collect(
     client: Option<&Ty>,
     path: Option<&Path>,
     text: &Rope,
-) -> (Vec<Diagnostic>, String) {
+) -> (Vec<Diagnostic>, DiagnosticStatus) {
     // Spawn from the UI thread: macOS dispatch workers mask SIGCHLD,
     // which can leave uvx waiting forever after Ruff exits.
     let source = text.to_string();
@@ -47,13 +55,13 @@ pub(crate) async fn collect(
             .filter(|d| d.severity == Some(severity))
             .count()
     };
-    status.push(format!(
-        "Errors: {}   Warnings: {}   Info: {}",
-        count(DiagnosticSeverity::ERROR),
-        count(DiagnosticSeverity::WARNING),
-        count(DiagnosticSeverity::INFORMATION)
-    ));
-    (items, status.join(" · "))
+    let status = DiagnosticStatus {
+        message: status.join(" · "),
+        errors: count(DiagnosticSeverity::ERROR),
+        warnings: count(DiagnosticSeverity::WARNING),
+        info: count(DiagnosticSeverity::INFORMATION),
+    };
+    (items, status)
 }
 
 fn deduplicate(items: &mut Vec<Diagnostic>) {

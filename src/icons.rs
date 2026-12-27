@@ -26,6 +26,9 @@ pub(crate) enum Icon {
     Right,
     Circle,
     CircularReference,
+    Error,
+    Warning,
+    Info,
 }
 
 impl Icon {
@@ -48,6 +51,9 @@ impl Icon {
             Self::Right => "\u{f0da}",
             Self::Circle => "\u{f111}",
             Self::CircularReference => "\u{f0e2}",
+            Self::Error => "\u{ea87}",
+            Self::Warning => "\u{ea6c}",
+            Self::Info => "\u{ea74}",
         }
     }
 

@@ -64,12 +64,13 @@ pub(crate) struct Workspace {
     sidebar_split: Entity<ResizableState>,
     problems_scroll: ScrollHandle,
     last_problems: Option<DiagnosticSet>,
+    hidden_severities: Vec<gpui_component::highlighter::DiagnosticSeverity>,
     expanded_details: std::collections::BTreeSet<usize>,
     hovered_problem: Option<usize>,
     preview_row: Option<usize>,
     problem_highlight: RangeDecorationCollection,
     hint_fades: TextDecorationCollection,
-    status: String,
+    status: crate::language::DiagnosticStatus,
     signature: Signature,
     hover: Option<hover_popup::HoverPopup>,
     diagnostics_task: Task<()>,
@@ -132,12 +133,16 @@ impl Workspace {
             sidebar_split: cx.new(|_| ResizableState::default()),
             problems_scroll: ScrollHandle::new(),
             last_problems: None,
+            hidden_severities: Vec::new(),
             expanded_details: Default::default(),
             hovered_problem: None,
             preview_row: None,
             problem_highlight,
             hint_fades,
-            status: "Starting ty and Ruff…".into(),
+            status: crate::language::DiagnosticStatus {
+                message: "Starting ty and Ruff…".into(),
+                ..Default::default()
+            },
             signature: Signature::default(),
             hover: None,
             diagnostics_task: Task::ready(()),
@@ -368,7 +373,7 @@ impl Render for Workspace {
                             .flex()
                             .justify_between()
                             .child(self.file_status(cx))
-                            .child(self.status.clone()),
+                            .child(self.diagnostic_status(cx)),
                     ),
             )
     }

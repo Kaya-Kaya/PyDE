@@ -36,7 +36,9 @@ It uses `ruff` on `PATH` or `uvx ruff==0.17.8` (downloaded on first use).
 Ruff checks for unused imports and locals, shadowed built-ins, suspicious code,
 and long lines. It uses the file path for configuration and applies no fixes.
 The Diagnostics panel shows severity, location, and message. The status bar
-counts errors, warnings, and informational diagnostics.
+counts errors, warnings, and informational diagnostics. Click a counter to
+hide or show that severity in the panel. All three start enabled. Dimmed
+counters still show the total, and editor squiggles remain visible.
 
 Tree-sitter highlights Python syntax as you type, even when ty is offline.
 Pyde sends the file's directory to ty as its workspace folder. Untitled buffers use a

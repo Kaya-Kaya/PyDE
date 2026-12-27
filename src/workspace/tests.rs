@@ -496,6 +496,58 @@ fn markdown_hover_stays_open_over_docs_and_closes_on_exit(cx: &mut gpui::TestApp
 }
 
 #[gpui::test]
+fn diagnostic_counters_filter_rows_without_changing_editor_ranges(cx: &mut gpui::TestAppContext) {
+    cx.update(gpui_component::init);
+    let (view, cx) =
+        cx.add_window_view(|window, cx| Workspace::with_document(Document::default(), window, cx));
+    cx.simulate_input("abc");
+    cx.update(|window, cx| {
+        view.update(cx, |w, cx| {
+            let items = [
+                DiagnosticSeverity::ERROR,
+                DiagnosticSeverity::WARNING,
+                DiagnosticSeverity::INFORMATION,
+            ]
+            .into_iter()
+            .enumerate()
+            .map(|(i, severity)| Diagnostic {
+                severity: Some(severity),
+                message: format!("Diagnostic {i}"),
+                range: lsp_types::Range::new(
+                    lsp_types::Position::new(0, i as u32),
+                    lsp_types::Position::new(0, i as u32 + 1),
+                ),
+                ..Default::default()
+            })
+            .collect();
+            w.set_problems(items, cx);
+        });
+        window.draw(cx).clear(cx);
+    });
+    for (row, filter) in [
+        ("problem-0", "filter-Error"),
+        ("problem-1", "filter-Warning"),
+        ("problem-2", "filter-Info"),
+    ] {
+        assert!(cx.debug_bounds(row).is_some());
+        let point = cx.debug_bounds(filter).unwrap().center();
+        cx.simulate_click(point, Default::default());
+        cx.run_until_parked();
+        assert!(cx.debug_bounds(row).is_none());
+    }
+    assert_eq!(
+        view.read_with(cx, |w, cx| w.editor.read(cx).diagnostics().unwrap().len()),
+        3
+    );
+    let point = cx.debug_bounds("filter-Info").unwrap().center();
+    cx.simulate_click(point, Default::default());
+    cx.run_until_parked();
+    let row = cx.debug_bounds("problem-2").unwrap().center();
+    cx.simulate_click(row, Default::default());
+    assert_eq!(view.read_with(cx, |w, cx| w.editor.read(cx).cursor()), 2);
+}
+
+#[gpui::test]
 fn diagnostic_details_toggle_without_navigating(cx: &mut gpui::TestAppContext) {
     cx.update(gpui_component::init);
     let (view, cx) =
