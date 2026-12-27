@@ -1,6 +1,16 @@
+mod appearance;
+mod editor;
+mod window;
+
 use crate::theme::ColorTheme;
 use serde::Deserialize;
 use std::num::NonZeroU8;
+use std::{
+    fs,
+    io::Write,
+    path::{Path, PathBuf},
+};
+pub(crate) use window::init;
 
 #[derive(Default, Deserialize)]
 struct Preferences {
@@ -9,6 +19,7 @@ struct Preferences {
     tab_size: Option<NonZeroU8>,
 }
 
+#[derive(Clone, Copy, PartialEq)]
 pub(crate) struct Settings {
     pub theme: ColorTheme,
     pub format_on_save: bool,
@@ -26,7 +37,7 @@ impl Default for Settings {
 impl Settings {
     fn defaults() -> &'static Preferences {
         static DEFAULTS: std::sync::LazyLock<Preferences> = std::sync::LazyLock::new(|| {
-            serde_json::from_str(include_str!("../assets/default-settings.json"))
+            serde_json::from_str(include_str!("../../assets/default-settings.json"))
                 .expect("invalid bundled settings")
         });
         &DEFAULTS
@@ -61,11 +72,14 @@ impl Settings {
         }
     }
 
+    fn path() -> Option<PathBuf> {
+        dirs::config_dir().map(|dir| dir.join("pyde/settings.json"))
+    }
+
     pub fn load() -> Self {
-        let Some(dir) = dirs::config_dir() else {
+        let Some(path) = Self::path() else {
             return Self::default();
         };
-        let path = dir.join("pyde/settings.json");
         match std::fs::read(&path) {
             Ok(bytes) => match serde_json::from_slice(&bytes) {
                 Ok(settings) => return Self::from_preferences(settings),
@@ -76,6 +90,56 @@ impl Settings {
         }
         Self::default()
     }
+
+    // Patch just the changed preferences. In particular, leave an implicit tab
+    // width unset so Ruff continues to follow the project's configuration.
+    fn persist(&self, previous: Self, path: &Path) -> anyhow::Result<()> {
+        let mut values: serde_json::Map<String, serde_json::Value> = match fs::read(path) {
+            Ok(bytes) => serde_json::from_slice(&bytes)?,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Default::default(),
+            Err(err) => return Err(err.into()),
+        };
+        if self.theme != previous.theme {
+            values.insert("theme".into(), self.theme.key().into());
+        }
+        if self.tab_size_override != previous.tab_size_override {
+            values.insert("tab_size".into(), self.tab_size().into());
+        }
+        if self.format_on_save != previous.format_on_save {
+            values.insert("format_on_save".into(), self.format_on_save.into());
+        }
+        let parent = path
+            .parent()
+            .ok_or_else(|| anyhow::anyhow!("Invalid settings path"))?;
+        fs::create_dir_all(parent)?;
+        let mut file = tempfile::NamedTempFile::new_in(parent)?;
+        serde_json::to_writer_pretty(&mut file, &values)?;
+        writeln!(file)?;
+        file.persist(path)?;
+        Ok(())
+    }
+}
+
+#[test]
+fn changing_theme_preserves_partial_settings_and_unknown_keys() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("settings.json");
+    fs::write(&path, r#"{"format_on_save":false,"other":42}"#)?;
+    let previous = Settings::from_preferences(serde_json::from_slice(&fs::read(&path)?)?);
+    Settings {
+        theme: ColorTheme::Light,
+        ..previous
+    }
+    .persist(previous, &path)?;
+    let saved: serde_json::Value = serde_json::from_slice(&fs::read(&path)?)?;
+    assert_eq!(
+        saved,
+        serde_json::json!({"format_on_save":false,"other":42,"theme":"light"})
+    );
+    fs::write(&path, "{")?;
+    assert!(previous.persist(previous, &path).is_err());
+    assert_eq!(fs::read_to_string(path)?, "{");
+    Ok(())
 }
 
 #[gpui::test]
@@ -100,5 +164,8 @@ fn configured_theme_reaches_the_editor_and_workspace(cx: &mut gpui::TestAppConte
             cx.theme().highlight_theme.style.editor_background,
             Some(cx.theme().background)
         );
+        ColorTheme::Dark.apply(cx);
+        assert_ne!(cx.theme().background, gpui::rgb(0x191724).into());
+        assert_eq!(cx.theme().mode, ThemeMode::Dark);
     });
 }

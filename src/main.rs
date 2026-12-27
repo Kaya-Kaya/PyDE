@@ -26,6 +26,7 @@ fn main() -> anyhow::Result<()> {
             let settings = settings::Settings::load();
             settings.theme.apply(cx);
             cx.set_global(settings);
+            settings::init(cx);
             bind_keys(cx);
             let bounds = Bounds::centered(None, size(px(960.0), px(620.0)), cx);
             cx.open_window(

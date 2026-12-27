@@ -850,6 +850,25 @@ fn save_formats_the_file_and_buffer_as_one_undoable_change(cx: &mut gpui::TestAp
 }
 
 #[gpui::test]
+fn changed_tab_size_applies_to_an_open_editor(cx: &mut gpui::TestAppContext) {
+    cx.update(gpui_component::init);
+    let (view, cx) =
+        cx.add_window_view(|window, cx| Workspace::with_document(Document::default(), window, cx));
+    cx.update(|_, cx| {
+        cx.set_global(crate::settings::Settings {
+            tab_size_override: std::num::NonZeroU8::new(2),
+            ..Default::default()
+        });
+    });
+    cx.run_until_parked();
+    cx.simulate_keystrokes("tab");
+    assert_eq!(
+        view.read_with(cx, |w, cx| w.editor.read(cx).value().to_string()),
+        "  "
+    );
+}
+
+#[gpui::test]
 fn save_focused_editor(cx: &mut gpui::TestAppContext) {
     cx.update(gpui_component::init);
     cx.update(|cx| {

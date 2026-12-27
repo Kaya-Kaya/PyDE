@@ -1,0 +1,224 @@
+use super::Settings;
+use crate::workspace::typography;
+use gpui::{
+    AnyWindowHandle, App, AppContext, Bounds, Context, Entity, FocusHandle, InteractiveElement,
+    IntoElement, KeyBinding, ParentElement, Render, StatefulInteractiveElement, Styled, Window,
+    WindowBounds, WindowOptions, div, prelude::FluentBuilder, px, size,
+};
+use gpui_component::{ActiveTheme, Root, StyledExt, input::InputState};
+
+gpui::actions!(pyde, [OpenSettings, CloseSettings]);
+
+#[derive(Default)]
+struct SettingsWindow {
+    handle: Option<AnyWindowHandle>,
+    opening: bool,
+}
+
+impl gpui::Global for SettingsWindow {}
+
+pub(crate) fn init(cx: &mut App) {
+    cx.set_global(SettingsWindow::default());
+    cx.bind_keys([
+        KeyBinding::new("cmd-,", OpenSettings, None),
+        KeyBinding::new("cmd-w", CloseSettings, Some("PydeSettings")),
+    ]);
+    cx.on_action(|_: &OpenSettings, cx| cx.defer(open));
+}
+
+fn open(cx: &mut App) {
+    let state = cx.global::<SettingsWindow>();
+    if state.opening {
+        return;
+    }
+    if let Some(handle) = state.handle
+        && handle
+            .update(cx, |_, window, _| window.activate_window())
+            .is_ok()
+    {
+        return;
+    }
+    cx.global_mut::<SettingsWindow>().opening = true;
+    let bounds = Bounds::centered(None, size(px(520.), px(300.)), cx);
+    let task = cx.open_window(
+        WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            is_resizable: false,
+            ..Default::default()
+        },
+        |window, cx| {
+            window.set_window_title("Settings");
+            let view = cx.new(|cx| SettingsView::new(window, cx));
+            cx.new(|cx| Root::new(view, window, cx))
+        },
+    );
+    cx.spawn(async move |cx| {
+        let result = task.await;
+        cx.update(|cx| {
+            let state = cx.global_mut::<SettingsWindow>();
+            state.opening = false;
+            match result {
+                Ok(handle) => state.handle = Some(handle.into()),
+                Err(err) => eprintln!("Could not open Settings: {err}"),
+            }
+        });
+    })
+    .detach();
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Page {
+    Appearance,
+    Editor,
+}
+
+pub(super) struct SettingsView {
+    page: Page,
+    focus: FocusHandle,
+    pub(super) width: Entity<InputState>,
+    path: Option<std::path::PathBuf>,
+    error: Option<String>,
+}
+
+impl SettingsView {
+    fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let focus = cx.focus_handle();
+        focus.focus(window, cx);
+        Self {
+            page: Page::Appearance,
+            focus,
+            width: Self::width_input(window, cx),
+            path: Settings::path(),
+            error: None,
+        }
+    }
+
+    pub(super) fn change(&mut self, cx: &mut Context<Self>, edit: impl FnOnce(&mut Settings)) {
+        let previous = *cx.global::<Settings>();
+        let mut next = previous;
+        edit(&mut next);
+        if next == previous {
+            return;
+        }
+        let result = self
+            .path
+            .as_deref()
+            .ok_or_else(|| anyhow::anyhow!("No configuration directory"))
+            .and_then(|path| next.persist(previous, path));
+        match result {
+            Ok(()) => {
+                self.error = None;
+                cx.set_global(next);
+                if next.theme != previous.theme {
+                    next.theme.apply(cx);
+                }
+            }
+            Err(error) => self.error = Some(format!("Could not save settings: {error}")),
+        }
+        cx.notify();
+    }
+}
+
+#[gpui::test]
+fn editor_controls_save_changes(cx: &mut gpui::TestAppContext) {
+    cx.update(gpui_component::init);
+    cx.update(|cx| cx.set_global(Settings::default()));
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.json");
+    let file = path.clone();
+    let (view, cx) = cx.add_window_view(move |window, cx| {
+        let mut view = SettingsView::new(window, cx);
+        view.path = Some(file);
+        view
+    });
+    cx.run_until_parked();
+    let editor = cx.debug_bounds("Editor").unwrap().center();
+    cx.simulate_click(editor, Default::default());
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        view.read(cx).width.clone().update(cx, |field, cx| {
+            field.focus(window, cx);
+            field.select_all(window, cx);
+        });
+    });
+    cx.simulate_input("2");
+    cx.run_until_parked();
+    let toggle = cx.debug_bounds("format-on-save").unwrap().center();
+    cx.simulate_click(toggle, Default::default());
+    cx.run_until_parked();
+    let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    assert_eq!(
+        saved,
+        serde_json::json!({"tab_size":2,"format_on_save":false})
+    );
+}
+
+impl Render for SettingsView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme();
+        let inset = crate::workspace::Workspace::window_inset(window);
+        let sidebar = div()
+            .w(px(148.))
+            .flex_shrink_0()
+            .h_full()
+            .bg(theme.muted)
+            .border_r_1()
+            .border_color(theme.border)
+            .p_2()
+            .pl(theme.font_size * 0.5 + inset)
+            .children(
+                [(Page::Appearance, "Appearance"), (Page::Editor, "Editor")]
+                    .into_iter()
+                    .map(|(page, title)| {
+                        let hover = theme.secondary;
+                        div()
+                            .id(title)
+                            .debug_selector(move || title.into())
+                            .cursor_pointer()
+                            .rounded_md()
+                            .px_2()
+                            .py_1p5()
+                            .mb_1()
+                            .hover(move |s| s.bg(hover))
+                            .when(page == self.page, |row| {
+                                row.bg(theme.accent).font_semibold()
+                            })
+                            .child(title)
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.focus.focus(window, cx);
+                                this.page = page;
+                                cx.notify();
+                            }))
+                    }),
+            );
+        let (heading, content) = match self.page {
+            Page::Appearance => ("Appearance", self.appearance(cx).into_any_element()),
+            Page::Editor => ("Editor", self.editor(cx).into_any_element()),
+        };
+        div()
+            .size_full()
+            .flex()
+            .track_focus(&self.focus)
+            .key_context("PydeSettings")
+            .on_action(|_: &CloseSettings, window, _| window.remove_window())
+            .text_size(typography::INTERFACE)
+            .child(sidebar)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .p_5()
+                    .pr(theme.font_size * 1.25 + inset)
+                    .pb(theme.font_size * 1.25 + inset)
+                    .child(div().font_semibold().mb_4().child(heading))
+                    .child(content)
+                    .children(self.error.clone().map(|msg| {
+                        div()
+                            .mt_3()
+                            .text_size(typography::SECONDARY)
+                            .text_color(theme.red)
+                            .child(msg)
+                    })),
+            )
+    }
+}

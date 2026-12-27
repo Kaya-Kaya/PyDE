@@ -13,7 +13,7 @@ mod signature_popup;
 mod snippets;
 #[cfg(test)]
 mod tests;
-mod typography;
+pub(crate) mod typography;
 mod variables;
 
 use crate::{
@@ -110,6 +110,25 @@ impl Workspace {
             )
         });
         Self::track_snippets(&editor, window, cx);
+        cx.observe_global::<crate::settings::Settings>(|this, cx| {
+            let width = cx.global::<crate::settings::Settings>().tab_size();
+            if this.editor.read(cx).indent_tab_size().tab_size != width {
+                this.editor.update(cx, |editor, cx| {
+                    let tab = gpui_component::input::TabSize {
+                        tab_size: width,
+                        hard_tabs: false,
+                    };
+                    editor.set_tab_size(tab, cx);
+                    editor.lsp_mut().completion_provider = Some(Rc::new(Completions {
+                        client: this.client.as_deref().cloned(),
+                        tab,
+                        method_name: this.method_name.clone(),
+                    }));
+                });
+            }
+            cx.notify();
+        })
+        .detach();
         let search = search::SearchBar::new(&editor, window, cx);
         Self::track_hover(&editor, cx);
         Self {
@@ -387,15 +406,21 @@ impl Workspace {
     }
 }
 
-impl Render for Workspace {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+impl Workspace {
+    pub(crate) fn window_inset(window: &Window) -> Pixels {
         // macOS overlays a one-point rim on the sides and bottom. Inset only
         // content, keeping panel backgrounds and separators edge-to-edge.
-        self.edge_inset = if cfg!(target_os = "macos") && !window.is_fullscreen() {
+        if cfg!(target_os = "macos") && !window.is_fullscreen() {
             px(1.)
         } else {
             Pixels::ZERO
-        };
+        }
+    }
+}
+
+impl Render for Workspace {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.edge_inset = Self::window_inset(window);
         div()
             .size_full()
             .flex()

@@ -2,5 +2,5 @@
 use gpui::{Rems, rems};
 
 pub(super) const EDITOR: Rems = rems(13. / 16.);
-pub(super) const INTERFACE: Rems = rems(14. / 16.);
-pub(super) const SECONDARY: Rems = rems(12. / 16.);
+pub(crate) const INTERFACE: Rems = rems(14. / 16.);
+pub(crate) const SECONDARY: Rems = rems(12. / 16.);

@@ -14,7 +14,11 @@ you continue typing, the original save is preserved. Undo formatting with
 **Cmd+Z** or **Ctrl+Z**.
 
 Pyde defaults to [Rosé Pine](https://github.com/rose-pine/palette) and four-space
-indentation. To change settings, create `pyde/settings.json` in your user configuration
+indentation. Press **Cmd+,** to open or focus Settings. Choose a theme in
+**Appearance**, or change tab size and Ruff formatting in **Editor**. Changes
+apply immediately and save automatically. **Cmd+W** closes Settings.
+
+You can also edit `pyde/settings.json` in your user configuration
 directory (`~/Library/Application Support` on macOS, `$XDG_CONFIG_HOME` or
 `~/.config` on Linux, `%APPDATA%` on Windows) and restart Pyde:
 
@@ -165,6 +169,7 @@ the live ty and Ruff integration tests using the same launch options.
 ## Source map
 
 - `src/main.rs` starts the app and opens the window.
+- `src/settings/` loads and saves preferences and renders the Settings window.
 - `src/workspace/search.rs` renders search and replace controls and tracks the
   active match using GPUI's search session.
 - `src/icons.rs` loads the bundled icon subset. `src/icons/search.rs` supplies
