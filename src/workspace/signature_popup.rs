@@ -1,5 +1,5 @@
 use super::Workspace;
-use crate::language::{Signature, Zuban};
+use crate::language::{Signature, Ty};
 use gpui::{
     AvailableSpace, Context, Focusable, InteractiveElement, IntoElement, ParentElement,
     StatefulInteractiveElement, Styled, div, px, size,
@@ -88,7 +88,7 @@ impl Workspace {
         )
     }
 
-    pub(super) fn signature_help(&mut self, client: &Zuban, cx: &mut Context<Self>) {
+    pub(super) fn signature_help(&mut self, client: &Ty, cx: &mut Context<Self>) {
         let client = client.clone();
         let editor = self.editor.read(cx);
         let text = editor.text().clone();

@@ -1,10 +1,10 @@
-use super::Zuban;
+use super::Ty;
 use anyhow::Result;
 use gpui::{App, AppContext, Task, Window};
 use gpui_component::input::{DefinitionProvider, Rope, RopeExt};
 use lsp_types::{GotoDefinitionResponse, LocationLink};
 
-impl DefinitionProvider for Zuban {
+impl DefinitionProvider for Ty {
     fn definitions(
         &self,
         text: &Rope,

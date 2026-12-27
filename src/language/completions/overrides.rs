@@ -8,7 +8,7 @@ use lsp_types::{CompletionItem, GotoDefinitionResponse, Position};
 use tree_sitter::{Node, Parser, Tree};
 use url::Url;
 
-use super::{Zuban, context::MethodContext};
+use super::{Ty, context::MethodContext};
 
 #[derive(Clone)]
 pub(super) struct Base {
@@ -101,7 +101,7 @@ struct ClassId {
     position: Position,
 }
 
-async fn definition(client: &Zuban, buffer: &Rope, uri: &str, base: &Base) -> Option<ClassId> {
+async fn definition(client: &Ty, buffer: &Rope, uri: &str, base: &Base) -> Option<ClassId> {
     let response: GotoDefinitionResponse = client
         .request_at(
             "textDocument/definition",
@@ -142,7 +142,7 @@ async fn load(uri: &str) -> Option<Source> {
 pub(super) async fn suggestions(
     context: &MethodContext,
     text: &Rope,
-    client: Option<&Zuban>,
+    client: Option<&Ty>,
 ) -> Vec<CompletionItem> {
     if context.bases.is_empty() {
         return vec![];

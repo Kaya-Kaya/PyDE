@@ -7,9 +7,10 @@ Press **Cmd+S** or **Ctrl+S** to save. For an untitled buffer, choose a location
 in the save dialog. **● Unsaved** appears beside the filename until you save
 or undo back to the saved text.
 
-Pyde starts `zuban server` from
-`PATH`, falling back to `uvx zuban==0.11.2 server` (which can download Zuban
-on first use). To install the server directly, run `uv tool install zuban`.
+Pyde starts `ty server` from `PATH`, falling back to `uvx ty==1.5.0 server`
+(which can download ty on first use). To install the tested version directly,
+run `uv tool install ty==1.5.0`. Pyde enables return type inference for
+unannotated functions and methods in the editor.
 If the server is unavailable, the editor still works and shows its status below.
 
 Pyde also runs `ruff check` on the unsaved buffer after a short typing pause.
@@ -18,8 +19,8 @@ Ruff checks for unused imports and locals, shadowed built-ins, suspicious code,
 and long lines. It uses the file path for configuration and applies no fixes.
 The Problems panel shows severity, location, and message.
 
-Tree-sitter highlights Python syntax as you type, even when Zuban is offline.
-Zuban uses the file's directory as its project root. Untitled buffers use a
+Tree-sitter highlights Python syntax as you type, even when ty is offline.
+Pyde sends the file's directory to ty as its workspace folder. Untitled buffers use a
 virtual `untitled.py` in the working directory until their first save.
 
 Drag the vertical divider to resize the editor and sidebar. When Problems is
@@ -97,7 +98,7 @@ when execution resumes, including while the program waits for input.
   goes back and **Esc** ends the snippet. Already defined methods are omitted.
 - Type `def ` and a parent method's name in a subclass to see **Override**
   suggestions. **Tab** inserts its signature and selects the generated body.
-  Pyde uses the current buffer for local classes and Zuban to locate imported
+  Pyde uses the current buffer for local classes and ty to locate imported
   Python sources and stubs. Check copied annotations and defaults for names
   that need importing in the subclass module.
 - Red squiggles mark errors and yellow squiggles mark warnings. Click a message
@@ -123,7 +124,7 @@ as a property name in its getter and setter, change together.
 | Expressions | `lambda`, `listcomp`, `dictcomp`, `setcomp` |
 
 `cargo test` runs the editor and Python runner tests. `cargo test -- --include-ignored` also runs
-the live Zuban and Ruff integration test using the same launch options.
+the live ty and Ruff integration tests using the same launch options.
 
 ## Source map
 
@@ -134,7 +135,7 @@ the live Zuban and Ruff integration test using the same launch options.
 - `src/workspace/mod.rs` connects the editor to the UI and defines the layout
   and key bindings. The other files in `workspace/` handle saving, breakpoints, Python
   output and debug controls, the Variables and Problems panels, and the signature popup.
-- `src/language/` contains the Zuban client, Ruff checks, combined diagnostics,
+- `src/language/` contains the ty client, Ruff checks, combined diagnostics,
   completion and definition providers, hover documentation, and signature logic.
   `src/language/docstring.rs` formats Python sections, signatures and doctests
   for hover and signature help.

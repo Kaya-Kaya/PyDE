@@ -3,7 +3,7 @@ use crate::language::{Signature, diagnostics::Report, hover::hover_docs, ruff};
 use lsp_types::{CompletionResponse, GotoDefinitionResponse, Hover, SignatureHelp};
 
 #[test]
-#[ignore = "requires Zuban or uvx"]
+#[ignore = "requires ty or uvx"]
 fn override_from_imported_and_unsaved_bases() -> Result<()> {
     smol::block_on(async {
         let project = tempfile::tempdir()?;
@@ -19,7 +19,7 @@ fn override_from_imported_and_unsaved_bases() -> Result<()> {
         let uri = root.join("child.py")?.to_string();
         let (requests, receiver) = channel::unbounded();
         let worker = smol::spawn(serve(root, uri.clone(), receiver));
-        let client = Zuban { uri, requests };
+        let client = Ty { uri, requests };
         let source = "from pets import Pet as Parent\nclass Local:\n    def walk(self): pass\nclass Dog(Parent, Local):\n    def ";
         let items = crate::language::completions::method_items(
             &Rope::from(source),
@@ -47,14 +47,14 @@ fn override_from_imported_and_unsaved_bases() -> Result<()> {
 }
 
 #[test]
-#[ignore = "requires Zuban and Ruff or uvx"]
+#[ignore = "requires ty and Ruff or uvx"]
 fn python_session() -> Result<()> {
     smol::block_on(async {
         let root = Url::from_directory_path(std::env::current_dir()?).unwrap();
         let uri = root.join("untitled.py")?.to_string();
         let (requests, receiver) = channel::unbounded();
         let worker = smol::spawn(serve(root, uri.clone(), receiver));
-        let client = Zuban { uri, requests };
+        let client = Ty { uri, requests };
         let text = Rope::from("def foo(a: int): pass\nfoo(1)\ns='😀'; pri");
         let report: Report = client
             .request("textDocument/diagnostic", text.clone(), None)
@@ -73,7 +73,7 @@ fn python_session() -> Result<()> {
             )
             .await?;
         assert!(
-            matches!(completions, CompletionResponse::Array(items) if items.iter().any(|item| item.label == "print"))
+            matches!(completions, CompletionResponse::List(list) if list.items.iter().any(|item| item.label == "print"))
         );
         let help: SignatureHelp = client
             .request(
@@ -107,6 +107,23 @@ fn python_session() -> Result<()> {
             .await?
             .unwrap();
         assert!(hover_docs(&print).is_some());
+        let random = client
+            .documented_hover(Rope::from("import random"), 9)
+            .await?
+            .unwrap();
+        assert!(hover_docs(&random).unwrap().contains("**bytes**"));
+        let inferred = Rope::from("def greet(): return 'hello'\ngreet().");
+        let members: CompletionResponse = client
+            .request("textDocument/completion", inferred, Position::new(1, 8))
+            .await?;
+        assert!(
+            matches!(members, CompletionResponse::List(list) if list.items.iter().any(|item| item.label == "upper"))
+        );
+        let unicode = Rope::from("def show(𐐀: str, count: int): pass\nshow('a', 2)");
+        let sig = Signature::for_call(&client, unicode.clone(), unicode.len() - 1)
+            .await
+            .unwrap();
+        assert_eq!(&sig.label[sig.active.unwrap()], "count: int");
         let _: Hover = client
             .request("textDocument/hover", text.clone(), Position::new(1, 1))
             .await?;
@@ -133,7 +150,10 @@ fn python_session() -> Result<()> {
             vec![
                 (Some(Code("F401".into())), Some(Severity::WARNING)),
                 (Some(Code("F841".into())), Some(Severity::WARNING)),
-                (Some(Code("name-defined".into())), Some(Severity::ERROR)),
+                (
+                    Some(Code("unresolved-reference".into())),
+                    Some(Severity::ERROR)
+                ),
             ]
         );
         drop(client);

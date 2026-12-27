@@ -22,12 +22,12 @@ struct Request {
 }
 
 #[derive(Clone)]
-pub struct Zuban {
+pub struct Ty {
     pub uri: String,
     requests: channel::Sender<Request>,
 }
 
-impl Zuban {
+impl Ty {
     pub fn start(path: Option<&std::path::Path>, cx: &App) -> Result<Self> {
         let path = match path {
             Some(path) => path.to_owned(),
@@ -40,7 +40,7 @@ impl Zuban {
         let document = uri.clone();
         let worker = cx.background_spawn(async move {
             if let Err(err) = serve(root, document, receiver).await {
-                eprintln!("Zuban: {err:#}");
+                eprintln!("ty: {err:#}");
             }
         });
         let mut worker = Some(worker);
@@ -82,7 +82,7 @@ impl Zuban {
                 position,
                 reply,
             })
-            .map_err(|_| anyhow::anyhow!("Zuban unavailable"))?;
+            .map_err(|_| anyhow::anyhow!("ty unavailable"))?;
         Ok(serde_json::from_value(response.recv().await??)?)
     }
 }
@@ -141,9 +141,9 @@ impl Server {
                 .kill_on_drop(true)
                 .spawn()
         };
-        let mut child = match launch(&mut Command::new("zuban")) {
+        let mut child = match launch(&mut Command::new("ty")) {
             Err(e) if e.kind() == ErrorKind::NotFound => {
-                launch(Command::new("uvx").arg("zuban==0.11.2"))?
+                launch(Command::new("uvx").arg("ty==1.5.0"))?
             }
             result => result?,
         };
@@ -158,18 +158,23 @@ impl Server {
     async fn initialize(&mut self, root: &Url, uri: &str) -> Result<()> {
         // GPUI's RopeExt positions count Unicode scalar values.
         let init = self.call("initialize", json!({
-            "processId":std::process::id(), "rootUri":root.as_str(),
+            "processId":std::process::id(),
+            "workspaceFolders":[{"uri":root.as_str(),"name":"Pyde"}],
+            "initializationOptions":{
+                "logLevel":"error",
+                "configuration":{"analysis":{"return-type-inference":"always"}}
+            },
             "capabilities":{
                 "general":{"positionEncodings":["utf-32"]},
                 "textDocument":{
                     "diagnostic":{},"hover":{"contentFormat":["markdown","plaintext"]},
-                    "signatureHelp":{"signatureInformation":{"documentationFormat":["plaintext","markdown"],"parameterInformation":{"labelOffsetSupport":true}}}
+                    "signatureHelp":{"signatureInformation":{"documentationFormat":["plaintext","markdown"],"parameterInformation":{"labelOffsetSupport":true},"activeParameterSupport":true}}
                 }
             }
         })).await??;
         ensure!(
             init["capabilities"]["positionEncoding"] == "utf-32",
-            "Zuban requires UTF-32 support"
+            "Pyde requires ty to negotiate UTF-32 positions"
         );
         self.notify("initialized", json!({})).await?;
         self.notify(
@@ -199,7 +204,7 @@ impl Server {
         let mut size = None;
         loop {
             let mut line = String::new();
-            ensure!(self.output.read_line(&mut line).await? > 0, "Zuban stopped");
+            ensure!(self.output.read_line(&mut line).await? > 0, "ty stopped");
             if line.trim().is_empty() {
                 break;
             }

@@ -1,4 +1,4 @@
-use super::{Zuban, ruff};
+use super::{Ty, ruff};
 use gpui_component::input::Rope;
 use lsp_types::{Diagnostic, DiagnosticSeverity};
 use serde::Deserialize;
@@ -10,7 +10,7 @@ pub(super) struct Report {
 }
 
 pub(crate) async fn collect(
-    client: Option<&Zuban>,
+    client: Option<&Ty>,
     path: Option<&Path>,
     text: &Rope,
 ) -> (Vec<Diagnostic>, String) {
@@ -37,7 +37,7 @@ pub(crate) async fn collect(
     let mut items = ruff::merge(
         report
             .map(|r| r.items)
-            .unwrap_or_else(|err| fallback("Zuban", err)),
+            .unwrap_or_else(|err| fallback("ty", err)),
         lint.unwrap_or_else(|err| fallback("Ruff", err)),
     );
     deduplicate(&mut items);
@@ -56,7 +56,6 @@ pub(crate) async fn collect(
 }
 
 fn deduplicate(items: &mut Vec<Diagnostic>) {
-    // Zuban can repeat a finding in one report after hover or completion requests.
     // ruff::merge sorts by start position. Compare all findings at that
     // position, since another error can appear between two copies.
     let mut kept = Vec::<Diagnostic>::with_capacity(items.len());
@@ -87,7 +86,7 @@ fn repeated_findings_are_removed_without_losing_overlapping_errors() {
         range: Range::new(Position::new(0, 4), Position::new(0, 8)),
         severity: Some(DiagnosticSeverity::ERROR),
         code: Some(NumberOrString::String("empty-body".into())),
-        source: Some("zuban".into()),
+        source: Some("ty".into()),
         message: "Missing return statement".into(),
         ..Default::default()
     };

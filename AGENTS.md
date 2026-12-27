@@ -13,7 +13,7 @@ user-facing behavior, and the source map.
 - `src/editor.rs`: reusable text editing and pointer hit testing. Keep GPUI's
   `EditorState` as the source of truth for live text, selections, and undo.
 - `src/document.rs`: file paths, loading, saving, and the last saved snapshot.
-- `src/language/`: Zuban transport, Ruff checks, diagnostic merging, editor
+- `src/language/`: ty transport, Ruff checks, diagnostic merging, editor
   providers, and signature and hover logic. Keep these independent of `Workspace`.
 - `src/python.rs`: Python execution, process lifetime, and debugger commands.
   Controls and output presentation belong in `workspace/output.rs`.
@@ -29,8 +29,8 @@ user-facing behavior, and the source map.
   and position the popup in `workspace/signature_popup.rs`.
 - Keep render methods free of file I/O, process launches, and language requests.
   Cancel superseded requests and discard stale results before updating the UI.
-- Use the existing rope conversions for editor byte offsets and Zuban's UTF-32
-  positions. Signature label offsets are UTF-16; Ruff locations are one-based.
+- Use the existing rope conversions for editor byte offsets and ty's UTF-32
+  positions. ty uses UTF-32 for signature labels too; Ruff locations are one-based.
 - Update the README when commands, shortcuts, setup, or the source map change.
 
 ## Verification
@@ -38,9 +38,9 @@ user-facing behavior, and the source map.
 - For Rust changes, run `cargo +stable fmt --check` and `cargo test --locked`.
   Use the project's pinned toolchain for builds and tests.
 - For language integration changes, run `cargo test --locked -- --include-ignored`
-  to include live Zuban and Ruff checks. This requires Python 3 and either the
+  to include live ty and Ruff checks. This requires Python 3 and either the
   installed tools or `uvx`.
 - Keep focused tests beside the logic they cover. Use `src/workspace/tests.rs`
-  for GPUI interactions and `src/language/zuban/tests.rs` for live integration.
+  for GPUI interactions and `src/language/ty/tests.rs` for live integration.
 - For visual changes, check the affected interaction with `cargo run` or
   `cargo run -- path/to/script.py`. Report any checks you couldn't perform.

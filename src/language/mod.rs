@@ -6,10 +6,10 @@ mod hover;
 mod providers;
 mod ruff;
 mod signature;
-mod zuban;
+mod ty;
 
 pub(crate) use completions::{Completions, method_receiver};
 pub(crate) use diagnostics::collect as collect_diagnostics;
 pub(crate) use hover::IdentifierHover;
 pub(crate) use signature::Signature;
-pub(crate) use zuban::Zuban;
+pub(crate) use ty::Ty;

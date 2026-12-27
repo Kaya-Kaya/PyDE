@@ -5,19 +5,19 @@ mod templates;
 
 pub(crate) use context::method_receiver;
 
-use super::Zuban;
+use super::Ty;
 use anyhow::Result;
 use gpui::{App, AppContext, Task, Window};
 use gpui_component::input::{CompletionProvider, Rope, RopeExt, TabSize};
 use lsp_types::{CompletionContext, CompletionItem, CompletionResponse, CompletionTriggerKind};
 
-pub(crate) struct Completions(pub Option<Zuban>, pub TabSize);
+pub(crate) struct Completions(pub Option<Ty>, pub TabSize);
 
 pub(super) async fn method_items(
     text: &Rope,
     offset: usize,
     line: &str,
-    client: Option<&Zuban>,
+    client: Option<&Ty>,
 ) -> Option<Vec<CompletionItem>> {
     let mut context = context::MethodContext::detect(text, offset, line)?;
     let mut items = overrides::suggestions(&context, text, client).await;
@@ -77,11 +77,15 @@ impl CompletionProvider for Completions {
                 Err(_) if !snippets.is_empty() => None,
                 Err(err) => return Err(err),
             };
-            let mut items = match response {
-                Some(CompletionResponse::Array(items)) => items,
-                Some(CompletionResponse::List(list)) => list.items,
-                None => vec![],
+            let mut list = match response {
+                Some(CompletionResponse::Array(items)) => lsp_types::CompletionList {
+                    is_incomplete: false,
+                    items,
+                },
+                Some(CompletionResponse::List(list)) => list,
+                None => return Ok(CompletionResponse::Array(snippets)),
             };
+            let items = &mut list.items;
             items.retain(|item| {
                 item.filter_text
                     .as_ref()
@@ -94,7 +98,7 @@ impl CompletionProvider for Completions {
                 snippets.into_iter().partition(|s| s.label == prefix);
             items.splice(..0, exact);
             items.extend(partial);
-            Ok(CompletionResponse::Array(items))
+            Ok(CompletionResponse::List(list))
         })
     }
 }

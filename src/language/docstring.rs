@@ -1,5 +1,29 @@
 //! Adapt Python docstring conventions before Markdown interprets their punctuation.
 
+// ty renders structured sections itself. Recover indentation and literal arrows
+// only for the plain stdlib layouts Pyde compacts (random, int, range, ...).
+pub(super) fn hover_markdown(body: &str) -> String {
+    if !body.contains("&nbsp;") && !body.contains("-&gt;") {
+        return body.to_owned();
+    }
+    let mut fence = None;
+    let mut lines = Vec::new();
+    for line in body.lines() {
+        if let Some(marker) = fence {
+            if line.trim() == marker {
+                fence = None;
+            }
+            lines.push(line.to_owned());
+        } else if let Some(marker) = fence_marker(line.trim()) {
+            fence = Some(marker);
+            lines.push(line.to_owned());
+        } else {
+            lines.push(line.replace("&nbsp;", " ").replace("-&gt;", "->"));
+        }
+    }
+    markdown(&lines.join("\n"))
+}
+
 pub(super) fn markdown(body: &str) -> String {
     let mut lines = body.lines().peekable();
     let mut blocks = Vec::new();

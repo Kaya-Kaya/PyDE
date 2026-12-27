@@ -18,7 +18,7 @@ mod variables;
 use crate::{
     document::Document,
     editor::{Direction, select_soft_indent, toggle_comment},
-    language::{Completions, IdentifierHover, Signature, Zuban},
+    language::{Completions, IdentifierHover, Signature, Ty},
     snippets::Session,
 };
 use gpui::{
@@ -44,7 +44,7 @@ pub(crate) struct Workspace {
     breakpoints: GutterDecorationCollection,
     execution_row: Option<usize>,
     document: Document,
-    client: Option<Rc<Zuban>>,
+    client: Option<Rc<Ty>>,
     save_error: Option<String>,
     choosing_path: bool,
     output: SharedString,
@@ -119,7 +119,7 @@ impl Workspace {
             hovered_problem: None,
             preview_row: None,
             problem_highlight,
-            status: "Starting Zuban and Ruff…".into(),
+            status: "Starting ty and Ruff…".into(),
             signature: Signature::default(),
             hover: None,
             diagnostics_task: Task::ready(()),
@@ -128,7 +128,7 @@ impl Workspace {
     }
 
     fn connect(&mut self, cx: &mut Context<Self>) {
-        let Ok(client) = Zuban::start(self.document.path.as_deref(), cx) else {
+        let Ok(client) = Ty::start(self.document.path.as_deref(), cx) else {
             self.client = None;
             self.check(cx);
             return;

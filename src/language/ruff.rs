@@ -93,6 +93,8 @@ fn code(d: &Diagnostic) -> Option<&str> {
 }
 
 pub fn merge(mut types: Vec<Diagnostic>, mut lint: Vec<Diagnostic>) -> Vec<Diagnostic> {
+    // ty's unnecessary-code hints are for dimming text, not Problems entries.
+    types.retain(|d| d.severity != Some(lsp_types::DiagnosticSeverity::HINT));
     types.sort_by_key(|d| d.range.start);
     lint.retain(|finding| {
         // Prefer the type checker's explanation for the same name or syntax error.
@@ -103,9 +105,14 @@ pub fn merge(mut types: Vec<Diagnostic>, mut lint: Vec<Diagnostic>) -> Vec<Diagn
             .iter()
             .take_while(|d| d.range.start.line == line)
             .any(|d| match (code(finding), code(d)) {
-                (Some("invalid-syntax" | "E999"), Some("syntax")) => true,
-                (Some("F821" | "F823"), Some("name-defined" | "used-before-def"))
-                | (Some("F811"), Some("no-redef")) => d.range.start == finding.range.start,
+                (Some("invalid-syntax" | "E999"), Some("invalid-syntax")) => true,
+                (
+                    Some("F821" | "F823"),
+                    Some("unresolved-reference" | "possibly-unresolved-reference"),
+                )
+                | (Some("F811"), Some("conflicting-declarations")) => {
+                    d.range.start == finding.range.start
+                }
                 _ => d.range == finding.range && d.message == finding.message,
             })
     });
