@@ -4,6 +4,11 @@ Pyde is a Rust desktop Python editor built with GPUI and `gpui-component`.
 These instructions apply throughout the repository. See the README for setup,
 user-facing behavior, and the source map.
 
+## Scope and approval
+
+Only make changes the user clearly requested. Ask for approval before doing
+anything outside that scope, including substituting a different design change.
+
 ## Where changes belong
 
 - `src/main.rs`: launch arguments, application startup, and window creation.
