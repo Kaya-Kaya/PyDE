@@ -17,13 +17,14 @@ Pyde also runs `ruff check` on the unsaved buffer after a short typing pause.
 It uses `ruff` on `PATH` or `uvx ruff==0.17.8` (downloaded on first use).
 Ruff checks for unused imports and locals, shadowed built-ins, suspicious code,
 and long lines. It uses the file path for configuration and applies no fixes.
-The Problems panel shows severity, location, and message.
+The Diagnostics panel shows severity, location, and message. The status bar
+counts errors, warnings, and informational diagnostics.
 
 Tree-sitter highlights Python syntax as you type, even when ty is offline.
 Pyde sends the file's directory to ty as its workspace folder. Untitled buffers use a
 virtual `untitled.py` in the working directory until their first save.
 
-Drag the vertical divider to resize the editor and sidebar. When Problems is
+Drag the vertical divider to resize the editor and sidebar. When Diagnostics is
 visible, drag the horizontal divider to adjust its height below Output.
 
 Click **▶** at the top right to execute the current buffer with `python3`
@@ -101,12 +102,15 @@ when execution resumes, including while the program waits for input.
   Pyde uses the current buffer for local classes and ty to locate imported
   Python sources and stubs. Check copied annotations and defaults for names
   that need importing in the subclass module.
-- Red squiggles mark errors and yellow squiggles mark warnings. Click a message
-  in **Problems** below Output to jump to its location. Hover over a symbol for
+- Red squiggles mark errors and yellow squiggles mark warnings. Unused bindings
+  and unreachable code appear at 70% opacity. Hints are excluded from the
+  panel and counts. Click a message in **Diagnostics** below Output to jump
+  to its location. Hover over a symbol for
   type information.
 - Inside a call, the signature and active argument appear beside the cursor.
   Press **Esc** to dismiss the popup.
-- Press **F12** on a symbol to jump to its definition in the current buffer.
+- **Cmd-click** (**Ctrl-click** on Windows/Linux) or press **F12** on a symbol
+  to jump to its definition in the current buffer.
 
 ### Python snippets
 
@@ -134,7 +138,7 @@ the live ty and Ruff integration tests using the same launch options.
   render Python signatures at the editor size.
 - `src/workspace/mod.rs` connects the editor to the UI and defines the layout
   and key bindings. The other files in `workspace/` handle saving, breakpoints, Python
-  output and debug controls, the Variables and Problems panels, and the signature popup.
+  output and debug controls, the Variables and Diagnostics panels, and the signature popup.
 - `src/language/` contains the ty client, Ruff checks, combined diagnostics,
   completion and definition providers, hover documentation, and signature logic.
   `src/language/docstring.rs` formats Python sections, signatures and doctests

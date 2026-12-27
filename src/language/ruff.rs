@@ -93,8 +93,6 @@ fn code(d: &Diagnostic) -> Option<&str> {
 }
 
 pub fn merge(mut types: Vec<Diagnostic>, mut lint: Vec<Diagnostic>) -> Vec<Diagnostic> {
-    // ty's unnecessary-code hints are for dimming text, not Problems entries.
-    types.retain(|d| d.severity != Some(lsp_types::DiagnosticSeverity::HINT));
     types.sort_by_key(|d| d.range.start);
     lint.retain(|finding| {
         // Prefer the type checker's explanation for the same name or syntax error.

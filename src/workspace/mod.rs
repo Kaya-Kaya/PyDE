@@ -29,7 +29,7 @@ use gpui_component::highlighter::DiagnosticSet;
 use gpui_component::input::{
     Backspace, Editor, EditorState, Enter, Escape, GoToDefinition, GutterDecorationCollection,
     IndentInline, InputEvent, InputState, OutdentInline, RangeDecorationCollection,
-    ShowCompletions,
+    ShowCompletions, TextDecorationCollection,
 };
 use gpui_component::resizable::{
     ResizablePanelGroup, ResizableState, h_resizable, resizable_panel, v_resizable,
@@ -65,6 +65,7 @@ pub(crate) struct Workspace {
     hovered_problem: Option<usize>,
     preview_row: Option<usize>,
     problem_highlight: RangeDecorationCollection,
+    hint_fades: TextDecorationCollection,
     status: String,
     signature: Signature,
     hover: Option<hover_popup::HoverPopup>,
@@ -81,12 +82,13 @@ impl Workspace {
                 .gutter_decorations_width(breakpoints::WIDTH)
                 .default_value(document.saved.to_string())
         });
-        let (problem_highlight, breakpoints) = editor.update(cx, |editor, cx| {
+        let (problem_highlight, hint_fades, breakpoints) = editor.update(cx, |editor, cx| {
             editor.lsp_mut().completion_provider =
                 Some(Rc::new(Completions(None, editor.indent_tab_size())));
             editor.focus(window, cx);
             (
                 editor.create_range_decorations_collection(Vec::new(), cx),
+                editor.create_decorations_collection(Vec::new(), cx),
                 editor.create_gutter_decorations_collection(Vec::new(), cx),
             )
         });
@@ -119,6 +121,7 @@ impl Workspace {
             hovered_problem: None,
             preview_row: None,
             problem_highlight,
+            hint_fades,
             status: "Starting ty and Ruff…".into(),
             signature: Signature::default(),
             hover: None,
@@ -168,7 +171,7 @@ impl Workspace {
         .detach();
         let mut cursor = editor.read(cx).cursor();
         cx.observe(editor, move |this, editor, cx| {
-            // Keep native squiggles, but show diagnostics only in the Problems pane.
+            // Keep native squiggles, but show messages only in the Diagnostics pane.
             if editor.read(cx).diagnostic_popover().is_some() {
                 editor.update(cx, |editor, cx| editor.clear_diagnostic_popover(cx));
             }
@@ -201,8 +204,12 @@ fn blue_divider(group: ResizablePanelGroup) -> ResizablePanelGroup {
 
 impl Workspace {
     fn editor_pane(&self, cx: &Context<Self>) -> impl IntoElement {
+        let editor = self.editor.clone();
         div()
             .size_full()
+            .capture_any_mouse_down(move |event, window, cx| {
+                crate::editor::definition_click(&editor, event, window, cx);
+            })
             .on_action(cx.listener(|this, _: &MoveLinesUp, window, cx| {
                 this.move_lines(Direction::Up, window, cx)
             }))

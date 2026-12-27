@@ -182,6 +182,34 @@ pub(crate) fn character_at(
     (ch != '\n' && bounds.contains(&position)).then_some(offset)
 }
 
+// GPUI starts a selection drag before handling a definition click. Capture
+// the press first so pointer jitter can't extend the selection after a jump.
+pub(crate) fn definition_click(
+    editor: &gpui::Entity<EditorState>,
+    event: &gpui::MouseDownEvent,
+    window: &mut Window,
+    cx: &mut gpui::App,
+) {
+    if event.button != gpui::MouseButton::Left
+        || !event.modifiers.secondary(cx)
+        || event.modifiers.alt
+        || event.modifiers.shift
+        || editor.read(cx).lsp().definition_provider.is_none()
+    {
+        return;
+    }
+    let Some(offset) = character_at(editor.read(cx), event.position) else {
+        return;
+    };
+    window.prevent_default();
+    cx.stop_propagation();
+    editor.update(cx, |state, cx| {
+        state.focus(window, cx);
+        state.set_selected_range(offset..offset, cx);
+    });
+    window.dispatch_action(Box::new(gpui_component::input::GoToDefinition), cx);
+}
+
 // Expand the deletion before GPUI handles Backspace so it remains one undoable edit.
 pub(crate) fn select_soft_indent(editor: &mut EditorState, cx: &mut Context<EditorState>) {
     let tab = editor.indent_tab_size();

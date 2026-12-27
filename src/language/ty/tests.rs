@@ -149,6 +149,7 @@ fn python_session() -> Result<()> {
             codes,
             vec![
                 (Some(Code("F401".into())), Some(Severity::WARNING)),
+                (None, Some(Severity::HINT)),
                 (Some(Code("F841".into())), Some(Severity::WARNING)),
                 (
                     Some(Code("unresolved-reference".into())),

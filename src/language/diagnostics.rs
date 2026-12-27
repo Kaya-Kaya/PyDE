@@ -48,9 +48,10 @@ pub(crate) async fn collect(
             .count()
     };
     status.push(format!(
-        "Errors: {}   Warnings: {}",
+        "Errors: {}   Warnings: {}   Info: {}",
         count(DiagnosticSeverity::ERROR),
-        count(DiagnosticSeverity::WARNING)
+        count(DiagnosticSeverity::WARNING),
+        count(DiagnosticSeverity::INFORMATION)
     ));
     (items, status.join(" · "))
 }

@@ -4,6 +4,64 @@ use gpui::{App, px};
 use lsp_types::{Diagnostic, DiagnosticSeverity};
 
 #[gpui::test]
+fn definition_click_does_not_drag_back_to_the_call(cx: &mut gpui::TestAppContext) {
+    use gpui::{Modifiers, MouseButton::Left, Task, Window};
+    use gpui_component::input::{DefinitionProvider, Rope};
+    struct LocalDefinition;
+    impl DefinitionProvider for LocalDefinition {
+        fn definitions(
+            &self,
+            _: &Rope,
+            _: usize,
+            _: &mut Window,
+            _: &mut App,
+        ) -> Task<anyhow::Result<Vec<lsp_types::LocationLink>>> {
+            let target = lsp_types::Range::new(
+                lsp_types::Position::new(0, 4),
+                lsp_types::Position::new(0, 8),
+            );
+            Task::ready(Ok(vec![lsp_types::LocationLink {
+                origin_selection_range: None,
+                target_uri: "file:///example.py".parse().unwrap(),
+                target_range: target,
+                target_selection_range: target,
+            }]))
+        }
+    }
+    cx.update(gpui_component::init);
+    let (view, cx) =
+        cx.add_window_view(|window, cx| Workspace::with_document(Document::default(), window, cx));
+    cx.simulate_input("def show(): pass\nshow()");
+    let editor = view.read_with(cx, |w, _| w.editor.clone());
+    cx.update(|window, cx| {
+        editor.update(cx, |state, _| {
+            state.lsp_mut().definition_provider = Some(std::rc::Rc::new(LocalDefinition))
+        });
+        window.draw(cx).clear(cx);
+    });
+    let point = editor.read_with(cx, |state, _| {
+        state.range_to_bounds(&(18..19)).unwrap().center()
+    });
+    let modifiers = Modifiers {
+        platform: cfg!(target_os = "macos"),
+        control: !cfg!(target_os = "macos"),
+        ..Default::default()
+    };
+    cx.simulate_mouse_move(point, None, modifiers);
+    cx.run_until_parked();
+    cx.simulate_mouse_down(point, Left, modifiers);
+    cx.run_until_parked();
+    let moved = point + gpui::point(px(1.), px(0.));
+    cx.simulate_mouse_move(moved, Some(Left), Default::default());
+    cx.simulate_mouse_up(moved, Left, Default::default());
+    cx.run_until_parked();
+    assert_eq!(
+        editor.read_with(cx, |state, _| state.selected_range()),
+        4..8
+    );
+}
+
+#[gpui::test]
 fn gutter_click_toggles_breakpoint_and_tracks_insertions(cx: &mut gpui::TestAppContext) {
     use gpui::{MouseButton::Left, point};
     cx.update(gpui_component::init);
@@ -409,6 +467,70 @@ fn markdown_hover_stays_open_over_docs_and_closes_on_exit(cx: &mut gpui::TestApp
     );
     cx.run_until_parked();
     assert!(cx.debug_bounds("identifier-hover").is_none());
+}
+
+#[gpui::test]
+fn overlapping_squiggles_and_hover_prioritize_severity(cx: &mut gpui::TestAppContext) {
+    use gpui_component::highlighter::DiagnosticSeverity::{Error, Info, Warning};
+    cx.update(gpui_component::init);
+    let (view, cx) =
+        cx.add_window_view(|window, cx| Workspace::with_document(Document::default(), window, cx));
+    cx.simulate_input("abcdefghij");
+    cx.update(|window, cx| {
+        let diagnostic = |start, end, severity| Diagnostic {
+            range: lsp_types::Range::new(
+                lsp_types::Position::new(0, start),
+                lsp_types::Position::new(0, end),
+            ),
+            severity: Some(severity),
+            ..Default::default()
+        };
+        view.update(cx, |w, cx| {
+            w.set_problems(
+                vec![
+                    diagnostic(0, 10, DiagnosticSeverity::INFORMATION),
+                    diagnostic(1, 9, DiagnosticSeverity::WARNING),
+                    diagnostic(3, 7, DiagnosticSeverity::ERROR),
+                    diagnostic(3, 8, DiagnosticSeverity::WARNING),
+                    diagnostic(4, 6, DiagnosticSeverity::WARNING),
+                ],
+                cx,
+            )
+        });
+        window.draw(cx).clear(cx);
+    });
+    let point = view.read_with(cx, |w, cx| {
+        let editor = w.editor.read(cx);
+        let spans: Vec<_> = editor
+            .diagnostics()
+            .unwrap()
+            .iter()
+            .map(|d| (d.range.clone(), d.severity))
+            .collect();
+        assert_eq!(
+            spans,
+            [
+                (0..1, Info),
+                (1..3, Warning),
+                (3..7, Error),
+                (7..9, Warning),
+                (9..10, Info)
+            ]
+        );
+        assert_eq!(
+            w.last_problems
+                .as_ref()
+                .unwrap()
+                .iter()
+                .next()
+                .unwrap()
+                .range,
+            0..10
+        );
+        editor.range_to_bounds(&(4..5)).unwrap().center()
+    });
+    cx.simulate_mouse_move(point, None, Default::default());
+    assert_eq!(view.read_with(cx, |w, _| w.hovered_problem), Some(2));
 }
 
 #[gpui::test]

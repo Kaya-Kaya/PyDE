@@ -1,4 +1,4 @@
-use super::Workspace;
+use super::{DiagnosticSet, Workspace};
 use crate::{editor::character_at, language::collect_diagnostics};
 use gpui::{
     Context, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement, Styled,
@@ -6,20 +6,72 @@ use gpui::{
 };
 use gpui_component::{
     ActiveTheme,
-    input::{EditorState, RangeDecoration, RangeDecorationStyle},
+    highlighter::DiagnosticSeverity as Severity,
+    input::{EditorState, RangeDecoration, RangeDecorationStyle, RopeExt, TextDecoration},
 };
-use std::time::Duration;
+use std::{collections::BTreeSet, time::Duration};
+
+fn priority(severity: Severity) -> u8 {
+    match severity {
+        Severity::Error => 0,
+        Severity::Warning => 1,
+        Severity::Info => 2,
+        Severity::Hint => 3,
+    }
+}
+
+// GPUI uses the last underline at each byte. Give it non-overlapping spans
+// in source order, keeping the full original ranges for the Diagnostics panel.
+fn editor_diagnostics(report: &DiagnosticSet, editor: &mut DiagnosticSet) {
+    let entries: Vec<_> = report.iter().collect();
+    let mut events = Vec::with_capacity(entries.len() * 2);
+    for (index, entry) in entries.iter().enumerate() {
+        if !entry.range.is_empty() {
+            let key = (priority(entry.severity), index);
+            events.push((entry.diagnostic.range.start, true, key));
+            events.push((entry.diagnostic.range.end, false, key));
+        }
+    }
+    events.sort_unstable();
+    let mut active = BTreeSet::new();
+    let mut visible: Option<(usize, lsp_types::Position)> = None;
+    for (position, starts, key) in events {
+        if starts {
+            active.insert(key);
+        } else {
+            active.remove(&key);
+        }
+        let next = active.first().map(|&(_, index)| index);
+        if let Some((index, start)) = visible {
+            if next == Some(index) {
+                continue;
+            }
+            if start < position {
+                let mut diagnostic = entries[index].diagnostic.clone();
+                diagnostic.range = start..position;
+                editor.push(diagnostic);
+            }
+        }
+        visible = next.map(|style| (style, position));
+    }
+}
 
 impl Workspace {
-    fn problem_at(editor: &EditorState, position: gpui::Point<gpui::Pixels>) -> Option<usize> {
-        let diagnostics = editor.diagnostics()?;
-        if diagnostics.is_empty() {
+    fn problem_at(
+        editor: &EditorState,
+        report: Option<&DiagnosticSet>,
+        position: gpui::Point<gpui::Pixels>,
+    ) -> Option<usize> {
+        if editor.diagnostics()?.is_empty() {
             return None;
         }
         let offset = character_at(editor, position)?;
-        diagnostics
+        report?
             .iter()
-            .position(|entry| entry.range.contains(&offset))
+            .enumerate()
+            .filter(|(_, entry)| entry.range.contains(&offset))
+            .min_by_key(|(_, entry)| priority(entry.severity))
+            .map(|(index, _)| index)
     }
 
     fn hover_problem(&mut self, next: Option<usize>, cx: &mut Context<Self>) {
@@ -36,6 +88,7 @@ impl Workspace {
         let workspace = cx.weak_entity();
         let editor = self.editor.clone();
         let hovered = self.hovered_problem;
+        let report = self.last_problems.clone();
         gpui::canvas(
             |bounds, window, _| window.insert_hitbox(bounds, gpui::HitboxBehavior::Normal),
             move |_, hitbox, window, cx| {
@@ -44,7 +97,7 @@ impl Workspace {
                 // Recheck after layout, even if diagnostics or scrolling changed
                 // underneath a stationary pointer.
                 let next = if hitbox.is_hovered(window) {
-                    Self::problem_at(editor.read(cx), window.mouse_position())
+                    Self::problem_at(editor.read(cx), report.as_ref(), window.mouse_position())
                 } else {
                     None
                 };
@@ -67,7 +120,7 @@ impl Workspace {
                 window.on_mouse_event(move |event: &gpui::MouseMoveEvent, phase, window, cx| {
                     if phase == gpui::DispatchPhase::Capture {
                         let next = if hitbox.is_hovered(window) {
-                            Self::problem_at(editor.read(cx), event.position)
+                            Self::problem_at(editor.read(cx), report.as_ref(), event.position)
                         } else {
                             None
                         };
@@ -83,9 +136,12 @@ impl Workspace {
     }
 
     fn preview_problem(&mut self, index: Option<usize>, cx: &mut Context<Self>) {
-        use gpui_component::highlighter::DiagnosticSeverity as Severity;
-
-        let entry = index.and_then(|i| self.editor.read(cx).diagnostics()?.iter().nth(i));
+        let entry = index.and_then(|i| {
+            if self.editor.read(cx).diagnostics()?.is_empty() {
+                return None;
+            }
+            self.last_problems.as_ref()?.iter().nth(i)
+        });
         let Some(entry) = entry else {
             self.preview_row = None;
             self.problem_highlight.clear(cx);
@@ -104,8 +160,6 @@ impl Workspace {
     }
 
     pub(super) fn problems_pane(&self, cx: &Context<Self>) -> Option<impl IntoElement> {
-        use gpui_component::highlighter::DiagnosticSeverity as Severity;
-
         // GPUI clears the editor's diagnostics on each keystroke. Keep the
         // last completed report visible while a replacement is pending.
         let diagnostics = self.last_problems.as_ref()?;
@@ -160,7 +214,7 @@ impl Workspace {
                 .size_full()
                 .min_w_0()
                 .text_size(super::typography::INTERFACE)
-                .child(div().flex_shrink_0().p_2().child("Problems"))
+                .child(div().flex_shrink_0().p_2().child("Diagnostics"))
                 .child(
                     div()
                         .id("problems")
@@ -198,13 +252,44 @@ impl Workspace {
         items: Vec<lsp_types::Diagnostic>,
         cx: &mut Context<Self>,
     ) {
+        let text = self.editor.read(cx).text().clone();
+        let mut report = DiagnosticSet::new(&text);
+        let mut fades: Vec<TextDecoration> = Vec::new();
+        for item in items {
+            if item.severity != Some(lsp_types::DiagnosticSeverity::HINT) {
+                report.push(item);
+            } else if item
+                .tags
+                .as_deref()
+                .unwrap_or_default()
+                .contains(&lsp_types::DiagnosticTag::UNNECESSARY)
+            {
+                // Native hint fading is fixed at 50%. Merge sorted ranges so
+                // overlapping hints don't compound the lighter fade.
+                let range = text.position_to_offset(&item.range.start)
+                    ..text.position_to_offset(&item.range.end);
+                if let Some(last) = fades.last_mut()
+                    && last.range.end >= range.start
+                {
+                    last.range.end = last.range.end.max(range.end);
+                } else {
+                    fades.push(TextDecoration::new(
+                        range,
+                        gpui::HighlightStyle {
+                            fade_out: Some(0.3),
+                            ..Default::default()
+                        },
+                    ));
+                }
+            }
+        }
+        self.hint_fades.set(fades, cx);
         self.last_problems = self.editor.update(cx, |editor, cx| {
-            let text = editor.text().clone();
             let set = editor.diagnostics_mut()?;
             set.reset(&text);
-            set.extend(items);
+            editor_diagnostics(&report, set);
             cx.notify();
-            (!set.is_empty()).then(|| set.clone())
+            (!report.is_empty()).then_some(report)
         });
         if self.preview_row.is_some() {
             self.preview_problem(self.preview_row, cx);
