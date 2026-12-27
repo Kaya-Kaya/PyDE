@@ -68,6 +68,200 @@ fn enter_sends_console_input_without_editing_the_buffer(cx: &mut gpui::TestAppCo
 }
 
 #[gpui::test]
+fn resuming_clears_variables_while_accepting_input(cx: &mut gpui::TestAppContext) {
+    cx.update(gpui_component::init);
+    let (tx, rx) = smol::channel::bounded(1);
+    let (stdin, lines) = smol::channel::bounded(1);
+    let (view, cx) = cx.add_window_view(move |window, cx| {
+        let mut workspace = Workspace::with_document(Document::default(), window, cx);
+        workspace.debug_commands = Some(tx);
+        workspace.stdin = Some(stdin);
+        workspace.variables = Some(crate::python::Variables {
+            rows: vec![crate::python::Variable {
+                name: "Globals".into(),
+                group: true,
+                expanded: Some(true),
+                ..Default::default()
+            }],
+            ..Default::default()
+        });
+        workspace
+    });
+    cx.run_until_parked();
+    let next = cx.debug_bounds("Next").unwrap().center();
+    cx.simulate_mouse_down(next, gpui::MouseButton::Left, Default::default());
+    cx.simulate_mouse_up(next, gpui::MouseButton::Left, Default::default());
+    cx.run_until_parked();
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(crate::python::DebugCommand::Resume { .. })
+    ));
+    assert!(cx.debug_bounds("Globals").is_none());
+    assert!(cx.debug_bounds("add-watch").is_none());
+    cx.simulate_input("Ada");
+    cx.simulate_keystrokes("enter");
+    assert_eq!(lines.try_recv().unwrap(), "Ada\n");
+    assert!(view.read_with(cx, |w, _| w.variables.is_none()));
+}
+
+#[gpui::test]
+fn double_click_edits_the_value_cell_without_expanding_the_row(cx: &mut gpui::TestAppContext) {
+    use crate::python::{DebugCommand, Variable, Variables};
+    cx.update(gpui_component::init);
+    let snapshot = || Variables {
+        rows: vec![Variable {
+            name: "items".into(),
+            type_name: "list".into(),
+            value: "[1, 2]".into(),
+            expanded: Some(false),
+            editable: true,
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let (tx, rx) = smol::channel::bounded(1);
+    let (view, cx) = cx.add_window_view(move |window, cx| {
+        let mut workspace = Workspace::with_document(Document::default(), window, cx);
+        workspace.debug_commands = Some(tx);
+        workspace.variables = Some(snapshot());
+        workspace
+    });
+    cx.run_until_parked();
+    for cancel in [true, false] {
+        let bounds = cx.debug_bounds("value-0").unwrap();
+        let position = bounds.center();
+        cx.simulate_click(position, Default::default());
+        assert!(rx.is_empty());
+        cx.simulate_event(gpui::MouseDownEvent {
+            position,
+            button: gpui::MouseButton::Left,
+            click_count: 2,
+            ..Default::default()
+        });
+        cx.simulate_event(gpui::MouseUpEvent {
+            position,
+            button: gpui::MouseButton::Left,
+            click_count: 2,
+            ..Default::default()
+        });
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(DebugCommand::BeginEdit { row: 0 })
+        ));
+        cx.update(|window, cx| {
+            view.update(cx, |w, cx| {
+                w.receive_variables(
+                    Variables {
+                        edit_value: Some("[1, 2]".into()),
+                        ..snapshot()
+                    },
+                    window,
+                    cx,
+                )
+            });
+            window.draw(cx).clear(cx);
+        });
+        assert!(cx.debug_bounds("edit-value").unwrap().contains(&position));
+        cx.simulate_input("42");
+        if cancel {
+            cx.simulate_keystrokes("escape");
+            assert!(rx.is_empty());
+        } else {
+            cx.simulate_keystrokes("enter");
+            assert!(
+                matches!(rx.try_recv(), Ok(DebugCommand::Edit {row: 0, expression}) if expression == "42")
+            );
+        }
+        cx.run_until_parked();
+    }
+}
+
+#[gpui::test]
+fn variables_fit_between_output_and_problems_only_while_debugging(cx: &mut gpui::TestAppContext) {
+    cx.update(gpui_component::init);
+    let (tx, rx) = smol::channel::bounded(1);
+    let (view, cx) = cx.add_window_view(move |window, cx| {
+        let mut workspace = Workspace::with_document(Document::default(), window, cx);
+        workspace.set_problems(vec![Diagnostic::default()], cx);
+        workspace.debug_commands = Some(tx);
+        workspace.variables = Some(crate::python::Variables {
+            rows: vec![
+                crate::python::Variable {
+                    name: "Locals".into(),
+                    group: true,
+                    expanded: Some(true),
+                    ..Default::default()
+                },
+                crate::python::Variable {
+                    name: "Globals".into(),
+                    group: true,
+                    expanded: Some(true),
+                    ..Default::default()
+                },
+                crate::python::Variable {
+                    name: "count".into(),
+                    type_name: "int".into(),
+                    value: "42".into(),
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        });
+        workspace
+    });
+    cx.run_until_parked();
+    let table = cx.debug_bounds("variables-list").unwrap();
+    let output = view.read_with(cx, |w, _| w.output_scroll.bounds());
+    let problems = view.read_with(cx, |w, _| w.problems_scroll.bounds());
+    assert!(table.size.height > px(0.));
+    assert!(output.bottom() <= table.top() && table.bottom() <= problems.top());
+    let globals = cx.debug_bounds("Globals").unwrap();
+    assert!(cx.debug_bounds("Locals").unwrap().top() < globals.top());
+    cx.simulate_mouse_down(
+        globals.center(),
+        gpui::MouseButton::Left,
+        Default::default(),
+    );
+    cx.simulate_mouse_up(
+        globals.center(),
+        gpui::MouseButton::Left,
+        Default::default(),
+    );
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(crate::python::DebugCommand::Toggle { row: 1 })
+    ));
+    cx.update(|window, cx| {
+        view.update(cx, |w, cx| {
+            w.clear_pause(cx);
+            w.variables = Some(crate::python::Variables::default());
+            cx.notify();
+        });
+        window.draw(cx).clear(cx);
+    });
+    assert!(cx.debug_bounds("Locals").is_none());
+    let watch = cx.debug_bounds("add-watch").unwrap().center();
+    cx.simulate_mouse_down(watch, gpui::MouseButton::Left, Default::default());
+    cx.simulate_mouse_up(watch, gpui::MouseButton::Left, Default::default());
+    cx.run_until_parked();
+    cx.simulate_input("count + 1");
+    cx.simulate_keystrokes("enter");
+    assert!(
+        matches!(rx.try_recv(), Ok(crate::python::DebugCommand::Watch {expression}) if expression == "count + 1")
+    );
+    cx.update(|window, cx| {
+        view.update(cx, |w, cx| {
+            w.debug_commands = None;
+            w.clear_pause(cx);
+            cx.notify();
+        });
+        window.draw(cx).clear(cx);
+    });
+    assert!(cx.debug_bounds("variables-list").is_none());
+    assert!(view.read_with(cx, |w, _| w.output_scroll.bounds().size.height) > output.size.height);
+}
+
+#[gpui::test]
 fn drag_workspace_dividers(cx: &mut gpui::TestAppContext) {
     use gpui::{MouseButton::Left, point};
     cx.update(gpui_component::init);

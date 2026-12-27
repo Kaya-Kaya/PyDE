@@ -18,7 +18,7 @@ impl Workspace {
         let field = cx.new(|cx| InputState::new(window, cx));
         cx.subscribe_in(&field, window, |this, field, event, window, cx| {
             if matches!(event, InputEvent::PressEnter { .. })
-                && !this.paused
+                && this.variables.is_none()
                 && let Some(sender) = &this.stdin
                 && sender
                     .try_send(format!("{}\n", field.read(cx).value()))
@@ -41,7 +41,7 @@ impl Workspace {
     }
 
     fn toggle_run(&mut self, debug: bool, window: &mut Window, cx: &mut Context<Self>) {
-        self.paused = false;
+        self.clear_pause(cx);
         self.debug_commands = None;
         if self.run_task.take().is_some() {
             // Dropping the task also drops the kill-on-drop Python child.
@@ -69,13 +69,21 @@ impl Workspace {
         });
         self.run_status = if debug { "Debugging…" } else { "Running…" }.into();
         self.run_task = Some(cx.spawn_in(window, async move |this, cx| {
-            let result = python::run(&source, input, session, |output, paused| {
-                let _ = this.update(cx, |this, cx| {
+            let result = python::run(&source, input, session, |output, pause| {
+                let _ = this.update_in(cx, |this, window, cx| {
                     this.output = output.into();
-                    this.paused = paused;
-                    this.output_scroll.scroll_to_bottom();
-                    if paused {
-                        this.run_status = "Paused".into();
+                    if this.variables.is_none() {
+                        this.output_scroll.scroll_to_bottom();
+                    }
+                    if let Some(pause) = pause {
+                        if this.variables.is_none() {
+                            this.set_execution_line(pause.line, cx);
+                        }
+                        this.receive_variables(pause.variables, window, cx);
+                        this.run_status = match pause.line {
+                            Some(line) => format!("Paused · Ln {line}"),
+                            None => "Paused outside script".into(),
+                        };
                     }
                     cx.notify();
                 });
@@ -85,7 +93,7 @@ impl Workspace {
                 this.close_stdin(window, cx);
                 this.run_task = None;
                 this.debug_commands = None;
-                this.paused = false;
+                this.clear_pause(cx);
                 match result {
                     Ok(status) => this.run_status = status,
                     Err(error) => {
@@ -110,7 +118,7 @@ impl Workspace {
             .p_3()
             .font_family(cx.theme().mono_font_family.clone())
             .line_height(line_height);
-        if self.stdin.is_none() || self.paused {
+        if self.stdin.is_none() || self.variables.is_some() {
             return output.whitespace_nowrap().child(self.output.clone());
         }
 
@@ -159,6 +167,7 @@ impl Workspace {
                 .cursor_pointer()
                 .rounded_md()
                 .size(px(30.))
+                .flex_shrink_0()
                 .flex()
                 .items_center()
                 .justify_center()
@@ -181,23 +190,33 @@ impl Workspace {
                 div()
                     .flex()
                     .items_center()
-                    .gap_2()
-                    .p_2()
+                    .gap_1()
+                    .px_1()
+                    .py_2()
                     .border_b_1()
                     .border_color(cx.theme().border)
-                    .child("Output")
                     .child(
                         div()
                             .flex_1()
-                            .text_xs()
-                            .text_color(cx.theme().muted_foreground)
-                            .child(self.run_status.clone()),
+                            .min_w_0()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .overflow_hidden()
+                            .child(div().truncate().pl_1().child("Output"))
+                            .child(
+                                div()
+                                    .truncate()
+                                    .text_xs()
+                                    .text_color(cx.theme().muted_foreground)
+                                    .child(self.run_status.clone()),
+                            ),
                     )
                     .children(
                         (!running)
                             .then(|| action("debug-python", "🐞", "Debug Python", 0x1d4ed8, true)),
                     )
-                    .children((self.stdin.is_some() && !self.paused).then(|| {
+                    .children((self.stdin.is_some() && self.variables.is_none()).then(|| {
                         div()
                             .id("stdin-eof")
                             .cursor_pointer()
@@ -214,50 +233,63 @@ impl Workspace {
                                 cx.listener(|this, _, window, cx| this.close_stdin(window, cx)),
                             )
                     }))
+                    .children(self.variables.is_some().then(|| self.debug_controls(cx)))
                     .child(if running {
                         action("stop-python", "■", "Stop", 0xb91c1c, false)
                     } else {
                         action("run-python", "▶", "Run Python", 0x15803d, false)
                     }),
             )
-            .children(self.paused.then(|| {
-                div().flex().flex_wrap().gap_1().p_2().children(
-                    [
-                        ("Step", "step\n"),
-                        ("Next", "next\n"),
-                        ("Locals", python::LOCALS),
-                        ("Continue", "continue\n"),
-                    ]
-                    .into_iter()
-                    .map(|(name, command)| {
-                        div()
-                            .id(name)
-                            .cursor_pointer()
-                            .rounded_md()
-                            .px_2()
-                            .py_1()
-                            .text_xs()
-                            .bg(cx.theme().secondary)
-                            .hover(|style| style.opacity(0.8))
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                if let Some(sender) = &this.debug_commands
-                                    && sender
-                                        .try_send((command, this.breakpoint_lines(cx)))
-                                        .is_ok()
-                                {
-                                    this.paused = false;
-                                    this.run_status = "Debugging…".into();
-                                    if this.stdin.is_some() {
-                                        this.stdin_field
-                                            .update(cx, |field, cx| field.focus(window, cx));
-                                    }
-                                    cx.notify();
-                                }
-                            }))
-                            .child(name)
-                    }),
-                )
-            }))
             .child(self.transcript(cx))
+    }
+
+    fn debug_controls(&self, cx: &Context<Self>) -> impl IntoElement {
+        div()
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .gap_1()
+            .children(
+                [
+                    ("Step", "step\n"),
+                    ("Next", "next\n"),
+                    ("Continue", "continue\n"),
+                ]
+                .into_iter()
+                .map(|(name, command)| {
+                    div()
+                        .id(name)
+                        .debug_selector(move || name.into())
+                        .cursor_pointer()
+                        .rounded_md()
+                        .px_1()
+                        .h(px(30.))
+                        .flex()
+                        .items_center()
+                        .text_xs()
+                        .bg(cx.theme().secondary)
+                        .hover(|style| style.opacity(0.8))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            if !this.inspector.busy()
+                                && let Some(sender) = &this.debug_commands
+                                && sender
+                                    .try_send(python::DebugCommand::resume(
+                                        command,
+                                        this.breakpoint_lines(cx),
+                                    ))
+                                    .is_ok()
+                            {
+                                this.clear_pause(cx);
+                                this.run_status = "Debugging…".into();
+                                if this.stdin.is_some() {
+                                    this.stdin_field
+                                        .update(cx, |field, cx| field.focus(window, cx));
+                                }
+                                cx.notify();
+                            }
+                        }))
+                        .child(name)
+                }),
+            )
     }
 }

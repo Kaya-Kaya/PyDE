@@ -36,9 +36,37 @@ Click **EOF** in the Output header to close stdin for the current run, for examp
 Click left of a line number to toggle a red breakpoint. Click **🐞** to run
 to the first breakpoint reached, or pause at the first executable line if
 none are set. **▶** ignores breakpoints. Changes to breakpoints while paused
-apply when you resume. The output pane shows the paused line.
-**Step** enters a function call, **Next** steps over it,
-**Locals** shows local variables, and **Continue** resumes execution.
+apply when you resume. The editor highlights the next line to execute in
+yellow. Output shows program I/O without debugger prompts or stack entries.
+**Step** enters a function call, **Next** steps over it, and **Continue** resumes
+execution.
+
+### Variables and watches
+
+The **Variables** panel shows **Locals**, **Enclosing**, and **Globals**.
+Enclosing includes captured names and read-only names from active outer
+functions. At module level, variables appear once under Globals. Non-public
+names, functions, classes, modules, and special names are grouped by scope.
+Variables are visible only while the debugger is paused. The panel clears
+when execution resumes, including while the program waits for input.
+
+- Click an arrow to expand a group, object, or collection. `self` opens by
+  default. Instance attributes appear inline; inherited class attributes and
+  methods have their own groups. The panel remembers expansion between steps.
+- Previews use Python's `repr()`, including custom `__repr__` methods. These
+  can have side effects. Pyde caches custom representations during each pause
+  and refreshes them after evaluating watches or editing variables.
+- Changed previews are highlighted in yellow. Hover to see a longer preview,
+  or right-click a value for **Copy Name** and **Copy Value**.
+- Click **+ Watch**, type a Python expression, and press **Enter**. Watches
+  update at each pause during this session. Right-click one to remove it.
+- Double-click an editable value or right-click its row and choose **Edit Value**.
+  The current value is selected in the cell. Enter a Python expression (quote
+  strings) and press **Enter** to apply it, or **Esc** to cancel.
+  Watches and edits run in the paused Python process
+  and can have side effects.
+
+### Editing shortcuts
 
 - Press **Cmd+/** or **Ctrl+/** to toggle comments on the current line or selected lines.
 - Press **Option+↑/↓** (**Alt+↑/↓**) to move the current line or selected lines up or down.
@@ -86,7 +114,7 @@ the live Zuban and Ruff integration test using the same launch options.
 - `src/main.rs` starts the app and opens the window.
 - `src/workspace/mod.rs` connects the editor to the UI and defines the layout
   and key bindings. The other files in `workspace/` handle saving, breakpoints, Python
-  output and debug controls, the Problems panel, and the signature popup.
+  output and debug controls, the Variables and Problems panels, and the signature popup.
 - `src/language/` contains the Zuban client, Ruff checks, combined diagnostics,
   completion and definition providers, hover documentation, and signature logic.
 - `src/language/completions/` routes Python completions, resolves base classes
@@ -97,4 +125,6 @@ the live Zuban and Ruff integration test using the same launch options.
   `src/workspace/snippets.rs` connects them to the editor.
 - `src/document.rs` handles file I/O and tracks the saved version.
 - `src/editor.rs` handles indentation and pointer-to-text hit testing.
-- `src/python.rs` runs Python and manages debugger commands.
+- `src/python.rs` runs Python and manages debugger commands. `src/python/inspector.py`
+  inspects the paused frame, `src/python/pause.rs` decodes snapshots, and
+  `src/workspace/variables/` renders the tree and handles interactions.

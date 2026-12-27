@@ -9,9 +9,47 @@ use smol::{
     process::Command,
 };
 
-pub const LOCALS: &str = "pp {k:v for k,v in locals().items() if not k.startswith('__')}\n";
+#[cfg(test)]
+mod inspector_tests;
+mod pause;
+pub(crate) use pause::{Pause, Variable, Variables};
 
-pub type DebugCommand = (&'static str, Vec<usize>);
+#[derive(Clone, Debug, serde::Serialize)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum DebugCommand {
+    Resume {
+        command: &'static str,
+        breakpoints: Vec<usize>,
+    },
+    Toggle {
+        row: usize,
+    },
+    Watch {
+        expression: String,
+    },
+    RemoveWatch {
+        row: usize,
+    },
+    Copy {
+        row: usize,
+    },
+    BeginEdit {
+        row: usize,
+    },
+    Edit {
+        row: usize,
+        expression: String,
+    },
+}
+
+impl DebugCommand {
+    pub fn resume(command: &'static str, breakpoints: Vec<usize>) -> Self {
+        Self::Resume {
+            command,
+            breakpoints,
+        }
+    }
+}
 
 pub struct DebugSession {
     pub commands: Receiver<DebugCommand>,
@@ -21,7 +59,8 @@ pub struct DebugSession {
 // Consume exactly the source bytes so the rest of stdin belongs to the program.
 // In debug mode fd 2 initially carries commands. Save it for pdb, then restore
 // stderr to the merged output stream before running any user code.
-const RUNNER: &str = r#"
+const RUNNER: &str = concat!(
+    r#"
 import os, sys, linecache, types
 debug = sys.argv[2] == 'debug'
 if debug:
@@ -39,8 +78,45 @@ namespace = vars(main)
 code = compile(source, filename, 'exec')
 if debug:
     import pdb
+    exec(r'''"#,
+    include_str!("python/inspector.py"),
+    r#"''')
+    inspector = Inspector()
+
     class Debugger(pdb.Pdb):
         first_line = True
+
+        def message(self, msg):
+            # Suppress pdb's stack entries and call banners at the source.
+            # Python's stdout and stderr remain available to the program.
+            pass
+
+        def cmdloop(self):
+            # Inspection requests leave the current frame paused. Only the
+            # three debugger controls are allowed to resume execution.
+            frame = self.curframe
+            line = frame.f_lineno if frame.f_code.co_filename == filename else None
+            inspector.begin(frame)
+            try:
+                while True:
+                    payload = {'line': line, 'variables': inspector.snapshot()}
+                    self.stdout.write('\x1ePYDE_PAUSED:' + json.dumps(payload) + '\n')
+                    self.stdout.flush()
+                    message = self.stdin.readline()
+                    if not message:
+                        self.set_quit()
+                        return
+                    request = json.loads(message)
+                    if request['action'] == 'resume':
+                        self.sync_breakpoints(request['breakpoints'])
+                        command = request['command'].strip()
+                        if command in ('next', 'step', 'continue'):
+                            self.onecmd(command)
+                            return
+                    else:
+                        inspector.inspect(request)
+            finally:
+                inspector.release()
 
         def sync_breakpoints(self, lines):
             self.clear_all_breaks()
@@ -55,26 +131,26 @@ if debug:
                     return
             super().user_line(frame)
 
-        def precmd(self, line):
-            if not line.startswith('['):
-                return super().precmd(line)
-            command, lines = json.loads(line)
-            self.sync_breakpoints(lines)
-            return super().precmd(command.strip())
+        def user_return(self, frame, return_value):
+            # pdb normally prompts again on the last executed line. Let bdb
+            # resume the caller (or finish the script) without that extra stop.
+            pass
 
-    debugger = Debugger(stdin=commands, stdout=sys.stdout, readrc=False)
+    # Stepping through input() must not pause inside stdin's text decoder.
+    debugger = Debugger(stdin=commands, stdout=sys.stdout, readrc=False,
+                        skip=('codecs', 'encodings.*'))
     debugger.sync_breakpoints(breakpoints)
-    debugger.prompt = '\x1ePYDE_PAUSED\x1e'
     debugger.run(code, namespace)
 else:
     exec(code, namespace)
-"#;
+"#
+);
 
 pub async fn run(
     source: &str,
     input: Receiver<String>,
     session: Option<DebugSession>,
-    mut show: impl FnMut(String, bool),
+    mut show: impl FnMut(String, Option<Pause>),
 ) -> Result<String> {
     // Share a pipe so tracebacks and prints appear in the order Python wrote them.
     let (reader, writer) = io::pipe()?;
@@ -111,18 +187,13 @@ pub async fn run(
     // Both futures run on the same task. Echo submitted lines in the same
     // transcript as the prompts, without feeding them to the debugger.
     let mut bytes = Vec::new();
-    let transcript = RefCell::new(|data: &[u8], debug_output: bool| {
+    let transcript = RefCell::new(|data: &[u8], pause: Option<Pause>| {
         if bytes.len() + data.len() > 256 * 1024 {
-            return None;
+            return false;
         }
         bytes.extend_from_slice(data);
-        const PAUSE: &[u8] = b"\x1ePYDE_PAUSED\x1e";
-        let paused = debug_output && bytes.ends_with(PAUSE);
-        if paused {
-            bytes.truncate(bytes.len() - PAUSE.len());
-        }
-        show(String::from_utf8_lossy(&bytes).into_owned(), paused);
-        Some(paused)
+        show(String::from_utf8_lossy(&bytes).into_owned(), pause);
+        true
     });
     let transcript = &transcript;
     const LIMIT: &str = "Stopped · output limit reached";
@@ -131,7 +202,7 @@ pub async fn run(
     // Dropping the sender closes stdin; program exit cancels a pending receive.
     let send_input = async move {
         while let Ok(line) = input.recv().await {
-            if transcript.borrow_mut()(line.as_bytes(), false).is_none() {
+            if !transcript.borrow_mut()(line.as_bytes(), None) {
                 return Ok(LIMIT.into());
             }
             if let Err(err) = stdin.write_all(line.as_bytes()).await {
@@ -148,15 +219,31 @@ pub async fn run(
     let read_output = async {
         let mut output = Unblock::new(reader);
         let mut chunk = [0; 8192];
+        let mut decoder = pause::Decoder::default();
         loop {
             let n = output.read(&mut chunk).await?;
             if n == 0 {
+                if !decoder.pending.is_empty() {
+                    transcript.borrow_mut()(&decoder.pending, None);
+                }
                 break;
             }
-            let Some(is_paused) = transcript.borrow_mut()(&chunk[..n], debugger.is_some()) else {
+            if debugger.is_some() {
+                decoder.push(&chunk[..n]);
+            } else if !transcript.borrow_mut()(&chunk[..n], None) {
                 return Ok(LIMIT.into());
-            };
-            if is_paused && let Some((commands, control)) = &mut debugger {
+            }
+            while let Some((data, pause)) = decoder.next_event()? {
+                let is_paused = pause.is_some();
+                if !transcript.borrow_mut()(&data, pause) {
+                    return Ok(LIMIT.into());
+                }
+                if !is_paused {
+                    continue;
+                }
+                let Some((commands, control)) = &mut debugger else {
+                    unreachable!()
+                };
                 let paused = Instant::now();
                 let command = commands.recv().await?;
                 started += paused.elapsed();
@@ -182,6 +269,42 @@ pub async fn run(
 }
 
 #[test]
+fn step_over_input_reaches_next_script_line_after_enter() {
+    let (tx, input) = smol::channel::bounded(1);
+    let (control, commands) = smol::channel::bounded(1);
+    let mut stops = Vec::new();
+    let mut output = String::new();
+    let run = run(
+        "count = 42\nname = input('Name: ')\nprint(name)",
+        input,
+        Some(DebugSession {
+            commands,
+            breakpoints: vec![2],
+        }),
+        |text, pause| {
+            if let Some(pause) = pause {
+                stops.push(pause.line);
+                let command = if stops.len() == 1 { "step" } else { "continue" };
+                control
+                    .try_send(DebugCommand::resume(command, vec![2]))
+                    .unwrap();
+            } else if text == "Name: " {
+                tx.try_send("Zoë\n".into()).unwrap();
+            }
+            output = text;
+        },
+    );
+    let status = smol::block_on(future::or(run, async {
+        smol::Timer::after(std::time::Duration::from_secs(5)).await;
+        anyhow::bail!("Step stalled on input()")
+    }))
+    .unwrap();
+    assert!(status.starts_with("Ran in "), "{status}: {output}");
+    assert_eq!(stops, [Some(2), Some(3)]);
+    assert_eq!(output, "Name: Zoë\nZoë\n");
+}
+
+#[test]
 fn prompts_accept_lines_and_eof_in_run_and_debug() {
     for debug in [false, true] {
         let (tx, input) = smol::channel::unbounded();
@@ -197,8 +320,10 @@ fn prompts_accept_lines_and_eof_in_run_and_debug() {
                 breakpoints: vec![],
             }),
             |text, paused| {
-                if paused {
-                    control.try_send(("continue", vec![])).unwrap();
+                if paused.is_some() {
+                    control
+                        .try_send(DebugCommand::resume("continue", vec![]))
+                        .unwrap();
                 } else if text.ends_with("Name: ")
                     && let Some(sender) = tx.take()
                 {
@@ -235,6 +360,48 @@ fn captures_prints_and_tracebacks_in_order() {
 }
 
 #[test]
+fn debugger_skips_return_stops_but_keeps_repeated_breakpoints() {
+    for (source, breakpoint, command, expected) in [
+        ("first = 1", 1, "next", vec![1]),
+        (
+            "def foo():\n    return 42\ny = foo()\nprint(y)",
+            2,
+            "next",
+            vec![2, 4],
+        ),
+        (
+            "for i in range(2):\n    print(i)",
+            2,
+            "continue",
+            vec![2, 2],
+        ),
+    ] {
+        let (tx, commands) = smol::channel::unbounded();
+        let mut stops = Vec::new();
+        let session = DebugSession {
+            commands,
+            breakpoints: vec![breakpoint],
+        };
+        let status = smol::block_on(run(
+            source,
+            smol::channel::bounded(1).1,
+            Some(session),
+            |text, paused| {
+                if let Some(pause) = paused {
+                    stops.push(pause.line.unwrap());
+                    assert!(stops.len() <= expected.len(), "Unexpected stop: {text}");
+                    tx.try_send(DebugCommand::resume(command, vec![breakpoint]))
+                        .unwrap();
+                }
+            },
+        ))
+        .unwrap();
+        assert!(status.starts_with("Ran in "), "{status}");
+        assert_eq!(stops, expected);
+    }
+}
+
+#[test]
 fn debug_runs_to_breakpoints_and_updates_them_on_continue() {
     let (tx, commands) = smol::channel::unbounded();
     let mut pauses = Vec::new();
@@ -248,27 +415,77 @@ fn debug_runs_to_breakpoints_and_updates_them_on_continue() {
         smol::channel::bounded(1).1,
         Some(session),
         |text, paused| {
-            if paused {
-                pauses.push(text.lines().last().unwrap().to_owned());
-                tx.try_send(("continue", vec![4])).unwrap();
+            if let Some(pause) = paused {
+                assert!(text.is_empty(), "Output before print: {text}");
+                pauses.push(pause.line.unwrap());
+                tx.try_send(DebugCommand::resume("continue", vec![4]))
+                    .unwrap();
             }
             output = text;
         },
     ))
     .unwrap();
     assert!(status.starts_with("Ran in "), "{output}");
-    assert_eq!(pauses, ["-> x += 2", "-> print(x)"]);
-    assert!(output.ends_with("6\n"));
+    assert_eq!(pauses, [2, 4]);
+    assert_eq!(output, "6\n");
 }
 
 #[test]
-fn debug_steps_and_inspects_locals() {
+fn variables_follow_the_frame_and_keep_shadowed_globals() {
+    let (tx, commands) = smol::channel::unbounded();
+    let mut frames = Vec::new();
+    let source = "import math\nclass Example: pass\nn = 99\ndef inc(n):\n    result = n + 1\n    return result\nx = inc(3)\nprint(x)";
+    let status = smol::block_on(run(
+        source,
+        smol::channel::bounded(1).1,
+        Some(DebugSession {
+            commands,
+            breakpoints: vec![6, 8],
+        }),
+        |_, pause| {
+            if let Some(pause) = pause {
+                frames.push(pause.variables);
+                tx.try_send(DebugCommand::resume("continue", vec![6, 8]))
+                    .unwrap();
+            }
+        },
+    ))
+    .unwrap();
+    assert!(status.starts_with("Ran in "), "{status}");
+    assert_eq!(frames.len(), 2);
+    let rows = &frames[0].rows;
+    assert!(rows.iter().any(|v| v.name == "n" && v.value == "3"));
+    assert!(rows.iter().any(|v| v.name == "result" && v.value == "4"));
+    assert!(rows.iter().any(|v| v.name == "n" && v.value == "99"));
+    for category in ["Functions", "Classes", "Modules"] {
+        assert!(
+            rows.iter()
+                .any(|row| row.name == category && row.depth == 1 && row.expanded == Some(false))
+        );
+    }
+    assert!(
+        !frames[1]
+            .rows
+            .iter()
+            .any(|v| v.name == "Locals" || v.name == "result")
+    );
+    assert!(
+        frames[1]
+            .rows
+            .iter()
+            .any(|v| v.name == "x" && v.value == "4")
+    );
+}
+
+#[test]
+fn debug_steps_and_inspects_module_globals() {
     let (tx, rx) = smol::channel::unbounded();
-    for command in ["next\n", LOCALS, "continue\n"] {
-        tx.try_send((command, vec![])).unwrap();
+    for command in ["next\n", "continue\n"] {
+        tx.try_send(DebugCommand::resume(command, vec![])).unwrap();
     }
     drop(tx);
     let mut output = String::new();
+    let mut snapshots = Vec::new();
     let status = smol::block_on(run(
         "x = 41\nprint(x + 1)",
         smol::channel::bounded(1).1,
@@ -276,12 +493,27 @@ fn debug_steps_and_inspects_locals() {
             commands: rx,
             breakpoints: vec![],
         }),
-        |s, _| output = s,
+        |s, pause| {
+            if let Some(pause) = pause {
+                snapshots.push(
+                    pause
+                        .variables
+                        .rows
+                        .into_iter()
+                        .filter(|v| !v.group)
+                        .collect::<Vec<_>>(),
+                );
+            }
+            output = s;
+        },
     ))
     .unwrap();
     assert!(status.starts_with("Ran in "), "{status}: {output}");
-    assert!(
-        output.contains("-> x = 41") && output.contains("'x': 41") && output.ends_with("42\n"),
-        "{output}"
-    );
+    assert_eq!(output, "42\n");
+    assert_eq!(snapshots.len(), 2);
+    assert!(snapshots[0].is_empty(), "{:?}", snapshots[0]);
+    assert_eq!(snapshots[1].len(), 1);
+    assert_eq!(snapshots[1][0].name, "x");
+    assert_eq!(snapshots[1][0].type_name, "int");
+    assert_eq!(snapshots[1][0].value, "41");
 }

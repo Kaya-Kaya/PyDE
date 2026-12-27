@@ -1,5 +1,6 @@
 //! Window state, editor subscriptions and top-level layout.
 mod breakpoints;
+mod execution_line;
 mod files;
 #[cfg(target_os = "macos")]
 mod macos;
@@ -9,6 +10,7 @@ mod signature_popup;
 mod snippets;
 #[cfg(test)]
 mod tests;
+mod variables;
 
 use crate::{
     document::Document,
@@ -37,6 +39,7 @@ pub(crate) struct Workspace {
     editor: Entity<EditorState>,
     snippet: Option<Session>,
     breakpoints: GutterDecorationCollection,
+    execution_row: Option<usize>,
     document: Document,
     client: Option<Rc<Zuban>>,
     save_error: Option<String>,
@@ -47,7 +50,9 @@ pub(crate) struct Workspace {
     run_status: String,
     run_task: Option<Task<()>>,
     debug_commands: Option<smol::channel::Sender<crate::python::DebugCommand>>,
-    paused: bool,
+    variables: Option<crate::python::Variables>,
+    inspector: variables::Inspector,
+    variables_split: Entity<ResizableState>,
     output_scroll: ScrollHandle,
     sidebar_split: Entity<ResizableState>,
     problems_scroll: ScrollHandle,
@@ -84,6 +89,7 @@ impl Workspace {
             editor,
             snippet: None,
             breakpoints,
+            execution_row: None,
             document,
             client: None,
             save_error: None,
@@ -94,7 +100,9 @@ impl Workspace {
             run_status: String::new(),
             run_task: None,
             debug_commands: None,
-            paused: false,
+            variables: None,
+            inspector: variables::Inspector::new(window, cx),
+            variables_split: cx.new(|_| ResizableState::default()),
             output_scroll: ScrollHandle::new(),
             sidebar_split: cx.new(|_| ResizableState::default()),
             problems_scroll: ScrollHandle::new(),
@@ -221,19 +229,38 @@ impl Workspace {
                 }
             }))
             .child(Editor::new(&self.editor).h(relative(1.)).appearance(false))
+            .children(self.execution_highlight())
             .child(self.problem_tracker(cx))
             .child(self.breakpoint_gutter(cx))
             .children((!self.signature.label.is_empty()).then(|| self.signature_popup()))
     }
 
     fn panes(&self, cx: &Context<Self>) -> impl IntoElement {
-        let output = self.output_pane(cx);
+        let debugging = self.debug_commands.is_some();
+        let output = if debugging {
+            blue_divider(v_resizable("debug-split"))
+                .with_state(&self.variables_split)
+                .child(
+                    resizable_panel()
+                        .size_range(px(120.)..Pixels::MAX)
+                        .child(self.output_pane(cx)),
+                )
+                .child(
+                    resizable_panel()
+                        .size(px(230.))
+                        .size_range(px(90.)..Pixels::MAX)
+                        .child(self.variables_pane(cx)),
+                )
+                .into_any_element()
+        } else {
+            self.output_pane(cx).into_any_element()
+        };
         let sidebar = if let Some(problems) = self.problems_pane(cx) {
             blue_divider(v_resizable("sidebar-split"))
                 .with_state(&self.sidebar_split)
                 .child(
                     resizable_panel()
-                        .size_range(px(120.)..Pixels::MAX)
+                        .size_range(px(if debugging { 210. } else { 120. })..Pixels::MAX)
                         .child(output),
                 )
                 .child(
@@ -244,7 +271,7 @@ impl Workspace {
                 )
                 .into_any_element()
         } else {
-            output.into_any_element()
+            output
         };
 
         blue_divider(h_resizable("workspace-split"))
