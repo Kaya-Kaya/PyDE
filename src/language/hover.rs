@@ -90,47 +90,18 @@ impl HoverProvider for IdentifierHover {
                 } else {
                     signature.to_owned()
                 };
-                // Classes such as range list constructor signatures in the docstring.
-                let body = format_doc_lines(body);
-                // A rule alone in a nested block uses GPUI's compact paragraph
-                // gaps instead of the large section margins of a top-level rule.
-                let body = match body.strip_prefix("\n---\n") {
-                    Some(docs) => format!("\n> ---\n\n{}", docs.trim_start_matches('\n')),
-                    None => body,
-                };
-                markup.value = format!("```python\n{signature}\n```{body}");
+                let docs = super::docstring::markdown(
+                    body.trim_start_matches('\n').trim_start_matches("---\n"),
+                );
+                markup.value = format!("```python\n{signature}\n```");
+                if !docs.is_empty() {
+                    markup.value.push_str("\n---\n");
+                    markup.value.push_str(&docs);
+                }
             }
             Ok(hover)
         })
     }
-}
-
-// Markdown collapses soft line breaks and strips leading spaces. Preserve
-// docstring indentation without turning descriptions into fenced code.
-fn format_doc_lines(body: &str) -> String {
-    let mut out = String::new();
-    let mut fenced = false;
-    let mut previous_text = false;
-    for (i, line) in body.lines().enumerate() {
-        let boundary = line.trim_start().starts_with("```");
-        let text = !fenced && !boundary && !line.trim().is_empty() && line != "---";
-        if i > 0 {
-            if previous_text && text {
-                out.push_str("  ");
-            }
-            out.push('\n');
-        }
-        if text {
-            let content = line.trim_start_matches(' ');
-            out.push_str(&"\u{a0}".repeat(line.len() - content.len()));
-            out.push_str(content);
-        } else {
-            out.push_str(line);
-        }
-        fenced ^= boundary;
-        previous_text = text;
-    }
-    out
 }
 
 pub fn hover_docs(hover: &Hover) -> Option<&str> {

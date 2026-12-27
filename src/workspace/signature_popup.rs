@@ -56,14 +56,9 @@ impl Workspace {
                                 .font_family(cx.theme().mono_font_family.clone())
                                 .child(signature),
                         )
-                        .children(docs.map(|docs| {
-                            div()
-                                .mt_1()
-                                .pt_1()
-                                .border_t_1()
-                                .border_color(cx.theme().border)
-                                .child(docs)
-                        }))
+                        .children(
+                            docs.map(|docs| super::hover_popup::documentation(docs.into(), cx)),
+                        )
                         .into_any_element();
                     let size = popup.layout_as_root(
                         size(AvailableSpace::MaxContent, AvailableSpace::MaxContent),

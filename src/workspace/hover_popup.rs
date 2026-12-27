@@ -17,6 +17,37 @@ pub(super) struct HoverPopup {
     markdown: SharedString,
 }
 
+pub(super) fn documentation(markdown: SharedString, cx: &gpui::App) -> impl IntoElement {
+    div()
+        .mt_1()
+        .pt_1()
+        .border_t_1()
+        .border_color(cx.theme().border)
+        .child(markdown_view("docstring", markdown, cx))
+}
+
+fn markdown_view(id: &'static str, markdown: SharedString, cx: &gpui::App) -> TextView {
+    let style = TextViewStyle::default()
+        .paragraph_gap(gpui::rems(0.5))
+        .code_block(
+            StyleRefinement::default()
+                .bg(cx.theme().transparent)
+                .p_0()
+                .border_0()
+                .rounded_none()
+                .text_size(typography::EDITOR),
+        );
+    TextView::markdown(id, markdown)
+        .style(style)
+        .code_block_actions(|_, _, _| gpui::Empty)
+        .selectable(true)
+        .on_link_click(|url, _, _, cx| {
+            if url.starts_with("https://") || url.starts_with("http://") {
+                cx.open_url(url);
+            }
+        })
+}
+
 impl Workspace {
     // The native popover fixes fenced code at 0.75rem. Keep the editor's
     // debounced provider and take over presentation for Markdown responses.
@@ -70,25 +101,10 @@ impl HoverPopup {
                     let below = room.height - anchor.bottom();
                     let max_height =
                         (above.max(below) - px(8.)).clamp(px(0.), window.rem_size() * 20.);
-                    let style = TextViewStyle::default()
-                        .paragraph_gap(gpui::rems(0.5))
-                        .code_block(
-                            StyleRefinement::default()
-                                .bg(cx.theme().transparent)
-                                .p_0()
-                                .border_0()
-                                .rounded_none()
-                                .text_size(typography::EDITOR),
-                        );
-                    let text = TextView::markdown("hover-markdown", markdown.clone())
-                        .style(style)
-                        .code_block_actions(|_, _, _| gpui::Empty)
-                        .selectable(true)
-                        .on_link_click(|url, _, _, cx| {
-                            if url.starts_with("https://") || url.starts_with("http://") {
-                                cx.open_url(url);
-                            }
-                        });
+                    let (header, docs) = match markdown.split_once("\n```\n---\n") {
+                        Some((label, docs)) => (format!("{label}\n```").into(), Some(docs)),
+                        None => (markdown.clone(), None),
+                    };
                     let close = close.clone();
                     let mut popup = div()
                         .id("identifier-hover")
@@ -104,7 +120,8 @@ impl HoverPopup {
                         .on_mouse_down_out(move |_, _, cx| {
                             let _ = close.update(cx, |w, cx| w.dismiss_hover(cx));
                         })
-                        .child(text)
+                        .child(markdown_view("hover-markdown", header, cx))
+                        .children(docs.map(|docs| documentation(docs.to_owned().into(), cx)))
                         .into_any_element();
                     let extent = popup.layout_as_root(
                         size(AvailableSpace::MaxContent, AvailableSpace::MaxContent),

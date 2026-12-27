@@ -59,6 +59,10 @@ impl Signature {
         {
             signature.documentation = hover_docs(&hover).map(str::to_owned);
         }
+        signature.documentation = signature
+            .documentation
+            .as_deref()
+            .map(super::docstring::markdown);
         Some(signature)
     }
 

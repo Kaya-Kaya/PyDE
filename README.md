@@ -136,6 +136,8 @@ the live Zuban and Ruff integration test using the same launch options.
   output and debug controls, the Variables and Problems panels, and the signature popup.
 - `src/language/` contains the Zuban client, Ruff checks, combined diagnostics,
   completion and definition providers, hover documentation, and signature logic.
+  `src/language/docstring.rs` formats Python sections, signatures and doctests
+  for hover and signature help.
 - `src/language/completions/` routes Python completions, resolves base classes
   and generates overrides and methods from `assets/snippets/dunder.json`.
   General templates live in `assets/snippets/python.json`, using VS Code-style

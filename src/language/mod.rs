@@ -1,6 +1,7 @@
 //! Python language services and their GPUI adapters.
 mod completions;
 mod diagnostics;
+mod docstring;
 mod hover;
 mod providers;
 mod ruff;
