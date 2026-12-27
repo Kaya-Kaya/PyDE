@@ -25,6 +25,7 @@ use gpui::{
     App, AppContext, Context, Entity, InteractiveElement, IntoElement, KeyBinding, ParentElement,
     Pixels, Render, ScrollHandle, SharedString, Styled, Task, Window, div, px, relative,
 };
+use gpui_component::ActiveTheme;
 use gpui_component::highlighter::DiagnosticSet;
 use gpui_component::input::{
     Backspace, Editor, EditorState, Enter, Escape, GoToDefinition, GutterDecorationCollection,
@@ -366,7 +367,9 @@ impl Render for Workspace {
                 div()
                     .flex_shrink_0()
                     .px_2()
-                    .py_1()
+                    .pb_px()
+                    .border_t_1()
+                    .border_color(cx.theme().border)
                     .text_size(typography::INTERFACE)
                     .child(
                         div()
