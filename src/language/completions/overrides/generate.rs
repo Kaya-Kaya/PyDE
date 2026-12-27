@@ -37,7 +37,7 @@ fn generate(node: Node, owner: &str, source: &str, context: &MethodContext) -> O
     }
     let name = &source[method.child_by_field_name("name")?.byte_range()];
     let asynchronous = method.child(0)?.kind() == "async";
-    if !name.starts_with(&context.prefix)
+    if !super::super::matches_name(name, &context.prefix)
         || context.existing.contains(name)
         || (name.starts_with("__") && !name.ends_with("__"))
     {

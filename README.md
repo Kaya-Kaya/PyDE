@@ -111,6 +111,8 @@ when execution resumes, including while the program waits for input.
   Static methods and standalone or nested functions get no implicit parameter.
 - Type a name or `.` to see suggestions, or press **Ctrl+Space**. Use the arrow
   keys and **Tab** to accept. **Esc** dismisses the menu. Tab otherwise indents.
+  Leading underscores are optional when searching for functions, methods and
+  variables: typing `gre` can suggest `_greet` and inserts the full name.
 - Inside a class, type `def ` and start a dunder name, such as `def __eq`.
   Accept with **Tab** or **Enter** to insert an annotated method and select
   `pass` for replacement. **Tab** advances through snippet stops, **Shift+Tab**

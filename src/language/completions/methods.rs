@@ -18,7 +18,7 @@ pub(super) fn suggestions(context: MethodContext) -> Vec<CompletionItem> {
     let mut items = Vec::new();
     for &Method(name, params, result, description) in METHODS.iter() {
         let asynchronous = matches!(name, "__anext__" | "__aenter__" | "__aexit__");
-        if !name.starts_with(&context.prefix)
+        if !super::matches_name(name, &context.prefix)
             || context.existing.contains(name)
             || (context.asynchronous && !asynchronous)
         {

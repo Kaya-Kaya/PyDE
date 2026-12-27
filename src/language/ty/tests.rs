@@ -84,6 +84,29 @@ fn python_session() -> Result<()> {
             )
             .await?;
         assert!(help.signatures[0].label.contains("a: int"));
+        let private = Rope::from("def _greet(): pass\n__green = 1\ngreen = 2\ngre");
+        let CompletionResponse::List(mut names) = client
+            .request("textDocument/completion", private, Position::new(3, 3))
+            .await?
+        else {
+            panic!()
+        };
+        let range = lsp_types::Range::new(Position::new(3, 0), Position::new(3, 3));
+        crate::language::completions::filter_names(&mut names.items, "gre", range);
+        for label in ["_greet", "__green"] {
+            let item = names
+                .items
+                .iter()
+                .find(|item| item.label == label)
+                .unwrap_or_else(|| panic!("missing {label}: {:?}", names.items));
+            assert_eq!(
+                item.text_edit,
+                Some(lsp_types::CompletionTextEdit::Edit(
+                    lsp_types::TextEdit::new(range, label.into())
+                ))
+            );
+        }
+        assert_eq!(names.items[0].label, "green");
         let call = Rope::from("range(1, 10, 2)");
         for (cursor, name) in [(6, "start"), (9, "stop"), (13, "step")] {
             let sig = Signature::for_call(&client, call.clone(), cursor)

@@ -9,7 +9,60 @@ use super::Ty;
 use anyhow::Result;
 use gpui::{App, AppContext, Task, Window};
 use gpui_component::input::{CompletionProvider, Rope, RopeExt, TabSize};
-use lsp_types::{CompletionContext, CompletionItem, CompletionResponse, CompletionTriggerKind};
+use lsp_types::{
+    CompletionContext, CompletionItem, CompletionItemKind, CompletionResponse,
+    CompletionTriggerKind,
+};
+
+fn matches_name(name: &str, prefix: &str) -> bool {
+    name.starts_with(prefix)
+        || (!prefix.starts_with('_') && name.trim_start_matches('_').starts_with(prefix))
+}
+
+pub(super) fn filter_names(
+    items: &mut Vec<CompletionItem>,
+    prefix: &str,
+    replacement: lsp_types::Range,
+) {
+    items.retain_mut(|item| {
+        let name = item.filter_text.as_ref().unwrap_or(&item.label);
+        if !name.starts_with(prefix) {
+            if !matches!(
+                item.kind,
+                Some(
+                    CompletionItemKind::FUNCTION
+                        | CompletionItemKind::METHOD
+                        | CompletionItemKind::VARIABLE
+                        | CompletionItemKind::VALUE
+                        | CompletionItemKind::FIELD
+                        | CompletionItemKind::PROPERTY
+                        | CompletionItemKind::CONSTANT
+                )
+            ) || !matches_name(name, prefix)
+            {
+                return false;
+            }
+            // Replace only the typed prefix, including when ty supplies just a label.
+            if item.text_edit.is_none() && item.insert_text.is_none() {
+                item.insert_text = Some(item.label.clone());
+            }
+        }
+        replace_prefix(item, replacement);
+        true
+    });
+    items.sort_by(|a, b| {
+        let indirect = |item: &CompletionItem| {
+            !item
+                .filter_text
+                .as_ref()
+                .unwrap_or(&item.label)
+                .starts_with(prefix)
+        };
+        indirect(a)
+            .cmp(&indirect(b))
+            .then_with(|| a.sort_text.cmp(&b.sort_text))
+    });
+}
 
 pub(crate) struct Completions {
     pub client: Option<Ty>,
@@ -93,16 +146,7 @@ impl CompletionProvider for Completions {
                 None => return Ok(CompletionResponse::Array(snippets)),
             };
             let items = &mut list.items;
-            items.retain(|item| {
-                item.filter_text
-                    .as_ref()
-                    .unwrap_or(&item.label)
-                    .starts_with(prefix)
-            });
-            for item in items.iter_mut() {
-                replace_prefix(item, replacement);
-            }
-            items.sort_by(|a, b| a.sort_text.cmp(&b.sort_text));
+            filter_names(items, prefix, replacement);
             // Exact snippet triggers win; partial matches follow ordinary names.
             let (exact, partial): (Vec<_>, Vec<_>) =
                 snippets.into_iter().partition(|s| s.label == prefix);
