@@ -34,12 +34,13 @@ pub(crate) async fn collect(
         status.push(format!("{name} unavailable"));
         Vec::new()
     };
-    let items = ruff::merge(
+    let mut items = ruff::merge(
         report
             .map(|r| r.items)
             .unwrap_or_else(|err| fallback("Zuban", err)),
         lint.unwrap_or_else(|err| fallback("Ruff", err)),
     );
+    deduplicate(&mut items);
     let count = |severity| {
         items
             .iter()
@@ -52,4 +53,55 @@ pub(crate) async fn collect(
         count(DiagnosticSeverity::WARNING)
     ));
     (items, status.join(" · "))
+}
+
+fn deduplicate(items: &mut Vec<Diagnostic>) {
+    // Zuban can repeat a finding in one report after hover or completion requests.
+    // ruff::merge sorts by start position. Compare all findings at that
+    // position, since another error can appear between two copies.
+    let mut kept = Vec::<Diagnostic>::with_capacity(items.len());
+    for item in items.drain(..) {
+        let duplicate = kept
+            .iter()
+            .rev()
+            .take_while(|d| d.range.start == item.range.start)
+            .any(|d| {
+                d.range.end == item.range.end
+                    && d.severity == item.severity
+                    && d.code == item.code
+                    && d.source == item.source
+                    && d.message == item.message
+            });
+        if !duplicate {
+            kept.push(item);
+        }
+    }
+    *items = kept;
+}
+
+#[test]
+fn repeated_findings_are_removed_without_losing_overlapping_errors() {
+    use lsp_types::{NumberOrString, Position, Range};
+
+    let missing = Diagnostic {
+        range: Range::new(Position::new(0, 4), Position::new(0, 8)),
+        severity: Some(DiagnosticSeverity::ERROR),
+        code: Some(NumberOrString::String("empty-body".into())),
+        source: Some("zuban".into()),
+        message: "Missing return statement".into(),
+        ..Default::default()
+    };
+    let mut other = missing.clone();
+    other.message = "Incompatible override".into();
+    other.code = Some(NumberOrString::String("override".into()));
+    let mut elsewhere = missing.clone();
+    elsewhere.range = Range::new(Position::new(3, 4), Position::new(3, 8));
+    let mut items = vec![
+        missing.clone(),
+        other.clone(),
+        missing.clone(),
+        elsewhere.clone(),
+    ];
+    deduplicate(&mut items);
+    assert_eq!(items, [missing, other, elsewhere]);
 }
