@@ -1,0 +1,84 @@
+//! Shared Symbols Nerd Font glyphs. Run `python3 assets/build_icons.py` after additions.
+use gpui::{App, ParentElement, Styled, div, px};
+
+const FAMILY: &str = "Pyde Icons";
+
+pub(crate) fn init(cx: &App) {
+    cx.text_system()
+        .add_fonts(vec![std::borrow::Cow::Borrowed(include_bytes!(
+            "../assets/pyde-icons.ttf"
+        ))])
+        .expect("invalid bundled icon font");
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum Icon {
+    Run,
+    Stop,
+    Debug,
+    StepInto,
+    StepOver,
+    Continue,
+    Watch,
+    Close,
+    Check,
+    Down,
+    Right,
+    Circle,
+    CircularReference,
+}
+
+impl Icon {
+    pub fn disclosure(open: bool) -> Self {
+        if open { Self::Down } else { Self::Right }
+    }
+
+    fn glyph(self) -> &'static str {
+        match self {
+            Self::Run => "\u{f04b}",
+            Self::Stop => "\u{f04d}",
+            Self::Debug => "\u{f188}",
+            Self::StepInto => "\u{ead4}",
+            Self::StepOver => "\u{ead6}",
+            Self::Continue => "\u{eacf}",
+            Self::Watch => "\u{f06e}",
+            Self::Close => "\u{f00d}",
+            Self::Check => "\u{f00c}",
+            Self::Down => "\u{f0d7}",
+            Self::Right => "\u{f0da}",
+            Self::Circle => "\u{f111}",
+            Self::CircularReference => "\u{f0e2}",
+        }
+    }
+
+    pub fn at(self, size: f32) -> gpui::Div {
+        div()
+            .flex_shrink_0()
+            .font_family(FAMILY)
+            .font_weight(gpui::FontWeight::NORMAL)
+            .text_size(px(size))
+            .line_height(px(size + 2.))
+            .w(px(size + 2.))
+            .text_center()
+            .child(self.glyph())
+    }
+
+    pub fn paint(
+        self,
+        center: gpui::Point<gpui::Pixels>,
+        size: gpui::Pixels,
+        color: gpui::Hsla,
+        window: &mut gpui::Window,
+        cx: &mut App,
+    ) {
+        let glyph = self.glyph();
+        let mut run = window.text_style().to_run(glyph.len());
+        run.font = gpui::font(FAMILY);
+        run.color = color;
+        let line = window
+            .text_system()
+            .shape_line(glyph.into(), size, &[run], None);
+        let origin = center - gpui::point(line.width() / 2., size / 2.);
+        let _ = line.paint(origin, size, gpui::TextAlign::Left, None, window, cx);
+    }
+}

@@ -1,4 +1,5 @@
 use super::Workspace;
+use crate::icons::Icon;
 use crate::python::{DebugCommand, Variable, Variables};
 use crate::workspace::typography;
 use gpui::{
@@ -199,7 +200,8 @@ impl Workspace {
                     div()
                         .id("cancel-expression")
                         .cursor_pointer()
-                        .child("✕")
+                        .aria_label("Cancel expression")
+                        .child(Icon::Close.at(12.))
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.cancel_entry(window, cx);
                         })),
@@ -219,7 +221,7 @@ impl Workspace {
                         .tooltip(|window, cx| {
                             gpui_component::tooltip::Tooltip::new("Add watch").build(window, cx)
                         })
-                        .child("＋")
+                        .child(Icon::Watch.at(14.))
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.open_entry(Entry::Watch, window, cx)
                         }))

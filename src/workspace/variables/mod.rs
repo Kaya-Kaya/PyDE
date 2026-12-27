@@ -3,6 +3,7 @@ mod actions;
 pub(super) use actions::Inspector;
 
 use super::Workspace;
+use crate::icons::Icon;
 use crate::python::{DebugCommand, Variable};
 use gpui::{
     Context, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement, Styled,
@@ -22,11 +23,9 @@ fn cell(value: impl Into<gpui::SharedString>, width: f32) -> gpui::Div {
 impl Workspace {
     fn variable_row(&self, row: usize, var: &Variable, cx: &Context<Self>) -> gpui::AnyElement {
         let indent = px(5. + 10. * var.depth.min(6) as f32);
-        let arrow = match var.expanded {
-            Some(true) => "▾ ",
-            Some(false) => "▸ ",
-            None => "",
-        };
+        let arrow = var
+            .expanded
+            .map(|open| Icon::disclosure(open).at(10.).mr_1());
         let hover = cx.theme().secondary;
         let editing = self.editing_value(row);
         let line = div()
@@ -50,12 +49,23 @@ impl Workspace {
                 .when(var.depth == 0, |line| {
                     line.bg(cx.theme().secondary.opacity(0.55)).font_semibold()
                 })
-                .child(format!("{arrow}{}{count}", var.name))
+                .children(arrow)
+                .child(format!("{}{count}", var.name))
                 .into_any_element();
         }
         let line = line
             .font_family(cx.theme().mono_font_family.clone())
-            .child(cell(format!("{arrow}{}", var.name), 0.42).pl(indent))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .w(relative(0.42))
+                    .min_w_0()
+                    .pl(indent)
+                    .pr_1()
+                    .children(arrow)
+                    .child(div().min_w_0().truncate().child(var.name.clone())),
+            )
             .child(cell(var.type_name.clone(), 0.22).text_color(cx.theme().muted_foreground));
         if editing {
             return line.child(self.value_editor(cx)).into_any_element();
@@ -64,7 +74,16 @@ impl Workspace {
         let line = line
             .tooltip(move |window, cx| Tooltip::new(detail.clone()).build(window, cx))
             .child(
-                cell(var.value.clone(), 0.36)
+                div()
+                    .w(relative(0.36))
+                    .min_w_0()
+                    .px_1()
+                    .flex()
+                    .items_center()
+                    .when(var.recursive, |cell| {
+                        cell.child(Icon::CircularReference.at(10.).mr_1())
+                    })
+                    .child(div().min_w_0().truncate().child(var.value.clone()))
                     .when(var.changed, |cell| cell.bg(cx.theme().yellow.opacity(0.25)))
                     .when(var.error, |cell| cell.text_color(cx.theme().red))
                     .id(("value", row))

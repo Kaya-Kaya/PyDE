@@ -90,6 +90,32 @@ fn gutter_click_toggles_breakpoint_and_tracks_insertions(cx: &mut gpui::TestAppC
 }
 
 #[gpui::test]
+fn console_paste_sends_complete_lines_and_keeps_the_tail_editable(cx: &mut gpui::TestAppContext) {
+    cx.update(gpui_component::init);
+    let (tx, rx) = smol::channel::bounded(1);
+    let (view, cx) = cx.add_window_view(move |window, cx| {
+        let mut w = Workspace::with_document(Document::default(), window, cx);
+        w.stdin = Some(tx);
+        w.stdin_field.update(cx, |f, cx| f.focus(window, cx));
+        w
+    });
+    cx.simulate_input("Ax!");
+    cx.update(|window, cx| {
+        view.read(cx)
+            .stdin_field
+            .clone()
+            .update(cx, |f, cx| f.set_selected_range(1..2, cx));
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string("da\r\n\r\nBob\nZoë".into()));
+        window.draw(cx).clear(cx);
+    });
+    cx.simulate_keystrokes("cmd-v");
+    assert_eq!(rx.try_recv().unwrap(), "Ada\n\nBob\n");
+    cx.simulate_input("?");
+    cx.simulate_keystrokes("enter");
+    assert_eq!(rx.try_recv().unwrap(), "Zoë?!\n");
+}
+
+#[gpui::test]
 fn enter_sends_console_input_without_editing_the_buffer(cx: &mut gpui::TestAppContext) {
     cx.update(gpui_component::init);
     cx.update(bind_keys);

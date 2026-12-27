@@ -180,7 +180,7 @@ class Inspector:
 
     def variable(self, path, name, value, ancestors=(), binding=None, watch=False, error=None):
         recursive = id(value) in ancestors
-        shown = error or ('↩ circular reference' if recursive else self.preview.display(value))
+        shown = error or ('circular reference' if recursive else self.preview.display(value))
         typename = 'Error' if error else type(value).__name__
         can_open = not error and not recursive and len(ancestors) < 16 and expandable(value)
         opened = self.expanded.get(path, path[0] in ('Locals', 'Enclosing') and name == 'self' and not ancestors) if can_open else None
@@ -194,7 +194,7 @@ class Inspector:
         self.targets.append((path, ('value', opened, value, binding, error)))
         self.rows.append(dict(name=name, depth=len(path)-1, type_name=typename, value=shown,
                               expanded=opened, editable=binding is not None, watch=watch,
-                              changed=key in self.changed, error=bool(error)))
+                              changed=key in self.changed, error=bool(error), recursive=recursive))
         if opened:
             try:
                 self.children(path, value, ancestors + (id(value),))

@@ -1,12 +1,12 @@
 use super::Workspace;
-use crate::python;
+use crate::{icons::Icon, python};
 use gpui::{
     AppContext, Context, Entity, Focusable, InteractiveElement, IntoElement, ParentElement,
     SharedString, StatefulInteractiveElement, Styled, Window, div, px, rgb,
 };
 use gpui_component::{
     ActiveTheme,
-    input::{InputEvent, InputState},
+    input::{InputEvent, InputState, Paste},
     tooltip::Tooltip,
 };
 
@@ -29,6 +29,33 @@ impl Workspace {
         })
         .detach();
         field
+    }
+
+    fn paste_stdin(&mut self, _: &Paste, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(sender) = &self.stdin else { return };
+        let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) else {
+            return;
+        };
+        if !text.contains(['\n', '\r']) {
+            return;
+        }
+        cx.stop_propagation();
+        let text = text.replace("\r\n", "\n").replace('\r', "\n");
+        let (lines, tail) = text.split_at(text.rfind('\n').unwrap() + 1);
+        let field = self.stdin_field.read(cx);
+        let selection = field.selected_range();
+        let value = field.value();
+        // Send the complete lines together, even for pastes larger than the queue.
+        if sender
+            .try_send(format!("{}{lines}", &value[..selection.start]))
+            .is_ok()
+        {
+            let remaining = format!("{tail}{}", &value[selection.end..]);
+            self.stdin_field.update(cx, |field, cx| {
+                field.set_value(remaining, window, cx);
+                field.set_selected_range(tail.len()..tail.len(), cx);
+            });
+        }
     }
 
     fn close_stdin(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -141,6 +168,7 @@ impl Workspace {
                         // frame would stretch this terminal row to form-control height.
                         div()
                             .id("stdin-line")
+                            .capture_action(cx.listener(Self::paste_stdin))
                             .flex()
                             .flex_1()
                             .min_w(px(24.))
@@ -153,7 +181,7 @@ impl Workspace {
 
     pub(super) fn output_pane(&self, cx: &Context<Self>) -> impl IntoElement {
         let running = self.run_task.is_some();
-        let action = |id: &'static str, icon: &'static str, label: &'static str, color, debug| {
+        let action = |id: &'static str, icon: Icon, label: &'static str, color, debug| {
             div()
                 .id(id)
                 .aria_label(label)
@@ -171,7 +199,7 @@ impl Workspace {
                 .on_click(
                     cx.listener(move |this, _, window, cx| this.toggle_run(debug, window, cx)),
                 )
-                .child(icon)
+                .child(icon.at(15.))
         };
         div()
             .size_full()
@@ -205,10 +233,9 @@ impl Workspace {
                                     .child(self.run_status.clone()),
                             ),
                     )
-                    .children(
-                        (!running)
-                            .then(|| action("debug-python", "🐞", "Debug Python", 0x1d4ed8, true)),
-                    )
+                    .children((!running).then(|| {
+                        action("debug-python", Icon::Debug, "Debug Python", 0x1d4ed8, true)
+                    }))
                     .children((self.stdin.is_some() && self.variables.is_none()).then(|| {
                         div()
                             .id("stdin-eof")
@@ -228,9 +255,9 @@ impl Workspace {
                     }))
                     .children(self.variables.is_some().then(|| self.debug_controls(cx)))
                     .child(if running {
-                        action("stop-python", "■", "Stop", 0xb91c1c, false)
+                        action("stop-python", Icon::Stop, "Stop", 0xb91c1c, false)
                     } else {
-                        action("run-python", "▶", "Run Python", 0x15803d, false)
+                        action("run-python", Icon::Run, "Run Python", 0x15803d, false)
                     }),
             )
             .child(self.transcript(cx))
@@ -244,23 +271,26 @@ impl Workspace {
             .gap_1()
             .children(
                 [
-                    ("Step", "step\n"),
-                    ("Next", "next\n"),
-                    ("Continue", "continue\n"),
+                    ("Step", "step\n", Icon::StepInto, "Step into"),
+                    ("Next", "next\n", Icon::StepOver, "Step over"),
+                    ("Continue", "continue\n", Icon::Continue, "Continue"),
                 ]
                 .into_iter()
-                .filter(|(_, command)| self.stack.exception.is_none() || *command == "continue\n")
-                .map(|(name, command)| {
+                .filter(|(_, command, ..)| {
+                    self.stack.exception.is_none() || *command == "continue\n"
+                })
+                .map(|(name, command, icon, label)| {
                     div()
                         .id(name)
                         .debug_selector(move || name.into())
                         .cursor_pointer()
                         .rounded_md()
-                        .px_1()
-                        .h(px(30.))
+                        .aria_label(label)
+                        .tooltip(move |window, cx| Tooltip::new(label).build(window, cx))
+                        .size(px(30.))
                         .flex()
                         .items_center()
-                        .text_size(super::typography::SECONDARY)
+                        .justify_center()
                         .bg(cx.theme().secondary)
                         .hover(|style| style.opacity(0.8))
                         .on_click(cx.listener(move |this, _, window, cx| {
@@ -282,7 +312,7 @@ impl Workspace {
                                 cx.notify();
                             }
                         }))
-                        .child(name)
+                        .child(icon.at(17.))
                 }),
             )
     }

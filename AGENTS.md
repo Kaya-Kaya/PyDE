@@ -20,6 +20,10 @@ user-facing behavior, and the source map.
 
 ## Extending the project
 
+- Use `crate::icons::Icon` for all Pyde UI icons. Add glyphs to `src/icons.rs`
+  from Symbols Nerd Font, regenerate with `python3 assets/build_icons.py`,
+  and commit the updated subset. Keep accessible labels on icon-only buttons.
+
 - Start with the closest existing feature. Split out a named module when a file
   takes on a second responsibility. Avoid catch-all `utils` or `helpers` files.
 - Keep state close to the feature that owns it. Use private items by default,

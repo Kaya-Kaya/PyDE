@@ -63,6 +63,7 @@ pub(crate) struct Variable {
     pub changed: bool,
     pub editable: bool,
     pub watch: bool,
+    pub recursive: bool,
     pub error: bool,
 }
 

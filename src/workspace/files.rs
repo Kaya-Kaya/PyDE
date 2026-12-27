@@ -165,7 +165,15 @@ impl Workspace {
             .children(
                 self.document
                     .is_dirty(self.editor.read(cx).text())
-                    .then(|| div().text_color(cx.theme().yellow).child("● Unsaved")),
+                    .then(|| {
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_1()
+                            .text_color(cx.theme().yellow)
+                            .child(crate::icons::Icon::Circle.at(8.))
+                            .child("Unsaved")
+                    }),
             )
             .children(
                 self.save_error

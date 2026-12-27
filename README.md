@@ -45,20 +45,22 @@ virtual `untitled.py` in the working directory until their first save.
 Drag the vertical divider to resize the editor and sidebar. When Diagnostics is
 visible, drag the horizontal divider to adjust its height below Output.
 
-Click **▶** at the top right to execute the current buffer with `python3`
+Click **Run Python** at the top right to execute the current buffer with `python3`
 in the working directory. Output and tracebacks appear in the right pane.
-Click **■** to stop. Output is capped at 256 KiB per run.
+Click **Stop** to stop. Output is capped at 256 KiB per run.
 During a run, type directly after the prompt in Output and press **Enter** to
 send a line to Python. Press **Enter** without typing to send a blank line.
+Pasting multiple lines sends each newline-terminated line immediately, including
+blank lines. A final line without a newline stays editable until **Enter**.
 Click **EOF** in the Output header to close stdin for the current run, for example to finish
 `sys.stdin.read()`. Input is also available while debugging between pauses.
 
-Click left of a line number to toggle a red breakpoint. Click **🐞** to run
+Click left of a line number to toggle a red breakpoint. Click **Debug Python** to run
 until a breakpoint, an uncaught exception, or program completion.
-**▶** ignores breakpoints. Changes to breakpoints while paused
+**Run Python** ignores breakpoints. Changes to breakpoints while paused
 apply when you resume. The editor highlights the next line to execute in
 yellow. Output shows program I/O without debugger prompts or stack entries.
-**Step** enters a function call, **Next** steps over it, and **Continue** resumes
+**Step into** enters a function call, **Step over** skips over it, and **Continue** resumes
 execution.
 
 ### Exceptions and call stack
@@ -94,7 +96,7 @@ when execution resumes, including while the program waits for input.
 - Yellow marks values changed by execution between pauses. Manual edits
   update the value without adding a highlight. Hover to see a longer preview,
   or right-click a value for **Copy Name** and **Copy Value**.
-- Click **+** beside the debugger tabs, type a Python expression, and press **Enter**. Watches
+- Click the **eye icon** beside the debugger tabs, type a Python expression, and press **Enter**. Watches
   update at each pause during this session. Right-click one to remove it.
 - Double-click an editable value or right-click its row and choose **Edit Value**.
   The current value is selected in the cell. Enter a Python expression (quote
@@ -157,6 +159,13 @@ the live ty and Ruff integration tests using the same launch options.
 ## Source map
 
 - `src/main.rs` starts the app and opens the window.
+- `src/icons.rs` loads the bundled icon subset. To regenerate it, install
+  `fonttools` and run `python3 assets/build_icons.py`. The subset is derived
+  from [Symbols Nerd Font v3.5.1](https://github.com/ryanoasis/nerd-fonts/releases/tag/v3.5.1)
+  by Ryan L McIntyre, using [Font Awesome Free](https://fontawesome.com/)
+  glyphs by Fonticons, Inc. and [Codicons](https://github.com/microsoft/vscode-codicons)
+  by Microsoft ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
+  The font includes attribution and the upstream release license.
 - `src/workspace/typography.rs` sets the editor, interface, and secondary text
   sizes relative to the theme's base size. `hover_popup.rs` and `signature_popup.rs`
   render Python signatures at the editor size.

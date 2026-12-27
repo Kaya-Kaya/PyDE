@@ -269,7 +269,6 @@ impl Workspace {
                 )
                 .child(diagnostic_message("summary", summary, cx))
                 .when(!details.is_empty(), |row| {
-                    let arrow = if expanded { "▾" } else { "▸" };
                     row.child(
                         div()
                             .mt_1()
@@ -287,7 +286,11 @@ impl Workspace {
                                         }
                                         cx.notify();
                                     }))
-                                    .child(format!("{arrow} Details ({})", details.len())),
+                                    .flex()
+                                    .items_center()
+                                    .gap_1()
+                                    .child(crate::icons::Icon::disclosure(expanded).at(10.))
+                                    .child(format!("Details ({})", details.len())),
                             )
                             .when(expanded, |section| {
                                 section.children(details.iter().enumerate().map(|(i, detail)| {

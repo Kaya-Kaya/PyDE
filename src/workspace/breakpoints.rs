@@ -1,7 +1,7 @@
 use super::Workspace;
 use gpui::{
-    App, Bounds, Context, DispatchPhase, HitboxBehavior, IntoElement, MouseButton, MouseDownEvent,
-    MouseMoveEvent, Pixels, Point, Styled, canvas, fill, point, px, rgb, rgba, size,
+    App, Context, DispatchPhase, HitboxBehavior, IntoElement, MouseButton, MouseDownEvent,
+    MouseMoveEvent, Pixels, Point, Styled, canvas, point, px, rgb, rgba,
 };
 use gpui_component::input::{EditorState, GutterColumn, GutterDecoration, InputHitArea, RopeExt};
 
@@ -116,22 +116,24 @@ impl Workspace {
                     .filter(|row| !lines.contains(&(row + 1)) && code_range(state, *row).is_some());
                 if let Some(height) = state.line_height() {
                     for index in lines.into_iter().map(|line| line - 1).chain(preview) {
-                        let Some(row) = state.row_bounds(index) else {
+                        let Some(row) = editor.read(cx).row_bounds(index) else {
                             continue;
                         };
                         let radius = DOT_SIZE / 2.;
                         let center = point(row.left() + radius, row.top() + height / 2.);
                         if bounds.contains(&center) {
-                            let dot = Bounds::new(
-                                center - point(radius, radius),
-                                size(DOT_SIZE, DOT_SIZE),
-                            );
                             let color = if Some(index) == preview {
                                 rgba(0xe5484d66)
                             } else {
                                 rgb(0xe5484d)
                             };
-                            window.paint_quad(fill(dot, color).corner_radii(radius));
+                            crate::icons::Icon::Circle.paint(
+                                center,
+                                DOT_SIZE,
+                                color.into(),
+                                window,
+                                cx,
+                            );
                         }
                     }
                 }

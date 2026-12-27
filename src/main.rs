@@ -1,5 +1,6 @@
 mod document;
 mod editor;
+mod icons;
 mod language;
 mod python;
 mod settings;
@@ -19,6 +20,7 @@ fn main() -> anyhow::Result<()> {
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(move |cx: &mut App| {
             gpui_component::init(cx);
+            icons::init(cx);
             cx.set_global(settings::Settings::load());
             bind_keys(cx);
             let bounds = Bounds::centered(None, size(px(960.0), px(620.0)), cx);

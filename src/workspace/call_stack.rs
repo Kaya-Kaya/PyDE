@@ -1,4 +1,5 @@
 use super::{Workspace, typography};
+use crate::icons::Icon;
 use crate::python::{DebugCommand, Pause};
 use gpui::{
     Context, Hsla, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement,
@@ -33,13 +34,7 @@ impl FrameLabel {
             .items_center()
             .gap_1()
             .text_size(typography::SECONDARY)
-            .child(
-                div()
-                    .size(px(7.))
-                    .flex_shrink_0()
-                    .rounded_full()
-                    .bg(self.color),
-            )
+            .child(Icon::Circle.at(7.).text_color(self.color))
             .child(
                 div()
                     .flex_1()
@@ -107,7 +102,7 @@ impl Workspace {
             .h(px(26.))
             .debug_selector(|| "frame-selector".into())
             .tooltip(format!("{} · {}", current.name, current.location))
-            .child(current.row().child("▾"));
+            .child(current.row().child(Icon::Down.at(10.)));
         Some(
             div()
                 .flex_shrink_0()
@@ -133,7 +128,11 @@ impl Workspace {
                                 label
                                     .row()
                                     .debug_selector(|| format!("frame-option-{index}"))
-                                    .child(if selected { "✓" } else { " " })
+                                    .child(
+                                        Icon::Check
+                                            .at(11.)
+                                            .when(!selected, |icon| icon.invisible()),
+                                    )
                             })
                             .accessibility_label(title)
                             .on_click(move |_, _, cx| {
