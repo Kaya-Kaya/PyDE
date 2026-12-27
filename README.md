@@ -34,12 +34,27 @@ Click **EOF** in the Output header to close stdin for the current run, for examp
 `sys.stdin.read()`. Input is also available while debugging between pauses.
 
 Click left of a line number to toggle a red breakpoint. Click **🐞** to run
-to the first breakpoint reached, or pause at the first executable line if
-none are set. **▶** ignores breakpoints. Changes to breakpoints while paused
+until a breakpoint, an uncaught exception, or program completion.
+**▶** ignores breakpoints. Changes to breakpoints while paused
 apply when you resume. The editor highlights the next line to execute in
 yellow. Output shows program I/O without debugger prompts or stack entries.
 **Step** enters a function call, **Next** steps over it, and **Continue** resumes
 execution.
+
+### Exceptions and call stack
+
+Debug stops on uncaught runtime exceptions. The failing line is highlighted
+in red with the exception type and message underneath. Inspect the traceback
+before choosing **Continue** to print it and exit, or **Stop** to end the
+session. The failed instruction cannot be retried. Handled exceptions and
+`SystemExit` do not trigger this stop.
+
+At any pause, the dropdown above the **Variables** table shows the inspected
+function, file, and line. Choose a frame there or in **Call Stack** to inspect
+its variables and watches. The selected caller is highlighted in blue, while
+the paused line stays faintly yellow or red. For other files, the stack shows
+the filename, line and source preview.
+Inspecting a caller does not change where execution resumes.
 
 ### Variables and watches
 
@@ -56,9 +71,10 @@ when execution resumes, including while the program waits for input.
 - Previews use Python's `repr()`, including custom `__repr__` methods. These
   can have side effects. Pyde caches custom representations during each pause
   and refreshes them after evaluating watches or editing variables.
-- Changed previews are highlighted in yellow. Hover to see a longer preview,
+- Yellow marks values changed by execution between pauses. Manual edits
+  update the value without adding a highlight. Hover to see a longer preview,
   or right-click a value for **Copy Name** and **Copy Value**.
-- Click **+ Watch**, type a Python expression, and press **Enter**. Watches
+- Click **+** beside the debugger tabs, type a Python expression, and press **Enter**. Watches
   update at each pause during this session. Right-click one to remove it.
 - Double-click an editable value or right-click its row and choose **Edit Value**.
   The current value is selected in the cell. Enter a Python expression (quote
@@ -125,6 +141,8 @@ the live Zuban and Ruff integration test using the same launch options.
   `src/workspace/snippets.rs` connects them to the editor.
 - `src/document.rs` handles file I/O and tracks the saved version.
 - `src/editor.rs` handles indentation and pointer-to-text hit testing.
-- `src/python.rs` runs Python and manages debugger commands. `src/python/inspector.py`
+- `src/python.rs` runs Python and manages debugger commands. `src/python/debugger.py`
+  handles stepping, tracebacks and frame selection. `src/workspace/call_stack.rs`
+  renders the debugger tabs and frame list. `src/python/inspector.py`
   inspects the paused frame, `src/python/pause.rs` decodes snapshots, and
   `src/workspace/variables/` renders the tree and handles interactions.

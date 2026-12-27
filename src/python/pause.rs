@@ -5,7 +5,41 @@ use serde::Deserialize;
 pub(crate) struct Pause {
     /// One-based Python line, absent for frames outside the open script.
     pub line: Option<usize>,
+    #[serde(default)]
+    pub stack: CallStack,
     pub variables: Variables,
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub(crate) struct CallStack {
+    pub frames: Vec<Frame>,
+    pub selected: usize,
+    pub exception: Option<Exception>,
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct Frame {
+    pub name: String,
+    pub file: String,
+    pub line: usize,
+    pub script: bool,
+    pub source: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct Exception {
+    pub kind: String,
+    pub message: String,
+}
+
+impl std::fmt::Display for Exception {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.kind)?;
+        if !self.message.is_empty() {
+            write!(f, ": {}", self.message)?;
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Default, Deserialize)]

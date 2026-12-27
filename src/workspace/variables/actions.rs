@@ -74,6 +74,10 @@ impl Inspector {
     pub(crate) fn busy(&self) -> bool {
         self.pending.is_some()
     }
+
+    pub(in crate::workspace) fn adding_watch(&self) -> bool {
+        matches!(self.entry, Some(Entry::Watch))
+    }
 }
 
 impl Workspace {
@@ -106,7 +110,7 @@ impl Workspace {
         }
     }
 
-    pub(super) fn inspect(&mut self, command: DebugCommand, cx: &mut Context<Self>) {
+    pub(in crate::workspace) fn inspect(&mut self, command: DebugCommand, cx: &mut Context<Self>) {
         // Row handles refer to the current snapshot, so serialize UI requests.
         if self.variables.is_some()
             && !self.inspector.busy()
@@ -167,13 +171,13 @@ impl Workspace {
             .child(self.inspector.input.clone())
     }
 
-    pub(super) fn variable_toolbar(&self, cx: &Context<Self>) -> impl IntoElement {
+    pub(in crate::workspace) fn variable_toolbar(&self, cx: &Context<Self>) -> impl IntoElement {
         let mut bar = div()
             .flex()
             .items_center()
             .gap_1()
             .flex_shrink_0()
-            .px_2()
+            .px_1()
             .py_1();
         if matches!(self.inspector.entry, Some(Entry::Watch)) {
             bar = bar
@@ -199,18 +203,21 @@ impl Workspace {
                         })),
                 );
         } else {
-            bar = bar
-                .child(div().flex_1().text_sm().child("Variables"))
-                .children(self.variables.is_some().then(|| {
+            bar =
+                bar.children(self.variables.is_some().then(|| {
                     div()
                         .id("add-watch")
                         .debug_selector(|| "add-watch".into())
                         .cursor_pointer()
                         .rounded_md()
-                        .px_2()
+                        .px_1()
                         .py_1()
                         .bg(cx.theme().secondary)
-                        .child("+ Watch")
+                        .aria_label("Add watch")
+                        .tooltip(|window, cx| {
+                            gpui_component::tooltip::Tooltip::new("Add watch").build(window, cx)
+                        })
+                        .child("＋")
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.open_entry(Entry::Watch, window, cx)
                         }))

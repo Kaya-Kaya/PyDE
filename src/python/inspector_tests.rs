@@ -30,6 +30,103 @@ fn inspect(source: &str, line: usize, mut respond: impl FnMut(Pause) -> DebugCom
 }
 
 #[test]
+fn uncaught_error_keeps_traceback_frames_and_watches_until_continue() {
+    let source = "def divide(x):\n    return 12 / x\ndef caller(x):\n    return divide(x - 3)\nprint('before')\ncaller(3)";
+    let (tx, commands) = channel::bounded(1);
+    let mut output = String::new();
+    let mut step = 0;
+    let task = run(
+        source,
+        channel::bounded(1).1,
+        Some(DebugSession {
+            commands,
+            breakpoints: vec![],
+        }),
+        |text, pause| {
+            output = text;
+            let Some(pause) = pause else { return };
+            step += 1;
+            assert_eq!(output, "before\n");
+            assert_eq!(
+                pause.stack.exception.unwrap().to_string(),
+                "ZeroDivisionError: division by zero"
+            );
+            let frames: Vec<_> = pause
+                .stack
+                .frames
+                .iter()
+                .map(|frame| (frame.name.as_str(), frame.line))
+                .collect();
+            assert_eq!(frames, [("divide", 2), ("caller", 4), ("<module>", 6)]);
+            let value = |name| {
+                pause
+                    .variables
+                    .rows
+                    .iter()
+                    .find(|v| v.name == name)
+                    .unwrap()
+                    .value
+                    .as_str()
+            };
+            let command = match step {
+                1 => {
+                    assert_eq!(pause.line, Some(2));
+                    assert_eq!(value("x"), "0");
+                    DebugCommand::Watch {
+                        expression: "x + 1".into(),
+                    }
+                }
+                2 => {
+                    assert_eq!(value("x + 1"), "1");
+                    DebugCommand::SelectFrame { index: 1 }
+                }
+                3 => {
+                    assert_eq!(pause.line, Some(4));
+                    assert_eq!(pause.stack.selected, 1);
+                    assert_eq!(value("x"), "3");
+                    assert_eq!(value("x + 1"), "4");
+                    DebugCommand::resume("continue", vec![])
+                }
+                _ => panic!("duplicate exception stop"),
+            };
+            tx.try_send(command).unwrap();
+        },
+    );
+    let status = smol::block_on(task).unwrap();
+    assert_eq!(step, 3);
+    assert!(!status.starts_with("Ran in"));
+    assert!(output.starts_with("before\nTraceback"), "{output}");
+    assert!(output.ends_with("ZeroDivisionError: division by zero\n"));
+    assert!(!output.contains("bdb.py"));
+}
+
+#[test]
+fn caller_inspection_does_not_redirect_next_or_pause_on_handled_error() {
+    let source = "def inner():\n    try:\n        1/0\n    except ZeroDivisionError:\n        print('handled')\ninner()";
+    let mut step = 0;
+    let output = inspect(source, 3, |pause| {
+        step += 1;
+        assert!(pause.stack.exception.is_none());
+        assert_eq!(pause.stack.frames.len(), 2);
+        match step {
+            1 => DebugCommand::SelectFrame { index: 1 },
+            2 => {
+                assert_eq!(pause.line, Some(6));
+                DebugCommand::resume("next", vec![])
+            }
+            3 => {
+                assert_eq!(pause.line, Some(4));
+                assert_eq!(pause.stack.selected, 0);
+                DebugCommand::resume("continue", vec![])
+            }
+            _ => panic!("unexpected stop"),
+        }
+    });
+    assert_eq!(step, 3);
+    assert_eq!(output, "handled\n");
+}
+
+#[test]
 fn native_previews_survive_recursive_and_broken_reprs() {
     let source = r#"from math import pi
 class Broken:
@@ -206,6 +303,56 @@ fn editing_uses_the_full_value_instead_of_the_short_preview() {
         }
     });
     assert_eq!(output, "[10, 11]\n");
+}
+
+#[test]
+fn manual_edits_set_the_next_baseline_without_highlighting() {
+    let source = "g = 1\ndef run(x):\n    global g\n    x += 1\n    g += x\n    print(g)\nrun(2)";
+    let mut step = 0;
+    let output = inspect(source, 4, |pause| {
+        let rows = pause.variables.rows;
+        let index = |name| rows.iter().position(|v| v.name == name).unwrap();
+        let g = &rows[index("g")];
+        step += 1;
+        match step {
+            1 => DebugCommand::resume("next", vec![]),
+            2 => {
+                assert!(rows[index("x")].changed);
+                DebugCommand::Edit {
+                    row: index("g"),
+                    expression: "10".into(),
+                }
+            }
+            3 | 4 => {
+                assert_eq!(g.value, "10");
+                assert!(!g.changed);
+                DebugCommand::SelectFrame { index: 4 - step }
+            }
+            5 => {
+                assert!(rows[index("x")].changed);
+                assert!(!g.changed);
+                DebugCommand::resume("next", vec![])
+            }
+            6 => {
+                assert_eq!(g.value, "13");
+                assert!(g.changed);
+                assert!(!rows[index("x")].changed);
+                DebugCommand::Edit {
+                    row: index("x"),
+                    expression: "7".into(),
+                }
+            }
+            7 => {
+                assert_eq!(rows[index("x")].value, "7");
+                assert!(!rows[index("x")].changed);
+                assert!(g.changed);
+                DebugCommand::resume("continue", vec![])
+            }
+            _ => panic!("unexpected stop"),
+        }
+    });
+    assert_eq!(step, 7);
+    assert_eq!(output, "13\n");
 }
 
 #[test]

@@ -113,7 +113,7 @@ impl Workspace {
             .flex()
             .flex_col()
             .text_xs()
-            .child(self.variable_toolbar(cx))
+            .children(self.frame_selector(cx))
             .children(
                 self.variables
                     .as_ref()

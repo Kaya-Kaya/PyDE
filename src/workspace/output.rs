@@ -76,14 +76,7 @@ impl Workspace {
                         this.output_scroll.scroll_to_bottom();
                     }
                     if let Some(pause) = pause {
-                        if this.variables.is_none() {
-                            this.set_execution_line(pause.line, cx);
-                        }
-                        this.receive_variables(pause.variables, window, cx);
-                        this.run_status = match pause.line {
-                            Some(line) => format!("Paused · Ln {line}"),
-                            None => "Paused outside script".into(),
-                        };
+                        this.receive_pause(pause, window, cx);
                     }
                     cx.notify();
                 });
@@ -256,6 +249,7 @@ impl Workspace {
                     ("Continue", "continue\n"),
                 ]
                 .into_iter()
+                .filter(|(_, command)| self.stack.exception.is_none() || *command == "continue\n")
                 .map(|(name, command)| {
                     div()
                         .id(name)

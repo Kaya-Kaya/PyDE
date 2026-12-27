@@ -12,11 +12,14 @@ use smol::{
 #[cfg(test)]
 mod inspector_tests;
 mod pause;
-pub(crate) use pause::{Pause, Variable, Variables};
+pub(crate) use pause::{CallStack, Pause, Variable, Variables};
 
 #[derive(Clone, Debug, serde::Serialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum DebugCommand {
+    SelectFrame {
+        index: usize,
+    },
     Resume {
         command: &'static str,
         breakpoints: Vec<usize>,
@@ -77,70 +80,13 @@ main.__file__ = filename
 namespace = vars(main)
 code = compile(source, filename, 'exec')
 if debug:
-    import pdb
     exec(r'''"#,
     include_str!("python/inspector.py"),
     r#"''')
-    inspector = Inspector()
-
-    class Debugger(pdb.Pdb):
-        first_line = True
-
-        def message(self, msg):
-            # Suppress pdb's stack entries and call banners at the source.
-            # Python's stdout and stderr remain available to the program.
-            pass
-
-        def cmdloop(self):
-            # Inspection requests leave the current frame paused. Only the
-            # three debugger controls are allowed to resume execution.
-            frame = self.curframe
-            line = frame.f_lineno if frame.f_code.co_filename == filename else None
-            inspector.begin(frame)
-            try:
-                while True:
-                    payload = {'line': line, 'variables': inspector.snapshot()}
-                    self.stdout.write('\x1ePYDE_PAUSED:' + json.dumps(payload) + '\n')
-                    self.stdout.flush()
-                    message = self.stdin.readline()
-                    if not message:
-                        self.set_quit()
-                        return
-                    request = json.loads(message)
-                    if request['action'] == 'resume':
-                        self.sync_breakpoints(request['breakpoints'])
-                        command = request['command'].strip()
-                        if command in ('next', 'step', 'continue'):
-                            self.onecmd(command)
-                            return
-                    else:
-                        inspector.inspect(request)
-            finally:
-                inspector.release()
-
-        def sync_breakpoints(self, lines):
-            self.clear_all_breaks()
-            for line in lines:
-                self.set_break(filename, line)
-
-        def user_line(self, frame):
-            if self.first_line:
-                self.first_line = False
-                if breakpoints and frame.f_lineno not in breakpoints:
-                    self.set_continue()
-                    return
-            super().user_line(frame)
-
-        def user_return(self, frame, return_value):
-            # pdb normally prompts again on the last executed line. Let bdb
-            # resume the caller (or finish the script) without that extra stop.
-            pass
-
-    # Stepping through input() must not pause inside stdin's text decoder.
-    debugger = Debugger(stdin=commands, stdout=sys.stdout, readrc=False,
-                        skip=('codecs', 'encodings.*'))
-    debugger.sync_breakpoints(breakpoints)
-    debugger.run(code, namespace)
+    exec(r'''"#,
+    include_str!("python/debugger.py"),
+    r#"''')
+    run_debugger(code, namespace, commands, breakpoints)
 else:
     exec(code, namespace)
 "#
@@ -309,22 +255,18 @@ fn prompts_accept_lines_and_eof_in_run_and_debug() {
     for debug in [false, true] {
         let (tx, input) = smol::channel::unbounded();
         let mut tx = Some(tx);
-        let (control, commands) = smol::channel::unbounded();
         let mut output = String::new();
         let source = "import sys\nname = input('Name: ')\nprint('Hi', name)\nprint('Lines:', list(sys.stdin))";
         let run = run(
             source,
             input,
             debug.then_some(DebugSession {
-                commands,
+                commands: smol::channel::bounded(1).1,
                 breakpoints: vec![],
             }),
             |text, paused| {
-                if paused.is_some() {
-                    control
-                        .try_send(DebugCommand::resume("continue", vec![]))
-                        .unwrap();
-                } else if text.ends_with("Name: ")
+                assert!(paused.is_none(), "unexpected pause without breakpoints");
+                if text.ends_with("Name: ")
                     && let Some(sender) = tx.take()
                 {
                     sender.try_send("Zoë\n".to_string()).unwrap();
@@ -491,7 +433,7 @@ fn debug_steps_and_inspects_module_globals() {
         smol::channel::bounded(1).1,
         Some(DebugSession {
             commands: rx,
-            breakpoints: vec![],
+            breakpoints: vec![1],
         }),
         |s, pause| {
             if let Some(pause) = pause {

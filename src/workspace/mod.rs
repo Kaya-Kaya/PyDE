@@ -1,5 +1,6 @@
 //! Window state, editor subscriptions and top-level layout.
 mod breakpoints;
+mod call_stack;
 mod execution_line;
 mod files;
 #[cfg(target_os = "macos")]
@@ -50,6 +51,8 @@ pub(crate) struct Workspace {
     run_status: String,
     run_task: Option<Task<()>>,
     debug_commands: Option<smol::channel::Sender<crate::python::DebugCommand>>,
+    debug_tab: call_stack::DebugTab,
+    stack: crate::python::CallStack,
     variables: Option<crate::python::Variables>,
     inspector: variables::Inspector,
     variables_split: Entity<ResizableState>,
@@ -100,6 +103,8 @@ impl Workspace {
             run_status: String::new(),
             run_task: None,
             debug_commands: None,
+            debug_tab: call_stack::DebugTab::Variables,
+            stack: Default::default(),
             variables: None,
             inspector: variables::Inspector::new(window, cx),
             variables_split: cx.new(|_| ResizableState::default()),
@@ -230,6 +235,7 @@ impl Workspace {
             }))
             .child(Editor::new(&self.editor).h(relative(1.)).appearance(false))
             .children(self.execution_highlight())
+            .children(self.exception_message())
             .child(self.problem_tracker(cx))
             .child(self.breakpoint_gutter(cx))
             .children((!self.signature.label.is_empty()).then(|| self.signature_popup()))
@@ -249,7 +255,7 @@ impl Workspace {
                     resizable_panel()
                         .size(px(230.))
                         .size_range(px(90.)..Pixels::MAX)
-                        .child(self.variables_pane(cx)),
+                        .child(self.debugger_pane(cx)),
                 )
                 .into_any_element()
         } else {

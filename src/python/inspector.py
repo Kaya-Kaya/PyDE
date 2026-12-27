@@ -152,9 +152,14 @@ class Inspector:
 
     def begin(self, frame):
         self.previous, self.current = self.current, {}
-        self.frame = frame
+        self.changed = set()
         self.preview = Preview()
-        self.results = {}
+        self.frame_results = {}
+        self.select_frame(frame)
+
+    def select_frame(self, frame):
+        self.frame = frame
+        self.results = self.frame_results.setdefault(id(frame), {})
         self.error = None
         self.clipboard = None
         self.edit_value = None
@@ -162,6 +167,7 @@ class Inspector:
     def release(self):
         self.frame = None
         self.preview = None
+        self.frame_results.clear()
         self.targets = []
         self.results = {}
 
@@ -178,13 +184,17 @@ class Inspector:
         typename = 'Error' if error else type(value).__name__
         can_open = not error and not recursive and len(ancestors) < 16 and expandable(value)
         opened = self.expanded.get(path, path[0] in ('Locals', 'Enclosing') and name == 'self' and not ancestors) if can_open else None
-        key = (self.frame.f_code if path[0] in ('Locals', 'Enclosing') else None, path)
-        self.current[key] = (typename, shown)
-        changed = key in self.previous and self.previous[key] != self.current[key]
+        scope = self.frame.f_globals if path[0] == 'Globals' else self.frame
+        key = (id(scope), path)
+        preview = (typename, shown)
+        # Decide once per pause. Edits update the next pause's baseline only.
+        if key not in self.current and key in self.previous and self.previous[key] != preview:
+            self.changed.add(key)
+        self.current[key] = preview
         self.targets.append((path, ('value', opened, value, binding, error)))
         self.rows.append(dict(name=name, depth=len(path)-1, type_name=typename, value=shown,
                               expanded=opened, editable=binding is not None, watch=watch,
-                              changed=changed, error=bool(error)))
+                              changed=key in self.changed, error=bool(error)))
         if opened:
             try:
                 self.children(path, value, ancestors + (id(value),))
@@ -280,14 +290,16 @@ class Inspector:
                     self.expanded[path] = not target[1]
             elif action == 'remove_watch':
                 self.watches.remove(path[1])
-                self.results.pop(path[1], None)
+                for results in self.frame_results.values():
+                    results.pop(path[1], None)
             elif action == 'copy':
                 self.clipboard = target[4] or self.preview.full_repr(target[2])
             elif action == 'begin_edit' and target[3] is not None:
                 self.edit_value = self.preview.full_repr(target[2])
             elif action == 'edit':
                 self.preview.cache.clear()
-                self.results.clear()
+                for results in self.frame_results.values():
+                    results.clear()
                 set_binding(self.frame, *target[3], request['expression'])
         except BaseException as exc:
             self.error = f'{type(exc).__name__}: {exc}'

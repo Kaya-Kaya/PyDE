@@ -177,6 +177,79 @@ fn double_click_edits_the_value_cell_without_expanding_the_row(cx: &mut gpui::Te
 }
 
 #[gpui::test]
+fn exception_tabs_navigate_without_resuming(cx: &mut gpui::TestAppContext) {
+    use crate::python::{DebugCommand, Pause};
+    cx.update(gpui_component::init);
+    let (tx, rx) = smol::channel::bounded(1);
+    let (view, cx) = cx.add_window_view(move |window, cx| {
+        let mut w = Workspace::with_document(Document::default(), window, cx);
+        w.debug_commands = Some(tx);
+        w
+    });
+    let source = "def fail():\n    1 / 0\nfail()";
+    cx.simulate_input(source);
+    let pause = |selected: usize| -> Pause {
+        serde_json::from_value(serde_json::json!({
+        "line": 2 + selected,
+        "stack": {"selected": selected, "exception":{"kind":"ZeroDivisionError","message":"division by zero"},
+            "frames":[{"name":"fail","line":2,"script":true,"file":"<untitled.py>","source":"1 / 0"},
+                      {"name":"<module>","line":3,"script":true,"file":"<untitled.py>","source":"fail()"}]},
+        "variables":{"rows":[]}
+    })).unwrap()
+    };
+    cx.update(|window, cx| {
+        view.update(cx, |w, cx| {
+            w.receive_pause(pause(0), window, cx);
+            cx.notify();
+        });
+        window.draw(cx).clear(cx);
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("Next").is_none());
+    assert!(cx.debug_bounds("Step").is_none());
+    let banner = cx.debug_bounds("exception-message").unwrap();
+    view.read_with(cx, |w, cx| {
+        let editor = w.editor.read(cx);
+        assert_eq!(banner.top(), editor.row_bounds(1).unwrap().bottom());
+        assert!(banner.bottom() <= editor.row_bounds(2).unwrap().top());
+    });
+    for id in ["Call Stack", "frame-1"] {
+        let point = cx.debug_bounds(id).unwrap().center();
+        cx.simulate_click(point, Default::default());
+        cx.run_until_parked();
+    }
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(DebugCommand::SelectFrame { index: 1 })
+    ));
+    cx.update(|window, cx| view.update(cx, |w, cx| w.receive_pause(pause(1), window, cx)));
+    assert_eq!(view.read_with(cx, |w, _| w.execution_row), Some(2));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("frame-1").is_some());
+    assert!(cx.debug_bounds("variables-list").is_none());
+    for id in ["Variables", "frame-selector", "frame-option-0"] {
+        let point = cx
+            .debug_bounds(id)
+            .unwrap_or_else(|| panic!("missing {id}"))
+            .center();
+        cx.simulate_click(point, Default::default());
+        cx.run_until_parked();
+    }
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(DebugCommand::SelectFrame { index: 0 })
+    ));
+    cx.update(|window, cx| view.update(cx, |w, cx| w.receive_pause(pause(0), window, cx)));
+    assert_eq!(view.read_with(cx, |w, _| w.execution_row), Some(1));
+    let point = cx.debug_bounds("Continue").unwrap().center();
+    cx.simulate_click(point, Default::default());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("exception-message").is_none());
+    assert!(cx.debug_bounds("frame-selector").is_none());
+    assert!(view.read_with(cx, |w, _| w.stack.frames.is_empty()));
+}
+
+#[gpui::test]
 fn variables_fit_between_output_and_problems_only_while_debugging(cx: &mut gpui::TestAppContext) {
     cx.update(gpui_component::init);
     let (tx, rx) = smol::channel::bounded(1);
