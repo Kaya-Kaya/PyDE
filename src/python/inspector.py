@@ -238,7 +238,7 @@ class Inspector:
             self.variable(path + (name,), name, value, ancestors, binding)
         for label, entries in groups.items():
             group = path + (label,)
-            if entries and self.group(group, label, len(entries), label == 'Non-public'):
+            if entries and self.group(group, label, len(entries)):
                 for name, value, binding in entries:
                     self.variable(group + (name,), name, value, ancestors, binding)
 

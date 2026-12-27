@@ -234,21 +234,27 @@ fn captured_receiver_and_lazy_nested_values() {
             1 => {
                 assert_eq!(rows[index("Enclosing") + 1].name, "self");
                 assert_eq!(rows[index("self")].expanded, Some(true));
-                assert_eq!(rows[index("Non-public")].expanded, Some(true));
+                assert_eq!(rows[index("Non-public")].expanded, Some(false));
+                assert!(!rows.iter().any(|v| v.name == "_items"));
                 assert_eq!(rows[index("Methods")].expanded, Some(false));
+                DebugCommand::Toggle {
+                    row: index("Non-public"),
+                }
+            }
+            2 => {
                 assert!(!rows.iter().any(|v| v.name == "len" || v.name == "[0]"));
                 DebugCommand::Toggle {
                     row: index("_items"),
                 }
             }
-            2 => DebugCommand::Toggle { row: index("[0]") },
-            3 => {
+            3 => DebugCommand::Toggle { row: index("[0]") },
+            4 => {
                 assert!(rows[index("['loop']")].value.contains("circular"));
                 DebugCommand::Toggle {
                     row: index("Class attributes"),
                 }
             }
-            4 => {
+            5 => {
                 assert_eq!(rows[index("kind")].value, "'base'");
                 assert!(!rows.iter().any(|row| row.name == "Builtins"));
                 DebugCommand::resume("continue", vec![])
@@ -257,7 +263,7 @@ fn captured_receiver_and_lazy_nested_values() {
         }
     });
     assert_eq!(output, "1\n");
-    assert_eq!(step, 4);
+    assert_eq!(step, 5);
 }
 
 #[test]

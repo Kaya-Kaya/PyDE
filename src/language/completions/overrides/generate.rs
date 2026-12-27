@@ -3,7 +3,21 @@ use tree_sitter::Node;
 
 use super::MethodContext;
 
-pub(super) fn methods(class: Node, source: &str, context: &MethodContext) -> Vec<CompletionItem> {
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Priority {
+    Abstract,
+    Public,
+    Internal,
+    Special,
+}
+
+pub(super) struct Candidate {
+    pub name: String,
+    // A final method reserves its name without offering a completion.
+    pub suggestion: Option<(Priority, CompletionItem)>,
+}
+
+pub(super) fn methods(class: Node, source: &str, context: &MethodContext) -> Vec<Candidate> {
     let Some(body) = class.child_by_field_name("body") else {
         return vec![];
     };
@@ -16,12 +30,7 @@ pub(super) fn methods(class: Node, source: &str, context: &MethodContext) -> Vec
         .collect()
 }
 
-fn generate(
-    node: Node,
-    owner: &str,
-    source: &str,
-    context: &MethodContext,
-) -> Option<CompletionItem> {
+fn generate(node: Node, owner: &str, source: &str, context: &MethodContext) -> Option<Candidate> {
     let method = node.child_by_field_name("definition").unwrap_or(node);
     if method.kind() != "function_definition" {
         return None;
@@ -31,7 +40,6 @@ fn generate(
     if !name.starts_with(&context.prefix)
         || context.existing.contains(name)
         || (name.starts_with("__") && !name.ends_with("__"))
-        || (context.asynchronous && !asynchronous)
     {
         return None;
     }
@@ -48,10 +56,28 @@ fn generate(
         match kind {
             "classmethod" | "staticmethod" | "property" => decorator = Some(kind),
             "abstractmethod" => abstract_method = true,
-            "final" | "overload" | "setter" | "deleter" => return None,
+            "final" => {
+                return Some(Candidate {
+                    name: name.into(),
+                    suggestion: None,
+                });
+            }
+            "overload" | "setter" | "deleter" => return None,
             _ => (),
         }
     }
+    if context.asynchronous && !asynchronous {
+        return None;
+    }
+    let priority = if abstract_method {
+        Priority::Abstract
+    } else if name.starts_with("__") {
+        Priority::Special
+    } else if name.starts_with('_') {
+        Priority::Internal
+    } else {
+        Priority::Public
+    };
     let mut header = String::new();
     if let Some(kind) = decorator
         && !context.decorators.contains(kind)
@@ -135,7 +161,7 @@ fn generate(
     let start = replacement.len();
     replacement.push_str(&body);
     let end = replacement.len();
-    Some(CompletionItem {
+    let item = CompletionItem {
         label: name.into(),
         kind: Some(CompletionItemKind::METHOD),
         detail: Some(format!("Override {owner}")),
@@ -148,5 +174,9 @@ fn generate(
             replacement,
         ))),
         ..Default::default()
+    };
+    Some(Candidate {
+        name: name.into(),
+        suggestion: Some((priority, item)),
     })
 }

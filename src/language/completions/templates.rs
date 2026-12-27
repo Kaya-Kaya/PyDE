@@ -150,7 +150,7 @@ pub(super) fn suggestions(
                 "{description}\n\n```python\n{}\n```",
                 snippet.text
             ))),
-            data: Some(serde_json::json!({"pydeStops":snippet.stops})),
+            data: Some(serde_json::json!({"pydeStops":snippet.stops, "methodName": ctx.class_body && matches!(key, "def" | "adef")})),
             text_edit: Some(CompletionTextEdit::Edit(TextEdit::new(range, snippet.text))),
             ..Default::default()
         });

@@ -16,11 +16,22 @@ pub(super) struct MethodContext {
 }
 
 impl MethodContext {
-    pub fn detect(text: &Rope, offset: usize, line: &str) -> Option<Self> {
-        Self::parse(text, offset, line, false)
+    pub fn detect(
+        text: &Rope,
+        offset: usize,
+        line: &str,
+        method_name: Option<usize>,
+    ) -> Option<Self> {
+        Self::parse(text, offset, line, false, method_name)
     }
 
-    fn parse(text: &Rope, offset: usize, line: &str, after_open: bool) -> Option<Self> {
+    fn parse(
+        text: &Rope,
+        offset: usize,
+        line: &str,
+        after_open: bool,
+        method_name: Option<usize>,
+    ) -> Option<Self> {
         let statement = line.trim_start_matches([' ', '\t']);
         let indent = &line[..line.len() - statement.len()];
         let asynchronous = statement.starts_with("async ");
@@ -37,9 +48,20 @@ impl MethodContext {
             return None;
         }
         let row = text.offset_to_point(offset).row;
-        let end = text.line_end_offset(row);
+        let mut end = text.line_end_offset(row);
         let suffix = text.slice(offset..end).to_string();
-        if !matches!(suffix.trim(), "" | "()" | "():" | ":") {
+        // Only replace a live snippet's untouched scaffold, never a user's body.
+        if method_name == Some(offset - prefix.len()) && suffix.ends_with("(self):") {
+            if !matches!(suffix.as_str(), "(self):" | "name(self):") || row + 1 >= text.lines_len()
+            {
+                return None;
+            }
+            let body = text.slice_line(row + 1).to_string();
+            if body.trim_start() != "pass" || !body.starts_with(indent) {
+                return None;
+            }
+            end = text.line_end_offset(row + 1);
+        } else if !matches!(suffix.trim(), "" | "()" | "():" | ":") {
             return None;
         }
 
@@ -127,7 +149,7 @@ impl MethodContext {
 pub(crate) fn method_receiver(text: &Rope, open: usize) -> Option<&'static str> {
     let start = text.line_start_offset(text.offset_to_point(open).row);
     let line = text.slice(start..open).to_string();
-    MethodContext::parse(text, open, &line, true)?.receiver
+    MethodContext::parse(text, open, &line, true, None)?.receiver
 }
 
 #[cfg(test)]
@@ -137,7 +159,7 @@ mod tests {
     fn detect(source: &str) -> Option<MethodContext> {
         let (before, after) = source.split_once('|').unwrap();
         let text = Rope::from(format!("{before}{after}").as_str());
-        MethodContext::detect(&text, before.len(), before.lines().last().unwrap())
+        MethodContext::detect(&text, before.len(), before.lines().last().unwrap(), None)
     }
 
     #[test]

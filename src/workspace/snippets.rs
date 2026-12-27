@@ -6,14 +6,19 @@ use lsp_types::CompletionTextEdit;
 
 // GPUI applies the plain text edit for both keyboard and mouse acceptance. Match
 // that edit to the menu item so selecting a placeholder adds no undo entry.
-fn accepted_snippet(editor: &EditorState, edit: &InputEdit, text: &Rope) -> Option<Session> {
+fn accepted_snippet(
+    editor: &EditorState,
+    edit: &InputEdit,
+    text: &Rope,
+) -> Option<(Session, bool)> {
     let inserted = text.slice(edit.start_byte..edit.new_end_byte);
     let menu = editor.completion_menu_state();
     if menu.open || editor.cursor() != edit.new_end_byte {
         return None;
     }
     menu.items.iter().find_map(|item| {
-        let stops = item.data.as_ref()?.get("pydeStops")?;
+        let data = item.data.as_ref()?;
+        let stops = data.get("pydeStops")?;
         let CompletionTextEdit::Edit(change) = item.text_edit.as_ref()? else {
             return None;
         };
@@ -23,7 +28,8 @@ fn accepted_snippet(editor: &EditorState, edit: &InputEdit, text: &Rope) -> Opti
         {
             return None;
         }
-        Session::new(serde_json::from_value(stops.clone()).ok()?, edit.start_byte)
+        let session = Session::new(serde_json::from_value(stops.clone()).ok()?, edit.start_byte)?;
+        Some((session, data["methodName"] == true))
     })
 }
 
@@ -49,12 +55,18 @@ impl Workspace {
                             crate::language::method_receiver(text, edit.start_byte)
                     {
                         this.snippet = None;
+                        this.method_name.set(None);
                         editor.update(cx, |editor, cx| editor.insert(receiver, window, cx));
                         return;
                     }
-                    if let Some(session) = accepted_snippet(editor.read(cx), edit, text) {
+                    if let Some((session, method)) = accepted_snippet(editor.read(cx), edit, text) {
+                        this.method_name
+                            .set(method.then(|| session.selections()[0].start));
                         this.snippet = Some(session);
                         this.select_stop(cx);
+                        if method {
+                            editor.update(cx, |e, cx| e.show_completions(window, cx));
+                        }
                         return;
                     }
                 }
@@ -67,6 +79,7 @@ impl Workspace {
                         }))
                 {
                     this.snippet = None;
+                    this.method_name.set(None);
                 }
             },
         )
@@ -82,7 +95,8 @@ impl Workspace {
                     .selections()
                     .iter()
                     .cloned()
-                    .map(|range| (range, false))
+                    // Query from the start, so the placeholder `name` isn't a filter.
+                    .map(|range| (range, self.method_name.get().is_some()))
                     .collect(),
                 cx,
             )
@@ -96,6 +110,7 @@ impl Workspace {
         let Some(session) = &mut self.snippet else {
             return false;
         };
+        self.method_name.set(None);
         let editor = self.editor.read(cx);
         let selections = editor.selections();
         if selections.len() != session.selections().len()

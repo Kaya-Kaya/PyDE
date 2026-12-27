@@ -140,7 +140,7 @@ async fn load(uri: &str) -> Option<Source> {
 }
 
 pub(super) async fn suggestions(
-    context: &MethodContext,
+    context: &mut MethodContext,
     text: &Rope,
     client: Option<&Ty>,
 ) -> Vec<CompletionItem> {
@@ -202,16 +202,20 @@ pub(super) async fn suggestions(
             classes.insert(id, index);
         }
     }
-    let mut seen = context.existing.clone();
+    // Resolve shadowing before ranking so a concrete override takes precedence
+    // over an abstract ancestor. Reserve final names for the snippet pass too.
     let mut result = Vec::new();
     for index in linearize(0, &parents, &mut HashMap::new()).unwrap_or_default() {
-        for item in methods[index].drain(..) {
-            if seen.insert(item.label.clone()) {
-                result.push(item);
+        for candidate in methods[index].drain(..) {
+            if context.existing.insert(candidate.name)
+                && let Some(suggestion) = candidate.suggestion
+            {
+                result.push(suggestion);
             }
         }
     }
-    result
+    result.sort_by(|a, b| a.0.cmp(&b.0));
+    result.into_iter().map(|(_, item)| item).collect()
 }
 
 // Python's C3 merge: a base may precede its siblings only if it is not

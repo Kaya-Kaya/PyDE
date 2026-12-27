@@ -41,6 +41,7 @@ gpui::actions!(pyde, [Save, ToggleComment, MoveLinesUp, MoveLinesDown]);
 pub(crate) struct Workspace {
     editor: Entity<EditorState>,
     snippet: Option<Session>,
+    method_name: Rc<std::cell::Cell<Option<usize>>>,
     breakpoints: GutterDecorationCollection,
     execution_row: Option<usize>,
     document: Document,
@@ -62,6 +63,7 @@ pub(crate) struct Workspace {
     sidebar_split: Entity<ResizableState>,
     problems_scroll: ScrollHandle,
     last_problems: Option<DiagnosticSet>,
+    expanded_details: std::collections::BTreeSet<usize>,
     hovered_problem: Option<usize>,
     preview_row: Option<usize>,
     problem_highlight: RangeDecorationCollection,
@@ -82,9 +84,13 @@ impl Workspace {
                 .gutter_decorations_width(breakpoints::WIDTH)
                 .default_value(document.saved.to_string())
         });
+        let method_name = Rc::new(std::cell::Cell::new(None));
         let (problem_highlight, hint_fades, breakpoints) = editor.update(cx, |editor, cx| {
-            editor.lsp_mut().completion_provider =
-                Some(Rc::new(Completions(None, editor.indent_tab_size())));
+            editor.lsp_mut().completion_provider = Some(Rc::new(Completions {
+                client: None,
+                tab: editor.indent_tab_size(),
+                method_name: method_name.clone(),
+            }));
             editor.focus(window, cx);
             (
                 editor.create_range_decorations_collection(Vec::new(), cx),
@@ -97,13 +103,14 @@ impl Workspace {
         Self {
             editor,
             snippet: None,
+            method_name,
             breakpoints,
             execution_row: None,
             document,
             client: None,
             save_error: None,
             choosing_path: false,
-            output: "Run your code to see output here.".into(),
+            output: SharedString::default(),
             stdin_field: Self::new_stdin_field(window, cx),
             stdin: None,
             run_status: String::new(),
@@ -118,6 +125,7 @@ impl Workspace {
             sidebar_split: cx.new(|_| ResizableState::default()),
             problems_scroll: ScrollHandle::new(),
             last_problems: None,
+            expanded_details: Default::default(),
             hovered_problem: None,
             preview_row: None,
             problem_highlight,
@@ -140,8 +148,11 @@ impl Workspace {
         self.editor.update(cx, |editor, cx| {
             let tab = editor.indent_tab_size();
             let lsp = editor.lsp_mut();
-            lsp.completion_provider =
-                Some(Rc::new(Completions(Some(client.as_ref().clone()), tab)));
+            lsp.completion_provider = Some(Rc::new(Completions {
+                client: Some(client.as_ref().clone()),
+                tab,
+                method_name: self.method_name.clone(),
+            }));
             lsp.hover_provider = Some(Rc::new(IdentifierHover {
                 client: client.as_ref().clone(),
                 editor: cx.weak_entity(),
@@ -223,6 +234,7 @@ impl Workspace {
             .capture_action(cx.listener(|this, _: &Escape, _, cx| {
                 this.dismiss_hover(cx);
                 this.snippet = None;
+                this.method_name.set(None);
                 this.signature_task = Task::ready(());
                 this.signature = Signature::default();
                 cx.notify();
@@ -230,13 +242,21 @@ impl Workspace {
             .capture_action(cx.listener(|this, _: &Backspace, _, cx| {
                 this.editor.update(cx, select_soft_indent);
             }))
+            .capture_action(cx.listener(|this, action: &Enter, window, cx| {
+                if !action.secondary
+                    && this.editor.update(cx, |editor, cx| {
+                        crate::editor::split_before_block(editor, window, cx)
+                    })
+                {
+                    cx.stop_propagation();
+                }
+            }))
             .capture_action(cx.listener(|this, _: &OutdentInline, _, cx| {
                 this.navigate_snippet(true, cx);
             }))
             .capture_action(cx.listener(|this, _: &IndentInline, window, cx| {
-                if !this.navigate_snippet(false, cx)
-                    && this.editor.read(cx).completion_menu_state().open
-                {
+                let menu = this.editor.read(cx).completion_menu_state().open;
+                if menu && (this.method_name.get().is_some() || !this.navigate_snippet(false, cx)) {
                     cx.stop_propagation();
                     window.dispatch_action(
                         Box::new(Enter {
@@ -245,6 +265,8 @@ impl Workspace {
                         }),
                         cx,
                     );
+                } else if !menu {
+                    this.navigate_snippet(false, cx);
                 }
             }))
             .child(

@@ -8,6 +8,8 @@ mod ruff;
 mod signature;
 mod ty;
 
+#[cfg(test)]
+pub(crate) use completions::replace_prefix;
 pub(crate) use completions::{Completions, method_receiver};
 pub(crate) use diagnostics::collect as collect_diagnostics;
 pub(crate) use hover::IdentifierHover;

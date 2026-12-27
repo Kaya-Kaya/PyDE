@@ -210,19 +210,68 @@ pub(crate) fn definition_click(
     window.dispatch_action(Box::new(gpui_component::input::GoToDefinition), cx);
 }
 
-// Expand the deletion before GPUI handles Backspace so it remains one undoable edit.
-pub(crate) fn select_soft_indent(editor: &mut EditorState, cx: &mut Context<EditorState>) {
-    let tab = editor.indent_tab_size();
-    if tab.hard_tabs
-        || tab.tab_size < 2
+// GPUI normally copies the deeper of this line and the next. Splitting a
+// header before its colon must not pull the body indentation up with it.
+pub(crate) fn split_before_block(
+    editor: &mut EditorState,
+    window: &mut Window,
+    cx: &mut Context<EditorState>,
+) -> bool {
+    if !editor.is_editable()
+        || editor.completion_menu_state().open
         || !editor.selected_range().is_empty()
         || editor.selections().len() != 1
     {
+        return false;
+    }
+    let text = editor.text();
+    let cursor = editor.cursor();
+    let row = text.offset_to_point(cursor).row;
+    let prefix = text.slice(text.line_start_offset(row)..cursor).to_string();
+    let indent = &prefix[..prefix.len() - prefix.trim_start_matches([' ', '\t']).len()];
+    if prefix.len() != indent.len() {
+        if row + 1 >= text.lines_len() || prefix.trim_end().ends_with([':', '(', '[', '{', '\\']) {
+            return false;
+        }
+        let next_indent = text
+            .slice_line(row + 1)
+            .chars()
+            .take_while(|c| matches!(c, ' ' | '\t'))
+            .count();
+        if next_indent <= indent.len() {
+            return false;
+        }
+    }
+    editor.insert(format!("\n{indent}"), window, cx);
+    true
+}
+
+// Expand the deletion before GPUI handles Backspace so it remains one undoable edit.
+pub(crate) fn select_soft_indent(editor: &mut EditorState, cx: &mut Context<EditorState>) {
+    let tab = editor.indent_tab_size();
+    if !editor.selected_range().is_empty() || editor.selections().len() != 1 {
         return;
     }
     let cursor = editor.cursor();
     let text = editor.text();
-    let start = cursor - text.offset_to_point(cursor).column;
+    let row = text.offset_to_point(cursor).row;
+    let start = text.line_start_offset(row);
+    if cursor == start && row > 0 {
+        // Joining onto a whitespace-only line must not prepend its spaces.
+        let previous = text.line_start_offset(row - 1);
+        if previous + 1 < cursor
+            && text
+                .slice_line(row - 1)
+                .chars()
+                .all(|c| matches!(c, ' ' | '\t'))
+        {
+            editor.set_selected_range(previous..cursor, cx);
+        }
+        return;
+    }
+    if tab.hard_tabs || tab.tab_size < 2 {
+        return;
+    }
     let mut spaces = 0;
     for ch in text.slice(start..cursor).chars() {
         match ch {

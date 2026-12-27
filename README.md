@@ -98,7 +98,11 @@ when execution resumes, including while the program waits for input.
   `pass` for replacement. **Tab** advances through snippet stops, **Shift+Tab**
   goes back and **Esc** ends the snippet. Already defined methods are omitted.
 - Type `def ` and a parent method's name in a subclass to see **Override**
-  suggestions. **Tab** inserts its signature and selects the generated body.
+  suggestions. Abstract methods appear first, followed by public, single-underscore,
+  and special methods. Name-mangled and `@final` methods are omitted.
+  The `def` and `adef` snippets also show matching methods while you fill
+  in the name. Choosing one replaces the generated stub.
+  **Tab** inserts the signature and selects the generated body.
   Pyde uses the current buffer for local classes and ty to locate imported
   Python sources and stubs. Check copied annotations and defaults for names
   that need importing in the subclass module.

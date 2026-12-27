@@ -11,19 +11,21 @@ use gpui::{App, AppContext, Task, Window};
 use gpui_component::input::{CompletionProvider, Rope, RopeExt, TabSize};
 use lsp_types::{CompletionContext, CompletionItem, CompletionResponse, CompletionTriggerKind};
 
-pub(crate) struct Completions(pub Option<Ty>, pub TabSize);
+pub(crate) struct Completions {
+    pub client: Option<Ty>,
+    pub tab: TabSize,
+    pub method_name: std::rc::Rc<std::cell::Cell<Option<usize>>>,
+}
 
 pub(super) async fn method_items(
     text: &Rope,
     offset: usize,
     line: &str,
     client: Option<&Ty>,
+    method_name: Option<usize>,
 ) -> Option<Vec<CompletionItem>> {
-    let mut context = context::MethodContext::detect(text, offset, line)?;
-    let mut items = overrides::suggestions(&context, text, client).await;
-    context
-        .existing
-        .extend(items.iter().map(|item| item.label.clone()));
+    let mut context = context::MethodContext::detect(text, offset, line, method_name)?;
+    let mut items = overrides::suggestions(&mut context, text, client).await;
     items.extend(methods::suggestions(context));
     Some(items)
 }
@@ -42,15 +44,18 @@ impl CompletionProvider for Completions {
         _: &mut Window,
         cx: &mut App,
     ) -> Task<Result<CompletionResponse>> {
-        let client = self.0.clone();
-        let tab = self.1;
+        let client = self.client.clone();
+        let tab = self.tab;
+        let method_name = self.method_name.get();
         let text = text.clone();
         cx.background_spawn(async move {
             let position = text.offset_to_position(offset);
             let line = text
                 .slice(text.line_start_offset(position.line as usize)..offset)
                 .to_string();
-            if let Some(items) = method_items(&text, offset, &line, client.as_ref()).await {
+            if let Some(items) =
+                method_items(&text, offset, &line, client.as_ref(), method_name).await
+            {
                 return Ok(CompletionResponse::Array(items));
             }
             if trigger.trigger_kind != CompletionTriggerKind::INVOKED && line.ends_with(' ') {
@@ -69,6 +74,8 @@ impl CompletionProvider for Completions {
             let Some(client) = client else {
                 return Ok(CompletionResponse::Array(snippets));
             };
+            let replacement =
+                lsp_types::Range::new(text.offset_to_position(offset - prefix.len()), position);
             let response: Option<CompletionResponse> = match client
                 .request("textDocument/completion", text, position)
                 .await
@@ -92,6 +99,9 @@ impl CompletionProvider for Completions {
                     .unwrap_or(&item.label)
                     .starts_with(prefix)
             });
+            for item in items.iter_mut() {
+                replace_prefix(item, replacement);
+            }
             items.sort_by(|a, b| a.sort_text.cmp(&b.sort_text));
             // Exact snippet triggers win; partial matches follow ordinary names.
             let (exact, partial): (Vec<_>, Vec<_>) =
@@ -100,6 +110,61 @@ impl CompletionProvider for Completions {
             items.extend(partial);
             Ok(CompletionResponse::List(list))
         })
+    }
+}
+
+// GPUI appends insertText at the caret. ty sends the full literal or
+// imported name, so explicitly replace the prefix the user typed.
+pub(crate) fn replace_prefix(item: &mut CompletionItem, range: lsp_types::Range) {
+    if item.text_edit.is_none()
+        && let Some(value) = item.insert_text.take()
+    {
+        item.text_edit = Some(lsp_types::CompletionTextEdit::Edit(
+            lsp_types::TextEdit::new(range, value),
+        ));
+    }
+}
+
+#[test]
+fn overrides_rank_after_shadowing_and_final_methods_block_snippets() {
+    let source = r#"class Base:
+    def __len__(self): pass
+    def locked(self): pass
+    @abstractmethod
+    def implemented(self): pass
+class Parent(Base):
+    def __str__(self): pass
+    def __hidden(self): pass
+    def _hook(self): pass
+    def public(self): pass
+    def implemented(self): pass
+    @abc.abstractmethod
+    def _required(self): pass
+    @typing.final
+    def locked(self): pass
+    @final
+    def __len__(self): pass
+class Child(Parent):
+    def "#;
+    for prefix in ["", "_", "__"] {
+        let text = Rope::from(format!("{source}{prefix}").as_str());
+        let line = format!("    def {prefix}");
+        let items = smol::block_on(method_items(&text, text.len(), &line, None, None)).unwrap();
+        let labels: Vec<_> = items.iter().map(|item| item.label.as_str()).collect();
+        assert!(
+            !labels
+                .iter()
+                .any(|name| matches!(*name, "locked" | "__len__" | "__hidden"))
+        );
+        let expected = ["_required", "public", "implemented", "_hook", "__str__"];
+        assert!(
+            labels.starts_with(
+                &expected
+                    .into_iter()
+                    .filter(|name| name.starts_with(prefix))
+                    .collect::<Vec<_>>()
+            )
+        );
     }
 }
 
@@ -123,7 +188,7 @@ class Child(Left, Right):
     def parse(self): pass
     def "#;
     let text = Rope::from(source);
-    let items = smol::block_on(method_items(&text, text.len(), "    def ", None)).unwrap();
+    let items = smol::block_on(method_items(&text, text.len(), "    def ", None, None)).unwrap();
     let body = |name: &str| {
         let item = items.iter().find(|item| item.label == name).unwrap();
         let Some(lsp_types::CompletionTextEdit::Edit(edit)) = &item.text_edit else {

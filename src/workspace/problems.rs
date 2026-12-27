@@ -11,6 +11,72 @@ use gpui_component::{
 };
 use std::{collections::BTreeSet, time::Duration};
 
+// ty embeds supplementary notes in the message, including continuation lines.
+fn message_parts(message: &str) -> (&str, Vec<String>) {
+    let mut parts = message.split("\ninfo: ");
+    let summary = parts.next().unwrap_or_default().trim_end();
+    let mut details: Vec<String> = Vec::new();
+    for part in parts.map(str::trim_end).filter(|part| !part.is_empty()) {
+        if part.starts_with([' ', '\t'])
+            && let Some(previous) = details.last_mut()
+        {
+            previous.push('\n');
+            previous.push_str(part);
+        } else {
+            details.push(part.to_owned());
+        }
+    }
+    (summary, details)
+}
+
+fn diagnostic_message(
+    id: impl Into<gpui::ElementId>,
+    message: &str,
+    cx: &gpui::App,
+) -> impl IntoElement {
+    // Only backtick pairs are markup. Escape punctuation in ty/Ruff prose.
+    let mut markdown = String::new();
+    for (i, line) in message.lines().enumerate() {
+        if i > 0 {
+            markdown.push_str("  \n");
+        }
+        let mut rest = line;
+        while !rest.is_empty() {
+            if let Some((code, after)) = rest.strip_prefix('`').and_then(|s| s.split_once('`'))
+                && !code.is_empty()
+            {
+                if !markdown.is_empty() && !markdown.ends_with(char::is_whitespace) {
+                    markdown.push('\u{2009}');
+                }
+                markdown.push('`');
+                markdown.push_str(code);
+                markdown.push('`');
+                if !after.is_empty() && !after.starts_with(char::is_whitespace) {
+                    markdown.push('\u{2009}');
+                }
+                rest = after;
+            } else {
+                let ch = rest.chars().next().unwrap();
+                if ch.is_ascii_punctuation() {
+                    markdown.push('\\');
+                }
+                markdown.push(ch);
+                rest = &rest[ch.len_utf8()..];
+            }
+        }
+    }
+    gpui_component::text::TextView::markdown(id, markdown)
+        .selectable(false)
+        .inline_code_style(
+            gpui::StyleRefinement::default()
+                .font_family(cx.theme().mono_font_family.clone())
+                .bg(cx.theme().foreground.opacity(0.13))
+                .rounded(gpui::px(4.))
+                .px(gpui::px(4.))
+                .py(gpui::px(1.)),
+        )
+}
+
 fn priority(severity: Severity) -> u8 {
     match severity {
         Severity::Error => 0,
@@ -166,6 +232,8 @@ impl Workspace {
         let rows = diagnostics.iter().enumerate().map(|(index, entry)| {
             let diagnostic = &entry.diagnostic;
             let start = diagnostic.range.start;
+            let (summary, details) = message_parts(&diagnostic.message);
+            let expanded = self.expanded_details.contains(&index);
             let (label, color) = match diagnostic.severity {
                 Severity::Error => ("Error", cx.theme().red),
                 Severity::Warning => ("Warning", cx.theme().yellow),
@@ -199,7 +267,41 @@ impl Workspace {
                             start.character + 1
                         )),
                 )
-                .child(diagnostic.message.clone())
+                .child(diagnostic_message("summary", summary, cx))
+                .when(!details.is_empty(), |row| {
+                    let arrow = if expanded { "▾" } else { "▸" };
+                    row.child(
+                        div()
+                            .mt_1()
+                            .text_size(super::typography::SECONDARY)
+                            .text_color(cx.theme().muted_foreground)
+                            .child(
+                                div()
+                                    .id(("diagnostic-details", index))
+                                    .debug_selector(|| format!("diagnostic-details-{index}"))
+                                    .hover(|style| style.underline())
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        cx.stop_propagation();
+                                        if !this.expanded_details.remove(&index) {
+                                            this.expanded_details.insert(index);
+                                        }
+                                        cx.notify();
+                                    }))
+                                    .child(format!("{arrow} Details ({})", details.len())),
+                            )
+                            .when(expanded, |section| {
+                                section.children(details.iter().enumerate().map(|(i, detail)| {
+                                    div().mt_1().flex().gap_1().child("•").child(
+                                        div().min_w_0().flex_1().child(diagnostic_message(
+                                            ("detail", i),
+                                            detail,
+                                            cx,
+                                        )),
+                                    )
+                                }))
+                            }),
+                    )
+                })
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.editor.update(cx, |editor, cx| {
                         editor.set_cursor_position(start, window, cx);
@@ -276,7 +378,7 @@ impl Workspace {
                     fades.push(TextDecoration::new(
                         range,
                         gpui::HighlightStyle {
-                            fade_out: Some(0.3),
+                            fade_out: Some(0.4),
                             ..Default::default()
                         },
                     ));
@@ -284,6 +386,16 @@ impl Workspace {
             }
         }
         self.hint_fades.set(fades, cx);
+        // A refreshed row may now refer to a different diagnostic.
+        if let Some(previous) = &self.last_problems {
+            self.expanded_details.retain(|&index| {
+                previous
+                    .iter()
+                    .nth(index)
+                    .zip(report.iter().nth(index))
+                    .is_some_and(|(old, new)| old.diagnostic == new.diagnostic)
+            });
+        }
         self.last_problems = self.editor.update(cx, |editor, cx| {
             let set = editor.diagnostics_mut()?;
             set.reset(&text);

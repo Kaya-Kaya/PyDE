@@ -470,6 +470,34 @@ fn markdown_hover_stays_open_over_docs_and_closes_on_exit(cx: &mut gpui::TestApp
 }
 
 #[gpui::test]
+fn diagnostic_details_toggle_without_navigating(cx: &mut gpui::TestAppContext) {
+    cx.update(gpui_component::init);
+    let (view, cx) =
+        cx.add_window_view(|window, cx| Workspace::with_document(Document::default(), window, cx));
+    cx.simulate_input("value");
+    cx.update(|window, cx| {
+        view.update(cx, |w, cx| {
+            let diagnostic = Diagnostic {
+                message: "Invalid value\n\ninfo: Use `int`.\ninfo: Another note.".into(),
+                severity: Some(DiagnosticSeverity::ERROR),
+                ..Default::default()
+            };
+            w.set_problems(vec![diagnostic], cx);
+        });
+        window.draw(cx).clear(cx);
+    });
+    for expanded in [true, false] {
+        let point = cx.debug_bounds("diagnostic-details-0").unwrap().center();
+        cx.simulate_click(point, Default::default());
+        cx.run_until_parked();
+        view.read_with(cx, |w, cx| {
+            assert_eq!(w.expanded_details.contains(&0), expanded);
+            assert_eq!(w.editor.read(cx).cursor(), 5);
+        });
+    }
+}
+
+#[gpui::test]
 fn overlapping_squiggles_and_hover_prioritize_severity(cx: &mut gpui::TestAppContext) {
     use gpui_component::highlighter::DiagnosticSeverity::{Error, Info, Warning};
     cx.update(gpui_component::init);
@@ -704,6 +732,47 @@ fn opening_method_parameters_inserts_the_receiver(cx: &mut gpui::TestAppContext)
 }
 
 #[gpui::test]
+fn def_snippet_offers_overrides_and_replaces_the_whole_stub(cx: &mut gpui::TestAppContext) {
+    cx.update(gpui_component::init);
+    cx.update(bind_keys);
+    let (view, cx) =
+        cx.add_window_view(|window, cx| Workspace::with_document(Document::default(), window, cx));
+    let editor = view.read_with(cx, |w, _| w.editor.clone());
+    let source = "class Base:\n    def greet(self, who): pass\nclass Child(Base):\n    de";
+    cx.update(|window, cx| {
+        editor.update(cx, |e, cx| {
+            e.set_value(source, window, cx);
+            e.set_selected_range(source.len()..source.len(), cx);
+        })
+    });
+    cx.simulate_input("f");
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.simulate_keystrokes("tab");
+    cx.run_until_parked();
+    editor.read_with(cx, |e, _| {
+        assert_eq!(e.selected_text().to_string(), "name");
+        let menu = e.completion_menu_state();
+        assert!(menu.open && menu.items.iter().any(|i| i.label == "greet"));
+        assert!(menu.items.iter().any(|i| i.label == "__eq__"));
+    });
+    cx.simulate_input("g");
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.simulate_keystrokes("tab");
+    cx.run_until_parked();
+    editor.read_with(cx, |e, _| {
+        assert!(
+            e.value()
+                .ends_with("    def greet(self, who):\n        return super().greet(who)"),
+            "{}",
+            e.value()
+        );
+        assert_eq!(e.selected_text().to_string(), "return super().greet(who)");
+    });
+}
+
+#[gpui::test]
 fn inherited_method_forwards_arguments_and_selects_the_body(cx: &mut gpui::TestAppContext) {
     cx.update(gpui_component::init);
     let (view, cx) =
@@ -829,6 +898,110 @@ fn loop_snippet_keeps_indentation_and_selects_each_stop(cx: &mut gpui::TestAppCo
     );
     cx.simulate_keystrokes("escape");
     assert!(view.read_with(cx, |workspace, _| workspace.snippet.is_none()));
+}
+
+#[gpui::test]
+fn editing_above_a_block_preserves_its_header_indent(cx: &mut gpui::TestAppContext) {
+    cx.update(gpui_component::init);
+    let (view, cx) =
+        cx.add_window_view(|window, cx| Workspace::with_document(Document::default(), window, cx));
+    let editor = view.read_with(cx, |w, _| w.editor.clone());
+    for (before, key, after) in [
+        ("|def f():\n    pass", "enter", "\ndef f():\n    pass"),
+        (
+            "    \n|def f():\n    pass",
+            "backspace",
+            "def f():\n    pass",
+        ),
+        (
+            "if x:\n    |if y:\n        pass",
+            "enter",
+            "if x:\n    \n    if y:\n        pass",
+        ),
+        (
+            "if x:\n  |  if y:\n        pass",
+            "enter",
+            "if x:\n  \n    if y:\n        pass",
+        ),
+        (
+            "if x:\n  |if y:\n    pass",
+            "backspace",
+            "if x:\nif y:\n    pass",
+        ),
+        (
+            "if x:\n    \n|    if y:\n        pass",
+            "backspace",
+            "if x:\n    if y:\n        pass",
+        ),
+        ("if x:|\n    pass", "enter", "if x:\n    \n    pass"),
+    ] {
+        let cursor = before.find('|').unwrap();
+        cx.update(|window, cx| {
+            editor.update(cx, |e, cx| {
+                e.set_value(before.replace('|', ""), window, cx);
+                e.set_selected_range(cursor..cursor, cx);
+            })
+        });
+        cx.simulate_keystrokes(key);
+        assert_eq!(
+            editor.read_with(cx, |e, _| e.value().to_string()),
+            after,
+            "{key} at {before:?}"
+        );
+    }
+}
+
+#[gpui::test]
+fn tab_replaces_literal_and_auto_import_prefixes(cx: &mut gpui::TestAppContext) {
+    use gpui_component::input::RopeExt;
+    use lsp_types::{CompletionItem, Range, TextEdit};
+    cx.update(gpui_component::init);
+    cx.update(bind_keys);
+    let (view, cx) =
+        cx.add_window_view(|window, cx| Workspace::with_document(Document::default(), window, cx));
+    let editor = view.read_with(cx, |w, _| w.editor.clone());
+    for (source, prefix, label, insert, expected) in [
+        ("f(\"ap\")", "ap", "apple", "apple", "f(\"apple\")"),
+        (
+            "Pat",
+            "Pat",
+            "Path (import pathlib)",
+            "Path",
+            "from pathlib import Path\nPath",
+        ),
+    ] {
+        cx.update(|window, cx| {
+            editor.update(cx, |e, cx| {
+                e.set_value(source, window, cx);
+                let start = source.find(prefix).unwrap();
+                let cursor = start + prefix.len();
+                e.set_selected_range(cursor..cursor, cx);
+                let mut item = CompletionItem {
+                    label: label.into(),
+                    insert_text: Some(insert.into()),
+                    additional_text_edits: (insert == "Path").then(|| {
+                        vec![TextEdit::new(
+                            Range::default(),
+                            "from pathlib import Path\n".into(),
+                        )]
+                    }),
+                    ..Default::default()
+                };
+                crate::language::replace_prefix(
+                    &mut item,
+                    Range::new(
+                        e.text().offset_to_position(start),
+                        e.text().offset_to_position(cursor),
+                    ),
+                );
+                e.present_completion_items(start, prefix, vec![item], cx);
+            });
+            window.draw(cx).clear(cx);
+        });
+        cx.simulate_keystrokes("tab");
+        cx.run_until_parked();
+        assert_eq!(editor.read_with(cx, |e, _| e.value().to_string()), expected);
+    }
 }
 
 #[gpui::test]
