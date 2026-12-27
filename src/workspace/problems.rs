@@ -58,21 +58,14 @@ impl Workspace {
                 let exit = workspace.clone();
                 window.on_mouse_event(move |_: &gpui::MouseExitEvent, phase, _, cx| {
                     if phase == gpui::DispatchPhase::Capture {
-                        let _ = exit.update(cx, |this, cx| this.hover_problem(None, cx));
+                        let _ = exit.update(cx, |this, cx| {
+                            this.dismiss_hover(cx);
+                            this.hover_problem(None, cx);
+                        });
                     }
                 });
                 window.on_mouse_event(move |event: &gpui::MouseMoveEvent, phase, window, cx| {
                     if phase == gpui::DispatchPhase::Capture {
-                        // GPUI keeps the popup open when the nearest caret is still
-                        // in the symbol, even on the preceding space or punctuation.
-                        let state = editor.read(cx);
-                        if let Some(hover) = state.hover_popover()
-                            && hitbox.is_hovered(window)
-                            && !character_at(state, event.position)
-                                .is_some_and(|offset| hover.symbol_range.contains(&offset))
-                        {
-                            editor.update(cx, |state, cx| state.dismiss_hover_popover(cx));
-                        }
                         let next = if hitbox.is_hovered(window) {
                             Self::problem_at(editor.read(cx), event.position)
                         } else {
@@ -142,11 +135,16 @@ impl Workspace {
                         this.preview_problem(None, cx);
                     }
                 }))
-                .child(div().text_xs().text_color(color).child(format!(
-                    "{label} · Ln {}, Col {}",
-                    start.line + 1,
-                    start.character + 1
-                )))
+                .child(
+                    div()
+                        .text_size(super::typography::SECONDARY)
+                        .text_color(color)
+                        .child(format!(
+                            "{label} · Ln {}, Col {}",
+                            start.line + 1,
+                            start.character + 1
+                        )),
+                )
                 .child(diagnostic.message.clone())
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.editor.update(cx, |editor, cx| {
@@ -161,7 +159,7 @@ impl Workspace {
                 .flex_col()
                 .size_full()
                 .min_w_0()
-                .text_sm()
+                .text_size(super::typography::INTERFACE)
                 .child(div().flex_shrink_0().p_2().child("Problems"))
                 .child(
                     div()

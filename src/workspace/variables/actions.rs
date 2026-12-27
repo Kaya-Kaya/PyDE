@@ -1,5 +1,6 @@
 use super::Workspace;
 use crate::python::{DebugCommand, Variable, Variables};
+use crate::workspace::typography;
 use gpui::{
     AppContext, ClipboardItem, Context, Entity, InteractiveElement, IntoElement, ParentElement,
     StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder, px, relative,
@@ -188,10 +189,11 @@ impl Workspace {
                 }))
                 .child("Watch")
                 .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .child(Input::new(&self.inspector.input).aria_label("Debugger expression")),
+                    div().flex_1().min_w_0().child(
+                        Input::new(&self.inspector.input)
+                            .text_size(typography::SECONDARY)
+                            .aria_label("Debugger expression"),
+                    ),
                 )
                 .child(
                     div()
@@ -241,10 +243,16 @@ impl Workspace {
             let handle = workspace.clone();
             let edit_handle = workspace.clone();
             let remove_handle = workspace.clone();
-            menu.item(PopupMenuItem::new("Copy Name").on_click(move |_, _, cx| {
+            let item = |label: &'static str| {
+                PopupMenuItem::element(move |_, _| {
+                    div().text_size(typography::SECONDARY).child(label)
+                })
+                .accessibility_label(label)
+            };
+            menu.item(item("Copy Name").on_click(move |_, _, cx| {
                 cx.write_to_clipboard(ClipboardItem::new_string(name.clone()));
             }))
-            .item(PopupMenuItem::new("Copy Value").on_click(move |_, _, cx| {
+            .item(item("Copy Value").on_click(move |_, _, cx| {
                 let _ = handle.update(cx, |this, cx| {
                     if this.inspector.generation == generation {
                         this.inspect(DebugCommand::Copy { row }, cx);
@@ -252,7 +260,7 @@ impl Workspace {
                 });
             }))
             .when(editable, |menu| {
-                menu.item(PopupMenuItem::new("Edit Value").on_click(move |_, _, cx| {
+                menu.item(item("Edit Value").on_click(move |_, _, cx| {
                     let _ = edit_handle.update(cx, |this, cx| {
                         if this.inspector.generation == generation {
                             this.inspect(DebugCommand::BeginEdit { row }, cx);
@@ -261,15 +269,13 @@ impl Workspace {
                 }))
             })
             .when(watch, |menu| {
-                menu.item(
-                    PopupMenuItem::new("Remove Watch").on_click(move |_, _, cx| {
-                        let _ = remove_handle.update(cx, |this, cx| {
-                            if this.inspector.generation == generation {
-                                this.inspect(DebugCommand::RemoveWatch { row }, cx);
-                            }
-                        });
-                    }),
-                )
+                menu.item(item("Remove Watch").on_click(move |_, _, cx| {
+                    let _ = remove_handle.update(cx, |this, cx| {
+                        if this.inspector.generation == generation {
+                            this.inspect(DebugCommand::RemoveWatch { row }, cx);
+                        }
+                    });
+                }))
             })
         }
     }

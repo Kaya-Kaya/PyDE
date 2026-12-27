@@ -128,6 +128,9 @@ the live Zuban and Ruff integration test using the same launch options.
 ## Source map
 
 - `src/main.rs` starts the app and opens the window.
+- `src/workspace/typography.rs` sets the editor, interface, and secondary text
+  sizes relative to the theme's base size. `hover_popup.rs` and `signature_popup.rs`
+  render Python signatures at the editor size.
 - `src/workspace/mod.rs` connects the editor to the UI and defines the layout
   and key bindings. The other files in `workspace/` handle saving, breakpoints, Python
   output and debug controls, the Variables and Problems panels, and the signature popup.

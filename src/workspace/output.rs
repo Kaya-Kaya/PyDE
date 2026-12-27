@@ -178,7 +178,7 @@ impl Workspace {
             .min_w_0()
             .flex()
             .flex_col()
-            .text_sm()
+            .text_size(super::typography::INTERFACE)
             .child(
                 div()
                     .flex()
@@ -200,7 +200,7 @@ impl Workspace {
                             .child(
                                 div()
                                     .truncate()
-                                    .text_xs()
+                                    .text_size(super::typography::SECONDARY)
                                     .text_color(cx.theme().muted_foreground)
                                     .child(self.run_status.clone()),
                             ),
@@ -216,7 +216,7 @@ impl Workspace {
                             .rounded_md()
                             .px_2()
                             .py_1()
-                            .text_xs()
+                            .text_size(super::typography::SECONDARY)
                             .bg(cx.theme().secondary)
                             .child("EOF")
                             .tooltip(|window, cx| {
@@ -260,7 +260,7 @@ impl Workspace {
                         .h(px(30.))
                         .flex()
                         .items_center()
-                        .text_xs()
+                        .text_size(super::typography::SECONDARY)
                         .bg(cx.theme().secondary)
                         .hover(|style| style.opacity(0.8))
                         .on_click(cx.listener(move |this, _, window, cx| {

@@ -3,6 +3,7 @@ mod breakpoints;
 mod call_stack;
 mod execution_line;
 mod files;
+mod hover_popup;
 #[cfg(target_os = "macos")]
 mod macos;
 mod output;
@@ -11,6 +12,7 @@ mod signature_popup;
 mod snippets;
 #[cfg(test)]
 mod tests;
+mod typography;
 mod variables;
 
 use crate::{
@@ -65,6 +67,7 @@ pub(crate) struct Workspace {
     problem_highlight: RangeDecorationCollection,
     status: String,
     signature: Signature,
+    hover: Option<hover_popup::HoverPopup>,
     diagnostics_task: Task<()>,
     signature_task: Task<()>,
 }
@@ -88,6 +91,7 @@ impl Workspace {
             )
         });
         Self::track_snippets(&editor, window, cx);
+        Self::track_hover(&editor, cx);
         Self {
             editor,
             snippet: None,
@@ -117,6 +121,7 @@ impl Workspace {
             problem_highlight,
             status: "Starting Zuban and Ruff…".into(),
             signature: Signature::default(),
+            hover: None,
             diagnostics_task: Task::ready(()),
             signature_task: Task::ready(()),
         }
@@ -152,6 +157,7 @@ impl Workspace {
         let editor = &workspace.editor;
         cx.subscribe(editor, |this, _, event, cx| {
             if matches!(event, InputEvent::Change) {
+                this.dismiss_hover(cx);
                 cx.notify();
                 this.check(cx);
                 if let Some(client) = this.client.clone() {
@@ -208,6 +214,7 @@ impl Workspace {
                     .update(cx, |editor, cx| toggle_comment(editor, window, cx));
             }))
             .capture_action(cx.listener(|this, _: &Escape, _, cx| {
+                this.dismiss_hover(cx);
                 this.snippet = None;
                 this.signature_task = Task::ready(());
                 this.signature = Signature::default();
@@ -233,12 +240,22 @@ impl Workspace {
                     );
                 }
             }))
-            .child(Editor::new(&self.editor).h(relative(1.)).appearance(false))
+            .child(
+                Editor::new(&self.editor)
+                    .text_size(typography::EDITOR)
+                    .h(relative(1.))
+                    .appearance(false),
+            )
             .children(self.execution_highlight())
             .children(self.exception_message())
             .child(self.problem_tracker(cx))
             .child(self.breakpoint_gutter(cx))
             .children((!self.signature.label.is_empty()).then(|| self.signature_popup()))
+            .children(
+                self.hover
+                    .as_ref()
+                    .map(|hover| hover.popup(self.editor.clone(), cx)),
+            )
     }
 
     fn panes(&self, cx: &Context<Self>) -> impl IntoElement {
@@ -304,13 +321,18 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::save))
             .child(div().flex_1().min_h_0().child(self.panes(cx)))
             .child(
-                div().flex_shrink_0().px_2().py_1().text_sm().child(
-                    div()
-                        .flex()
-                        .justify_between()
-                        .child(self.file_status(cx))
-                        .child(self.status.clone()),
-                ),
+                div()
+                    .flex_shrink_0()
+                    .px_2()
+                    .py_1()
+                    .text_size(typography::INTERFACE)
+                    .child(
+                        div()
+                            .flex()
+                            .justify_between()
+                            .child(self.file_status(cx))
+                            .child(self.status.clone()),
+                    ),
             )
     }
 }

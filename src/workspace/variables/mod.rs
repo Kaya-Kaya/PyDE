@@ -112,7 +112,6 @@ impl Workspace {
             .min_w_0()
             .flex()
             .flex_col()
-            .text_xs()
             .children(self.frame_selector(cx))
             .children(
                 self.variables

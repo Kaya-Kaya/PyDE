@@ -375,6 +375,43 @@ fn drag_workspace_dividers(cx: &mut gpui::TestAppContext) {
 }
 
 #[gpui::test]
+fn markdown_hover_stays_open_over_docs_and_closes_on_exit(cx: &mut gpui::TestAppContext) {
+    cx.update(gpui_component::init);
+    let (view, cx) =
+        cx.add_window_view(|window, cx| Workspace::with_document(Document::default(), window, cx));
+    cx.simulate_input("print(42)");
+    let editor = view.read_with(cx, |w, _| w.editor.clone());
+    cx.update(|window, cx| {
+        window.draw(cx).clear(cx);
+        editor.update(cx, |editor, cx| {
+            editor.present_hover(
+                0..5,
+                lsp_types::Hover {
+                    range: None,
+                    contents: lsp_types::HoverContents::Markup(lsp_types::MarkupContent {
+                        kind: lsp_types::MarkupKind::Markdown,
+                        value: "```python\nprint(value)\n```\n\nPrint a value.".into(),
+                    }),
+                },
+                cx,
+            )
+        });
+    });
+    cx.run_until_parked();
+    let popup = cx.debug_bounds("identifier-hover").unwrap();
+    assert!(popup.size.width > px(60.) && popup.size.height > px(30.));
+    cx.simulate_mouse_move(popup.center(), None, Default::default());
+    assert!(cx.debug_bounds("identifier-hover").is_some());
+    cx.simulate_mouse_move(
+        popup.bottom_right() + gpui::point(px(5.), px(5.)),
+        None,
+        Default::default(),
+    );
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("identifier-hover").is_none());
+}
+
+#[gpui::test]
 fn hover_tracks_both_halves_of_a_single_character(cx: &mut gpui::TestAppContext) {
     cx.update(gpui_component::init);
     let (view, cx) =

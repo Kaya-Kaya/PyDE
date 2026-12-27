@@ -1,4 +1,4 @@
-use super::Workspace;
+use super::{Workspace, typography};
 use crate::python::{DebugCommand, Pause};
 use gpui::{
     Context, Hsla, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement,
@@ -32,7 +32,7 @@ impl FrameLabel {
             .min_w_0()
             .items_center()
             .gap_1()
-            .text_xs()
+            .text_size(typography::SECONDARY)
             .child(
                 div()
                     .size(px(7.))
@@ -219,7 +219,7 @@ impl Workspace {
             .min_w_0()
             .flex()
             .flex_col()
-            .text_xs()
+            .text_size(typography::SECONDARY)
             .child(toolbar)
             .child(div().flex_1().min_h_0().child(body))
     }
