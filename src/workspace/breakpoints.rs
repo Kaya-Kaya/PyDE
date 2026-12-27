@@ -74,6 +74,10 @@ impl Workspace {
         self.editor.update(cx, |editor, cx| {
             crate::editor::move_lines(editor, direction, &mut lines, window, cx)
         });
+        self.restore_breakpoints(lines, cx);
+    }
+
+    pub(super) fn restore_breakpoints(&self, lines: Vec<usize>, cx: &mut Context<Self>) {
         if !lines.is_empty() {
             let editor = self.editor.read(cx);
             let ranges = lines

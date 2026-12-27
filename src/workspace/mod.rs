@@ -48,6 +48,7 @@ pub(crate) struct Workspace {
     client: Option<Rc<Ty>>,
     save_error: Option<String>,
     choosing_path: bool,
+    format_task: Option<Task<()>>,
     output: SharedString,
     stdin_field: Entity<InputState>,
     stdin: Option<smol::channel::Sender<String>>,
@@ -77,9 +78,14 @@ pub(crate) struct Workspace {
 
 impl Workspace {
     fn with_document(document: Document, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let tab_size = cx.default_global::<crate::settings::Settings>().tab_size();
         let editor = cx.new(|cx| {
             EditorState::new(window, cx)
                 .language("python")
+                .tab_size(gpui_component::input::TabSize {
+                    tab_size,
+                    hard_tabs: false,
+                })
                 .line_number(true)
                 .gutter_decorations_width(breakpoints::WIDTH)
                 .default_value(document.saved.to_string())
@@ -110,6 +116,7 @@ impl Workspace {
             client: None,
             save_error: None,
             choosing_path: false,
+            format_task: None,
             output: SharedString::default(),
             stdin_field: Self::new_stdin_field(window, cx),
             stdin: None,
@@ -171,6 +178,7 @@ impl Workspace {
         let editor = &workspace.editor;
         cx.subscribe(editor, |this, _, event, cx| {
             if matches!(event, InputEvent::Change) {
+                this.format_task = None;
                 this.dismiss_hover(cx);
                 cx.notify();
                 this.check(cx);

@@ -26,23 +26,17 @@ struct Finding {
     end_location: Location,
 }
 
-pub async fn check(path: Option<&Path>, source: &str) -> Result<Vec<Diagnostic>> {
+async fn run(args: &[&str], path: &Path, source: &str) -> Result<std::process::Output> {
     let launch = |cmd: &mut Command| {
-        cmd.args([
-            "check",
-            "--no-cache",
-            "--no-fix",
-            "--output-format=json",
-            "--extend-select=A,B,E501,F401,F841",
-            "--stdin-filename",
-        ])
-        .arg(path.unwrap_or_else(|| Path::new("untitled.py")))
-        .arg("-")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true)
-        .spawn()
+        cmd.args(args)
+            .arg("--stdin-filename")
+            .arg(path)
+            .arg("-")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
     };
     let mut child = match launch(&mut Command::new("ruff")) {
         Err(err) if err.kind() == ErrorKind::NotFound => {
@@ -56,14 +50,58 @@ pub async fn check(path: Option<&Path>, source: &str) -> Result<Vec<Diagnostic>>
         child.output(),
     )
     .await;
-    let output = output?;
+    written?;
+    Ok(output?)
+}
+
+pub(crate) async fn format(
+    path: &Path,
+    source: &str,
+    width: Option<std::num::NonZeroU8>,
+) -> Result<String> {
+    let mut args = vec!["format", "--no-cache"];
+    let indent;
+    if let Some(width) = width {
+        indent = format!("indent-width={width}");
+        args.extend(["--config", &indent]);
+    }
+    let output = future::race(run(&args, path, source), async {
+        smol::Timer::after(std::time::Duration::from_secs(5)).await;
+        anyhow::bail!("Ruff formatting timed out")
+    })
+    .await?;
+    ensure!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let formatted = String::from_utf8(output.stdout)?;
+    ensure!(
+        !formatted.trim().is_empty() || source.trim().is_empty(),
+        "Ruff returned no code"
+    );
+    Ok(formatted.replace("\r\n", "\n"))
+}
+
+pub async fn check(path: Option<&Path>, source: &str) -> Result<Vec<Diagnostic>> {
+    let output = run(
+        &[
+            "check",
+            "--no-cache",
+            "--no-fix",
+            "--output-format=json",
+            "--extend-select=A,B,E501,F401,F841",
+        ],
+        path.unwrap_or_else(|| Path::new("untitled.py")),
+        source,
+    )
+    .await?;
     // Exit 1 means the check completed and found problems.
     ensure!(
         matches!(output.status.code(), Some(0 | 1)),
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    written?;
     let findings: Vec<Finding> = serde_json::from_slice(&output.stdout)?;
     Ok(findings
         .into_iter()

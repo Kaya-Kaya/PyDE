@@ -673,8 +673,50 @@ fn toggle_comments_preserves_selected_lines(cx: &mut gpui::TestAppContext) {
 }
 
 #[gpui::test]
+#[ignore = "requires Ruff or uvx"]
+fn save_formats_the_file_and_buffer_as_one_undoable_change(cx: &mut gpui::TestAppContext) {
+    cx.update(gpui_component::init);
+    cx.update(bind_keys);
+    cx.update(|cx| cx.set_global(crate::settings::Settings::default()));
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("example.py");
+    std::fs::write(&path, "π=1\r\nprint( π )\r\n").unwrap();
+    let document = Document::open(&path).unwrap();
+    let (view, cx) =
+        cx.add_window_view(move |window, cx| Workspace::with_document(document, window, cx));
+    let editor = view.read_with(cx, |w, _| w.editor.clone());
+    cx.update(|_, cx| editor.update(cx, |e, cx| e.set_selected_range(3..4, cx)));
+    // Keep subprocess I/O outside GPUI's deterministic scheduler.
+    let snapshot = editor.read_with(cx, |e, _| e.text().clone());
+    let source = snapshot.to_string();
+    let formatted = smol::block_on(crate::language::format_python(&path, &source, None)).unwrap();
+    let edit = super::files::FormattedSave::new(snapshot, source, formatted);
+    cx.update(|window, cx| view.update(cx, |w, cx| w.apply_format(edit, window, cx)));
+    assert_eq!(
+        std::fs::read_to_string(path).unwrap(),
+        "π = 1\r\nprint(π)\r\n"
+    );
+    assert_eq!(
+        editor.read_with(cx, |e, _| e.selected_text().to_string()),
+        "1"
+    );
+    assert!(!view.read_with(cx, |w, cx| w.document.is_dirty(w.editor.read(cx).text())));
+    cx.simulate_keystrokes("cmd-z");
+    assert_eq!(
+        editor.read_with(cx, |e, _| e.value().to_string()),
+        "π=1\nprint( π )\n"
+    );
+}
+
+#[gpui::test]
 fn save_focused_editor(cx: &mut gpui::TestAppContext) {
     cx.update(gpui_component::init);
+    cx.update(|cx| {
+        cx.set_global(crate::settings::Settings {
+            format_on_save: false,
+            ..Default::default()
+        })
+    });
     cx.update(bind_keys);
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("test.py");
@@ -688,12 +730,12 @@ fn save_focused_editor(cx: &mut gpui::TestAppContext) {
             .is_dirty(workspace.editor.read(cx).text())
     };
     assert!(!view.read_with(cx, dirty));
-    cx.simulate_keystrokes("a");
+    cx.simulate_input("y=2\n");
     assert!(view.read_with(cx, dirty));
     cx.simulate_keystrokes("cmd-s");
     cx.run_until_parked();
     assert!(!view.read_with(cx, dirty));
-    assert_eq!(std::fs::read_to_string(path).unwrap(), "ax = 1\n");
+    assert_eq!(std::fs::read_to_string(path).unwrap(), "y=2\nx = 1\n");
 }
 
 #[gpui::test]

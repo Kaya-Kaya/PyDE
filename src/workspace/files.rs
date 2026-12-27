@@ -1,26 +1,54 @@
 use super::{Save, Workspace};
+use crate::{document::Document, settings::Settings};
 use gpui::{App, Context, IntoElement, ParentElement, Styled, Window, div};
-use gpui_component::ActiveTheme;
-use std::path::PathBuf;
+use gpui_component::{
+    ActiveTheme,
+    input::{Rope, RopeExt},
+};
+use std::{path::PathBuf, time::Duration};
+
+// Map UTF-8 byte boundaries through whitespace and other formatting changes.
+fn format_offsets(source: &str, formatted: &str) -> Vec<usize> {
+    use similar::{ChangeTag, TextDiff};
+    let diff = TextDiff::configure()
+        .timeout(Duration::from_millis(150))
+        .diff_chars(source, formatted);
+    let mut offsets = vec![0; source.len() + 1];
+    let (mut old, mut new) = (0, 0);
+    for change in diff.iter_all_changes() {
+        let len = change.value().len();
+        match change.tag() {
+            ChangeTag::Insert => new += len,
+            ChangeTag::Delete => old += len,
+            ChangeTag::Equal => {
+                offsets[old] = new;
+                old += len;
+                new += len;
+            }
+        }
+        offsets[old] = new;
+    }
+    offsets
+}
 
 impl Workspace {
-    pub(super) fn save(&mut self, _: &Save, _: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn save(&mut self, _: &Save, window: &mut Window, cx: &mut Context<Self>) {
         if self.choosing_path {
             return;
         }
         if let Some(path) = self.document.path.clone() {
-            self.save_to(path, cx);
+            self.save_to(path, window, cx);
             return;
         }
         self.choosing_path = true;
         let directory = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
         let prompt = cx.prompt_for_new_path(&directory, Some("untitled.py"));
-        cx.spawn(async move |this, cx| {
+        cx.spawn_in(window, async move |this, cx| {
             let result = prompt.await.map_err(anyhow::Error::from).flatten();
-            let _ = this.update(cx, |this, cx| {
+            let _ = this.update_in(cx, |this, window, cx| {
                 this.choosing_path = false;
                 match result {
-                    Ok(Some(path)) => this.save_to(path, cx),
+                    Ok(Some(path)) => this.save_to(path, window, cx),
                     Ok(None) => (),
                     Err(err) => this.save_error = Some(format!("Save failed: {err}")),
                 }
@@ -30,17 +58,95 @@ impl Workspace {
         .detach();
     }
 
-    fn save_to(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+    fn save_to(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        self.format_task = None;
+        // Commit the requested save even if Ruff is unavailable or the window closes.
         let first_save = self.document.path.is_none();
-        match self.document.save(path, self.editor.read(cx).text()) {
+        let snapshot = self.editor.read(cx).text().clone();
+        match self.document.save(path.clone(), &snapshot) {
             Ok(()) => {
                 self.save_error = None;
                 if first_save {
                     self.connect(cx);
                 }
+                if cx.global::<Settings>().format_on_save && self.editor.read(cx).is_editable() {
+                    let width = cx.global::<Settings>().tab_size_override;
+                    self.format_task = Some(cx.spawn_in(window, async move |this, cx| {
+                        let source = snapshot.to_string();
+                        let formatted =
+                            match crate::language::format_python(&path, &source, width).await {
+                                Ok(value) if value != source => value,
+                                Ok(_) => return,
+                                Err(err) => {
+                                    eprintln!("Saved without formatting: {err}");
+                                    return;
+                                }
+                            };
+                        let edit = cx
+                            .background_executor()
+                            .spawn(async move { FormattedSave::new(snapshot, source, formatted) })
+                            .await;
+                        let _ = this
+                            .update_in(cx, |this, window, cx| this.apply_format(edit, window, cx));
+                    }));
+                }
             }
             Err(err) => self.save_error = Some(format!("Save failed: {err}")),
         }
+        cx.notify();
+    }
+
+    pub(super) fn apply_format(
+        &mut self,
+        edit: FormattedSave,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let FormattedSave {
+            snapshot,
+            formatted,
+            offsets,
+        } = edit;
+        let state = self.editor.read(cx);
+        if state.text() != &snapshot
+            || !state.is_editable()
+            || !cx.global::<Settings>().format_on_save
+        {
+            return;
+        }
+        let Some(path) = self.document.path.clone() else {
+            return;
+        };
+        let Ok(disk) = Document::open(&path) else {
+            return;
+        };
+        if disk.saved != snapshot {
+            return;
+        }
+        let mut selections = state.selections();
+        for (range, _) in &mut selections {
+            *range = offsets[range.start]..offsets[range.end];
+        }
+        let scroll = state.scroll_offset();
+        let new_text = Rope::from(formatted.as_str());
+        let lines = self
+            .breakpoints
+            .get_ranges(cx)
+            .into_iter()
+            .filter(|r| !r.is_empty())
+            .map(|r| new_text.offset_to_point(offsets[r.start]).row + 1)
+            .collect::<Vec<_>>();
+        if let Err(err) = self.document.save(path, &new_text) {
+            self.save_error = Some(format!("Saved without formatting: {err}"));
+            cx.notify();
+            return;
+        }
+        self.editor.update(cx, |e, cx| {
+            e.replace_all(formatted, window, cx);
+            e.set_selections(selections, cx);
+            e.set_scroll_offset(scroll, cx);
+        });
+        self.restore_breakpoints(lines, cx);
         cx.notify();
     }
 
@@ -66,5 +172,22 @@ impl Workspace {
                     .clone()
                     .map(|err| div().text_color(cx.theme().red).child(err)),
             )
+    }
+}
+
+pub(super) struct FormattedSave {
+    snapshot: Rope,
+    formatted: String,
+    offsets: Vec<usize>,
+}
+
+impl FormattedSave {
+    pub(super) fn new(snapshot: Rope, source: String, formatted: String) -> Self {
+        let offsets = format_offsets(&source, &formatted);
+        Self {
+            snapshot,
+            formatted,
+            offsets,
+        }
     }
 }

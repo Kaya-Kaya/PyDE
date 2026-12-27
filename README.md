@@ -7,6 +7,24 @@ Press **Cmd+S** or **Ctrl+S** to save. For an untitled buffer, choose a location
 in the save dialog. **● Unsaved** appears beside the filename until you save
 or undo back to the saved text.
 
+**Format on save** is enabled by default. Pyde runs `ruff format` using the
+saved file's path and project settings. The save is immediate; formatting
+updates the file and editor together once Ruff finishes. If Ruff fails or
+you continue typing, the original save is preserved. Undo formatting with
+**Cmd+Z** or **Ctrl+Z**.
+
+Tab inserts **four spaces** by default. To change the width or disable format
+on save, create `pyde/settings.json` in your user configuration
+directory (`~/Library/Application Support` on macOS, `$XDG_CONFIG_HOME` or
+`~/.config` on Linux, `%APPDATA%` on Windows) and restart Pyde:
+
+```json
+{ "tab_size": 2, "format_on_save": false }
+```
+
+Both settings are optional. An explicit `tab_size` also sets Ruff's indent
+width on save. Otherwise Ruff uses the project's formatting configuration.
+
 Pyde starts `ty server` from `PATH`, falling back to `uvx ty==1.5.0 server`
 (which can download ty on first use). To install the tested version directly,
 run `uv tool install ty==1.5.0`. Pyde enables return type inference for

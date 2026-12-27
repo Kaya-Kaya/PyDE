@@ -4801,6 +4801,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "block2 0.6.2",
+ "dirs",
  "gpui",
  "gpui-component",
  "gpui_platform",
@@ -4808,6 +4809,7 @@ dependencies = [
  "objc2-app-kit 0.3.2",
  "serde",
  "serde_json",
+ "similar",
  "smol",
  "tempfile",
  "tree-sitter",
