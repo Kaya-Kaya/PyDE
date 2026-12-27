@@ -278,6 +278,31 @@ fn opening_method_parameters_inserts_the_receiver(cx: &mut gpui::TestAppContext)
 }
 
 #[gpui::test]
+fn inherited_method_forwards_arguments_and_selects_the_body(cx: &mut gpui::TestAppContext) {
+    cx.update(gpui_component::init);
+    let (view, cx) =
+        cx.add_window_view(|window, cx| Workspace::with_document(Document::default(), window, cx));
+    let editor = view.read_with(cx, |w, _| w.editor.clone());
+    let source = "class Parent:\n    async def fetch(self, url: str, /, *args: int, timeout: int = 5, **kwargs) -> str: ...\n\nclass Child(Parent):\n    def fe";
+    cx.update(|window, cx| {
+        editor.update(cx, |e, cx| {
+            e.set_value(source, window, cx);
+            e.set_selected_range(source.len()..source.len(), cx);
+        })
+    });
+    cx.simulate_input("t");
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.simulate_keystrokes("tab");
+    cx.run_until_parked();
+    editor.read_with(cx, |e, _| {
+        let body = "return await super().fetch(url, *args, timeout=timeout, **kwargs)";
+        assert!(e.value().ends_with(&format!("    async def fetch(self, url: str, /, *args: int, timeout: int = 5, **kwargs) -> str:\n        {body}")), "{}", e.value());
+        assert_eq!(e.selected_text().to_string(), body);
+    });
+}
+
+#[gpui::test]
 fn class_method_completion_selects_body_and_undo_restores_prefix(cx: &mut gpui::TestAppContext) {
     cx.update(gpui_component::init);
     cx.update(bind_keys);
@@ -315,6 +340,69 @@ fn class_method_completion_selects_body_and_undo_restores_prefix(cx: &mut gpui::
         editor.read_with(cx, |e, _| e.value().to_string()),
         "class Person:\n    def __eq"
     );
+}
+
+#[gpui::test]
+fn linked_comprehension_stops_edit_together_and_navigate(cx: &mut gpui::TestAppContext) {
+    cx.update(gpui_component::init);
+    let (view, cx) =
+        cx.add_window_view(|window, cx| Workspace::with_document(Document::default(), window, cx));
+    let editor = view.read_with(cx, |w, _| w.editor.clone());
+    cx.simulate_input("values = listcomp");
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.simulate_keystrokes("tab");
+    cx.run_until_parked();
+    editor.read_with(cx, |e, _| {
+        assert_eq!(e.value().as_ref(), "values = [item for item in items]");
+        assert_eq!(e.selections().len(), 2);
+    });
+    cx.simulate_input("πx");
+    cx.simulate_keystrokes("tab");
+    editor.read_with(cx, |e, _| {
+        assert_eq!(e.value().as_ref(), "values = [πx for πx in items]");
+        assert_eq!(e.selected_text().to_string(), "items");
+    });
+    cx.simulate_keystrokes("shift-tab");
+    assert_eq!(editor.read_with(cx, |e, _| e.selections().len()), 2);
+    cx.simulate_keystrokes("tab tab");
+    editor.read_with(cx, |e, _| {
+        assert_eq!(e.selected_range(), e.text().len()..e.text().len())
+    });
+}
+
+#[gpui::test]
+fn loop_snippet_keeps_indentation_and_selects_each_stop(cx: &mut gpui::TestAppContext) {
+    cx.update(gpui_component::init);
+    let (view, cx) =
+        cx.add_window_view(|window, cx| Workspace::with_document(Document::default(), window, cx));
+    let editor = view.read_with(cx, |w, _| w.editor.clone());
+    cx.simulate_input("if ready:\n    forr");
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.simulate_keystrokes("tab");
+    cx.run_until_parked();
+    editor.read_with(cx, |e, _| {
+        assert_eq!(
+            e.value().as_ref(),
+            "if ready:\n    for i in range(n):\n        pass"
+        );
+        assert_eq!(e.selected_text().to_string(), "i");
+    });
+    cx.simulate_input("index");
+    cx.simulate_keystrokes("tab");
+    assert_eq!(
+        editor.read_with(cx, |e, _| e.selected_text().to_string()),
+        "n"
+    );
+    cx.simulate_input("10");
+    cx.simulate_keystrokes("tab");
+    assert_eq!(
+        editor.read_with(cx, |e, _| e.selected_text().to_string()),
+        "pass"
+    );
+    cx.simulate_keystrokes("escape");
+    assert!(view.read_with(cx, |workspace, _| workspace.snippet.is_none()));
 }
 
 #[gpui::test]

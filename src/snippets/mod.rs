@@ -1,17 +1,17 @@
 //! Plain-text expansion and UTF-8 tab stops for the bundled snippet subset.
 mod session;
 pub(crate) use session::Session;
-use std::ops::Range;
+use std::{collections::BTreeMap, ops::Range};
 
 pub(crate) struct Snippet {
     pub text: String,
-    pub stops: Vec<Range<usize>>,
+    pub stops: Vec<Vec<Range<usize>>>,
 }
 
 impl Snippet {
     pub fn expand(template: &str) -> Self {
         let mut text = String::new();
-        let mut stops = Vec::new();
+        let mut stops: BTreeMap<u32, Vec<Range<usize>>> = BTreeMap::new();
         let mut rest = template;
         while let Some((before, after)) = rest.split_once('$') {
             text.push_str(before);
@@ -30,18 +30,22 @@ impl Snippet {
                 continue;
             };
             let start = text.len();
-            text.push_str(default);
-            stops.push((number, start..text.len()));
+            let group = stops.entry(number).or_default();
+            if let Some(first) = group.first() {
+                text.extend_from_within(first.clone());
+            } else {
+                text.push_str(default);
+            }
+            group.push(start..text.len());
             rest = tail;
         }
         text.push_str(rest);
-        if !stops.iter().any(|(n, _)| *n == 0) {
-            stops.push((0, text.len()..text.len()));
-        }
-        stops.sort_by_key(|(n, _)| (*n == 0, *n));
+        let exit = stops
+            .remove(&0)
+            .unwrap_or_else(|| vec![text.len()..text.len()]);
         Self {
             text,
-            stops: stops.into_iter().map(|(_, range)| range).collect(),
+            stops: stops.into_values().chain([exit]).collect(),
         }
     }
 }
@@ -53,13 +57,13 @@ fn edits_shift_following_stops_and_allow_backtracking() {
     let mut session = Session::new(snippet.stops, 4).unwrap();
     assert!(session.edit(4..8, 10));
     session.navigate(false);
-    assert_eq!(session.selection(), 11..11);
+    assert_eq!(session.selections(), &[11..11]);
     assert!(session.edit(11..11, 13));
     session.navigate(true);
-    assert_eq!(session.selection(), 4..10);
+    assert_eq!(session.selections(), &[4..10]);
     session.navigate(false);
-    assert_eq!(session.selection(), 11..13);
+    assert_eq!(session.selections(), &[11..13]);
     session.navigate(false);
-    assert_eq!(session.selection(), 14..14);
+    assert_eq!(session.selections(), &[14..14]);
     assert!(session.finished());
 }

@@ -37,28 +37,34 @@ impl Workspace {
             editor,
             window,
             |this, editor, event: &InputEditsEvent, window, cx| {
-                let [(edit, text)] = event.edits() else {
-                    this.snippet = None;
-                    return;
-                };
-                // GPUI inserts the matching pair and leaves the caret between it.
-                // Only fill that fresh pair, never pasted definitions or existing arguments.
-                if edit.start_byte == edit.old_end_byte
-                    && edit.new_end_byte == edit.start_byte + 2
-                    && text.slice(edit.start_byte..edit.new_end_byte) == "()"
-                    && editor.read(cx).cursor() == edit.start_byte + 1
-                    && editor.read(cx).text() == text
-                    && let Some(receiver) = crate::language::method_receiver(text, edit.start_byte)
-                {
-                    this.snippet = None;
-                    editor.update(cx, |editor, cx| editor.insert(receiver, window, cx));
-                    return;
+                if let [(edit, text)] = event.edits() {
+                    // GPUI inserts the matching pair and leaves the caret between it.
+                    // Only fill that fresh pair, never pasted definitions or existing arguments.
+                    if edit.start_byte == edit.old_end_byte
+                        && edit.new_end_byte == edit.start_byte + 2
+                        && text.slice(edit.start_byte..edit.new_end_byte) == "()"
+                        && editor.read(cx).cursor() == edit.start_byte + 1
+                        && editor.read(cx).text() == text
+                        && let Some(receiver) =
+                            crate::language::method_receiver(text, edit.start_byte)
+                    {
+                        this.snippet = None;
+                        editor.update(cx, |editor, cx| editor.insert(receiver, window, cx));
+                        return;
+                    }
+                    if let Some(session) = accepted_snippet(editor.read(cx), edit, text) {
+                        this.snippet = Some(session);
+                        this.select_stop(cx);
+                        return;
+                    }
                 }
-                if let Some(session) = accepted_snippet(editor.read(cx), edit, text) {
-                    this.snippet = Some(session);
-                    this.select_stop(cx);
-                } else if let Some(session) = &mut this.snippet
-                    && !session.edit(edit.start_byte..edit.old_end_byte, edit.new_end_byte)
+                // GPUI applies linked selections in descending byte order, in
+                // one undo transaction. Track each edit against its snapshot.
+                if let Some(session) = &mut this.snippet
+                    && (event.edits().len() != session.selections().len()
+                        || !event.edits().iter().all(|(edit, _)| {
+                            session.edit(edit.start_byte..edit.old_end_byte, edit.new_end_byte)
+                        }))
                 {
                     this.snippet = None;
                 }
@@ -70,24 +76,37 @@ impl Workspace {
     fn select_stop(&mut self, cx: &mut Context<Self>) {
         let Some(session) = &self.snippet else { return };
         self.editor.update(cx, |editor, cx| {
-            editor.set_selected_range(session.selection(), cx)
+            editor.dismiss_completion_overlay(cx);
+            editor.set_selections(
+                session
+                    .selections()
+                    .iter()
+                    .cloned()
+                    .map(|range| (range, false))
+                    .collect(),
+                cx,
+            )
         });
         if session.finished() {
             self.snippet = None;
         }
     }
 
-    pub(super) fn navigate_snippet(&mut self, backwards: bool, cx: &mut Context<Self>) {
+    pub(super) fn navigate_snippet(&mut self, backwards: bool, cx: &mut Context<Self>) -> bool {
         let Some(session) = &mut self.snippet else {
-            return;
+            return false;
         };
         let editor = self.editor.read(cx);
-        if !session.contains(&editor.selected_range()) || editor.selections().len() != 1 {
+        let selections = editor.selections();
+        if selections.len() != session.selections().len()
+            || !selections.iter().all(|(range, _)| session.contains(range))
+        {
             self.snippet = None;
-            return;
+            return false;
         }
         cx.stop_propagation();
         session.navigate(backwards);
         self.select_stop(cx);
+        true
     }
 }

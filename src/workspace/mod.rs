@@ -71,7 +71,8 @@ impl Workspace {
                 .default_value(document.saved.to_string())
         });
         let (problem_highlight, breakpoints) = editor.update(cx, |editor, cx| {
-            editor.lsp_mut().completion_provider = Some(Rc::new(Completions(None)));
+            editor.lsp_mut().completion_provider =
+                Some(Rc::new(Completions(None, editor.indent_tab_size())));
             editor.focus(window, cx);
             (
                 editor.create_range_decorations_collection(Vec::new(), cx),
@@ -116,8 +117,10 @@ impl Workspace {
         };
         let client = Rc::new(client);
         self.editor.update(cx, |editor, cx| {
+            let tab = editor.indent_tab_size();
             let lsp = editor.lsp_mut();
-            lsp.completion_provider = Some(Rc::new(Completions(Some(client.as_ref().clone()))));
+            lsp.completion_provider =
+                Some(Rc::new(Completions(Some(client.as_ref().clone()), tab)));
             lsp.hover_provider = Some(Rc::new(IdentifierHover {
                 client: client.as_ref().clone(),
                 editor: cx.weak_entity(),
@@ -204,7 +207,9 @@ impl Workspace {
                 this.navigate_snippet(true, cx);
             }))
             .capture_action(cx.listener(|this, _: &IndentInline, window, cx| {
-                if this.editor.read(cx).completion_menu_state().open {
+                if !this.navigate_snippet(false, cx)
+                    && this.editor.read(cx).completion_menu_state().open
+                {
                     cx.stop_propagation();
                     window.dispatch_action(
                         Box::new(Enter {
@@ -213,8 +218,6 @@ impl Workspace {
                         }),
                         cx,
                     );
-                } else {
-                    this.navigate_snippet(false, cx);
                 }
             }))
             .child(Editor::new(&self.editor).h(relative(1.)).appearance(false))

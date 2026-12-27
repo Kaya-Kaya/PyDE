@@ -15,6 +15,7 @@ use url::Url;
 
 struct Request {
     method: &'static str,
+    target_uri: Option<String>,
     text: Rope,
     position: Option<Position>,
     reply: channel::Sender<Result<Value>>,
@@ -60,12 +61,25 @@ impl Zuban {
         text: Rope,
         position: impl Into<Option<Position>>,
     ) -> Result<T> {
+        self.request_at(method, text, position.into(), None).await
+    }
+
+    // A parent class can itself inherit from a class imported in another file.
+    // Query that file's symbols without replacing the open document's contents.
+    pub(super) async fn request_at<T: DeserializeOwned>(
+        &self,
+        method: &'static str,
+        text: Rope,
+        position: Option<Position>,
+        target_uri: Option<String>,
+    ) -> Result<T> {
         let (reply, response) = channel::bounded(1);
         self.requests
             .try_send(Request {
                 method,
+                target_uri,
                 text,
-                position: position.into(),
+                position,
                 reply,
             })
             .map_err(|_| anyhow::anyhow!("Zuban unavailable"))?;
@@ -97,7 +111,8 @@ async fn serve(root: Url, uri: String, requests: channel::Receiver<Request>) -> 
                 )
                 .await?;
         }
-        let mut params = json!({"textDocument":{"uri":uri}});
+        let target = request.target_uri.as_deref().unwrap_or(&uri);
+        let mut params = json!({"textDocument":{"uri":target}});
         if let Some(position) = request.position {
             params["position"] = json!(position);
         }

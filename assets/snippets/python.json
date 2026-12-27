@@ -1,0 +1,22 @@
+{
+  "Main guard": {"prefix":"ifmain","body":["if __name__ == \"__main__\":","\t${1:main()}$0"]},
+  "If statement": {"prefix":"if","body":["if ${1:condition}:","\t${2:pass}$0"]},
+  "If and else": {"prefix":"ifelse","body":["if ${1:condition}:","\t${2:pass}","else:","\t${3:pass}$0"]},
+  "For loop": {"prefix":"for","body":["for ${1:item} in ${2:items}:","\t${3:pass}$0"]},
+  "Loop over a range": {"prefix":"forr","body":["for ${1:i} in range(${2:n}):","\t${3:pass}$0"]},
+  "Enumerate items": {"prefix":"fore","body":["for ${1:index}, ${2:item} in enumerate(${3:items}):","\t${4:pass}$0"]},
+  "While loop": {"prefix":"while","body":["while ${1:condition}:","\t${2:pass}$0"]},
+  "Try and except": {"prefix":"try","body":["try:","\t${1:pass}","except ${2:Exception} as ${3:exc}:","\t${4:raise}$0"]},
+  "Try, except and finally": {"prefix":"tryf","body":["try:","\t${1:pass}","except ${2:Exception} as ${3:exc}:","\t${4:raise}","finally:","\t${5:pass}$0"]},
+  "Context manager": {"prefix":"with","body":["with ${1:context} as ${2:resource}:","\t${3:pass}$0"]},
+  "Match and case": {"prefix":"match","body":["match ${1:value}:","\tcase ${2:_}:","\t\t${3:pass}$0"]},
+  "Function": {"prefix":"def","body":["def ${1:name}($2):","\t${3:pass}$0"]},
+  "Async function": {"prefix":"adef","body":["async def ${1:name}($2):","\t${3:pass}$0"]},
+  "Class": {"prefix":"class","body":["class ${1:ClassName}:","\t${2:pass}$0"]},
+  "Class with constructor": {"prefix":"classi","body":["class ${1:ClassName}:","\tdef __init__(self, ${2:value}) -> None:","\t\tself.$2 = $2$0"]},
+  "Property with setter": {"prefix":"property","body":["@property","def ${1:name}(self):","\treturn self._$1","","@$1.setter","def $1(self, value) -> None:","\tself._$1 = value$0"]},
+  "Lambda expression": {"prefix":"lambda","body":"lambda ${1:x}: ${2:expression}$0"},
+  "List comprehension": {"prefix":"listcomp","body":"[${1:item} for $1 in ${2:items}]$0"},
+  "Dict comprehension": {"prefix":"dictcomp","body":"{${1:key}: ${2:value} for $1, $2 in ${3:items}}$0"},
+  "Set comprehension": {"prefix":"setcomp","body":"{${1:item} for $1 in ${2:items}}$0"}
+}

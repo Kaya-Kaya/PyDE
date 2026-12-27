@@ -1,9 +1,13 @@
 use std::collections::HashSet;
 
+use super::overrides::{Base, bases};
 use gpui_component::input::{Rope, RopeExt};
 
 pub(super) struct MethodContext {
     pub prefix: String,
+    pub indent: String,
+    pub bases: Vec<Base>,
+    pub decorators: HashSet<String>,
     pub body_indent: String,
     pub existing: HashSet<String>,
     pub range: lsp_types::Range,
@@ -27,7 +31,7 @@ impl MethodContext {
             .trim_start();
         if indent.is_empty()
             || (after_open && prefix.is_empty())
-            || (!after_open && !prefix.is_empty() && !prefix.starts_with('_'))
+            || prefix.starts_with(|c: char| c.is_numeric())
             || !prefix.chars().all(|c| c.is_alphanumeric() || c == '_')
         {
             return None;
@@ -56,6 +60,7 @@ impl MethodContext {
             return None;
         }
         let mut block = method.parent()?;
+        let mut decorators = HashSet::new();
         let mut receiver = match prefix {
             "__new__" | "__init_subclass__" | "__class_getitem__" => Some("cls"),
             _ => Some("self"),
@@ -69,6 +74,11 @@ impl MethodContext {
                 let Some(expr) = decorator.named_child(0) else {
                     continue;
                 };
+                decorators.insert(
+                    source[expr.byte_range()]
+                        .trim_start_matches("builtins.")
+                        .to_owned(),
+                );
                 match &source[expr.byte_range()] {
                     "staticmethod" | "builtins.staticmethod" => receiver = None,
                     "classmethod" | "builtins.classmethod" => receiver = Some("cls"),
@@ -99,6 +109,9 @@ impl MethodContext {
         }
         Some(Self {
             prefix: prefix.to_owned(),
+            indent: indent.to_owned(),
+            bases: bases(class, &source, text),
+            decorators,
             body_indent: format!("{indent}{unit}"),
             existing,
             asynchronous,

@@ -3,6 +3,50 @@ use crate::language::{Signature, diagnostics::Report, hover::hover_docs, ruff};
 use lsp_types::{CompletionResponse, GotoDefinitionResponse, Hover, SignatureHelp};
 
 #[test]
+#[ignore = "requires Zuban or uvx"]
+fn override_from_imported_and_unsaved_bases() -> Result<()> {
+    smol::block_on(async {
+        let project = tempfile::tempdir()?;
+        let root = Url::from_directory_path(project.path().canonicalize()?).unwrap();
+        std::fs::write(
+            project.path().join("animals.py"),
+            "class Animal:\n    def speak(self, volume: int = 10) -> str: return 'hi'\n",
+        )?;
+        std::fs::write(
+            project.path().join("pets.py"),
+            "from animals import Animal\nclass Pet(Animal):\n    def play(self): pass\n",
+        )?;
+        let uri = root.join("child.py")?.to_string();
+        let (requests, receiver) = channel::unbounded();
+        let worker = smol::spawn(serve(root, uri.clone(), receiver));
+        let client = Zuban { uri, requests };
+        let source = "from pets import Pet as Parent\nclass Local:\n    def walk(self): pass\nclass Dog(Parent, Local):\n    def ";
+        let items = crate::language::completions::method_items(
+            &Rope::from(source),
+            source.len(),
+            "    def ",
+            Some(&client),
+        )
+        .await
+        .unwrap();
+        let names: Vec<_> = items.iter().map(|item| item.label.as_str()).collect();
+        for expected in ["walk", "play", "speak"] {
+            assert!(names.contains(&expected), "missing {expected} in {names:?}");
+        }
+        let item = items.iter().find(|item| item.label == "speak").unwrap();
+        let Some(lsp_types::CompletionTextEdit::Edit(edit)) = &item.text_edit else {
+            panic!()
+        };
+        assert_eq!(
+            edit.new_text,
+            "def speak(self, volume: int = 10) -> str:\n        return super().speak(volume)"
+        );
+        drop(client);
+        worker.await
+    })
+}
+
+#[test]
 #[ignore = "requires Zuban and Ruff or uvx"]
 fn python_session() -> Result<()> {
     smol::block_on(async {

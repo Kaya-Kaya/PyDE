@@ -51,12 +51,32 @@ apply when you resume. The output pane shows the paused line.
   Accept with **Tab** or **Enter** to insert an annotated method and select
   `pass` for replacement. **Tab** advances through snippet stops, **Shift+Tab**
   goes back and **Esc** ends the snippet. Already defined methods are omitted.
+- Type `def ` and a parent method's name in a subclass to see **Override**
+  suggestions. **Tab** inserts its signature and selects the generated body.
+  Pyde uses the current buffer for local classes and Zuban to locate imported
+  Python sources and stubs. Check copied annotations and defaults for names
+  that need importing in the subclass module.
 - Red squiggles mark errors and yellow squiggles mark warnings. Click a message
   in **Problems** below Output to jump to its location. Hover over a symbol for
   type information.
 - Inside a call, the signature and active argument appear beside the cursor.
   Press **Esc** to dismiss the popup.
 - Press **F12** on a symbol to jump to its definition in the current buffer.
+
+### Python snippets
+
+Type a trigger and choose the **Snippet** entry with **Tab** or **Enter**.
+For example, `forr` expands to a loop over `range(n)`. Type over the selected
+`i`, press **Tab** to edit `n`, then **Tab** again to replace `pass`.
+**Shift+Tab** goes back. **Esc** exits the snippet. Repeated placeholders, such
+as a property name in its getter and setter, change together.
+
+| Context | Triggers |
+| --- | --- |
+| Conditions and loops | `if`, `ifelse`, `ifmain`, `for`, `forr`, `fore`, `while` |
+| Exceptions and control flow | `try`, `tryf`, `with`, `match` |
+| Definitions | `def`, `adef`, `class`, `classi`, `property` (in a class) |
+| Expressions | `lambda`, `listcomp`, `dictcomp`, `setcomp` |
 
 `cargo test` runs the editor and Python runner tests. `cargo test -- --include-ignored` also runs
 the live Zuban and Ruff integration test using the same launch options.
@@ -69,9 +89,12 @@ the live Zuban and Ruff integration test using the same launch options.
   output and debug controls, the Problems panel, and the signature popup.
 - `src/language/` contains the Zuban client, Ruff checks, combined diagnostics,
   completion and definition providers, hover documentation, and signature logic.
-- `src/language/completions/` routes Python completions and generates methods
-  from `assets/snippets/dunder.json`. `src/snippets/` expands placeholders and
-  tracks tab stops; `src/workspace/snippets.rs` connects them to the editor.
+- `src/language/completions/` routes Python completions, resolves base classes
+  and generates overrides and methods from `assets/snippets/dunder.json`.
+  General templates live in `assets/snippets/python.json`, using VS Code-style
+  prefixes, bodies, numbered placeholders and `$0` exit positions.
+  `src/snippets/` expands placeholders and tracks tab stops;
+  `src/workspace/snippets.rs` connects them to the editor.
 - `src/document.rs` handles file I/O and tracks the saved version.
 - `src/editor.rs` handles indentation and pointer-to-text hit testing.
 - `src/python.rs` runs Python and manages debugger commands.
