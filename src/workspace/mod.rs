@@ -4,6 +4,7 @@ mod call_stack;
 mod code_actions;
 mod completion_popup;
 mod execution_line;
+mod explorer;
 mod files;
 mod hover_popup;
 #[cfg(target_os = "macos")]
@@ -13,6 +14,8 @@ mod problems;
 mod search;
 mod signature_popup;
 mod snippets;
+mod tabs;
+pub(crate) use tabs::Tabs;
 #[cfg(test)]
 mod tests;
 pub(crate) mod typography;
@@ -40,9 +43,13 @@ use gpui_component::resizable::{
 };
 use std::rc::Rc;
 
-gpui::actions!(pyde, [Save, ToggleComment, MoveLinesUp, MoveLinesDown]);
+gpui::actions!(
+    pyde,
+    [Save, OpenFiles, ToggleComment, MoveLinesUp, MoveLinesDown]
+);
 
 pub(crate) struct Workspace {
+    tabs: Option<gpui::WeakEntity<Tabs>>,
     edge_inset: Pixels,
     editor: Entity<EditorState>,
     actions: Rc<crate::language::Actions>,
@@ -54,6 +61,7 @@ pub(crate) struct Workspace {
     breakpoints: GutterDecorationCollection,
     execution_row: Option<usize>,
     document: Document,
+    untitled_number: usize,
     client: Option<Rc<Ty>>,
     save_error: Option<String>,
     choosing_path: bool,
@@ -148,6 +156,7 @@ impl Workspace {
         Self::track_actions(&editor, cx);
         Self::track_completions(&editor, cx);
         Self {
+            tabs: None,
             edge_inset: Pixels::ZERO,
             editor,
             actions: Default::default(),
@@ -159,6 +168,7 @@ impl Workspace {
             breakpoints,
             execution_row: None,
             document,
+            untitled_number: 1,
             client: None,
             save_error: None,
             choosing_path: false,
@@ -220,12 +230,9 @@ impl Workspace {
         self.check(cx);
     }
 
-    pub(crate) fn new(document: Document, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let mut workspace = Self::with_document(document, window, cx);
-        #[cfg(target_os = "macos")]
-        macos::install_line_shortcuts(window, cx);
-        workspace.connect(cx);
-        let editor = &workspace.editor;
+    fn start_services(&mut self, cx: &mut Context<Self>) {
+        self.connect(cx);
+        let editor = &self.editor;
         cx.subscribe(editor, |this, _, event, cx| {
             if matches!(event, InputEvent::Change) {
                 this.format_task = None;
@@ -254,7 +261,6 @@ impl Workspace {
             }
         })
         .detach();
-        workspace
     }
 }
 
@@ -508,42 +514,73 @@ pub(crate) fn title_bar(title: &'static str, cx: &App) -> gpui_component::TitleB
         )
 }
 
+fn window_frame(cx: &App) -> gpui::Div {
+    let frame = div()
+        .size_full()
+        .text_size(typography::interface(cx))
+        .flex()
+        .flex_col();
+    #[cfg(target_os = "macos")]
+    let frame = frame.child(title_bar("Pyde", cx));
+    frame
+}
+
+fn status_height(cx: &App, inset: Pixels, diagnostics: bool) -> Pixels {
+    let line = typography::interface(cx) * 1.5;
+    let content = if diagnostics {
+        // Diagnostic counters include a 15px glyph and py_0p5 on each side.
+        line.max(px(17.)) + cx.theme().font_size * 0.25
+    } else {
+        line
+    };
+    content + inset + px(2.) // top border and bottom padding
+}
+
+fn status_bar(cx: &App) -> gpui::Div {
+    div()
+        .flex_shrink_0()
+        .px_2()
+        .pb_px()
+        .border_t_1()
+        .border_color(cx.theme().border)
+        .text_size(typography::interface(cx))
+}
+
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.edge_inset = Self::window_inset(window);
-        let workspace = div()
-            .size_full()
-            .text_size(typography::interface(cx))
-            .flex()
-            .flex_col()
-            .on_action(cx.listener(Self::save));
-        #[cfg(target_os = "macos")]
-        let workspace = workspace.child(title_bar("Pyde", cx));
-        workspace
-            .child(div().flex_1().min_h_0().child(self.panes(cx)))
+        let sidebar = self
+            .tabs
+            .as_ref()
+            .and_then(|tabs| tabs.upgrade())
+            .map_or(Pixels::ZERO, |tabs| {
+                tabs.read(cx).reserved_width(window, cx)
+            });
+        window_frame(cx)
+            .on_action(cx.listener(Self::save))
+            .child(div().flex_1().min_h_0().pl(sidebar).child(self.panes(cx)))
             .child(
-                div()
-                    .flex_shrink_0()
-                    .px_2()
-                    .pb_px()
-                    .border_t_1()
-                    .border_color(cx.theme().border)
-                    .text_size(typography::interface(cx))
-                    .child(
-                        div()
-                            .flex()
-                            .px(self.edge_inset)
-                            .pb(self.edge_inset)
-                            .justify_between()
-                            .child(self.file_status(cx))
-                            .child(self.diagnostic_status(cx)),
-                    ),
+                status_bar(cx).child(
+                    div()
+                        .flex()
+                        .px(self.edge_inset)
+                        .pb(self.edge_inset)
+                        .items_center()
+                        .gap_2()
+                        .justify_between()
+                        .children(self.tabs.clone().map(|tabs| explorer::button(tabs, cx)))
+                        .child(self.file_status(cx))
+                        .child(div().flex_1())
+                        .child(self.diagnostic_status(cx)),
+                ),
             )
     }
 }
 
 pub(crate) fn bind_keys(cx: &mut App) {
     cx.bind_keys([
+        KeyBinding::new("cmd-o", OpenFiles, Some("PydeTabs")),
+        KeyBinding::new("ctrl-o", OpenFiles, Some("PydeTabs")),
         KeyBinding::new("cmd-s", Save, None),
         KeyBinding::new("ctrl-s", Save, None),
         KeyBinding::new("alt-up", MoveLinesUp, Some("Input")),

@@ -133,6 +133,7 @@ impl Shortcut {
                 return None;
             }
             "pyde::OpenSettings"
+            | "pyde::OpenFiles"
             | "pyde::CloseSettings"
             | "pyde::Save"
             | "input::Escape"

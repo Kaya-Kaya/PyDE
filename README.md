@@ -1,7 +1,28 @@
 # Pyde
 
 Open a UTF-8 Python file with `cargo run -- path/to/script.py` or `pyde path/to/script.py`.
-Run `cargo run` without a path to start with an untitled buffer.
+Run `cargo run` without a path to start with an empty window and no open tabs.
+
+Click the folder at the bottom left to open the floating file explorer. The
+left column shows the parent folder and the right shows the current folder.
+Click a folder to navigate or a file to preview up to 64 KiB of UTF-8 text
+on the right. Its folder appears on the left. Use the back arrow to return.
+Double-click a file, press **Enter**, or click **Open** to open it in a tab.
+Press **Esc** or click outside to dismiss the explorer.
+
+Open several files with `pyde first.py second.py` or press **Cmd+O** / **Ctrl+O**
+to choose files. Move the pointer to the far left edge of the window below the
+title bar to reveal the floating vertical tabs. On macOS, the panel stays open
+up to 48 logical pixels beyond the left edge. Click a file to switch tabs.
+The folder button opens the file picker. Click the magnifying glass to filter
+open tabs by filename. **Enter** switches to the first match and **Esc** clears
+the search. Click **+** above the tabs to start a new untitled
+file. Drag a tab up or down to reorder it. A dot marks
+unsaved edits. Move away to hide the panel, or click the sidebar icon above **+**
+to keep it open alongside the editor. Click it again to restore hover mode.
+Each file retains its own undo history, breakpoints, and Python session.
+Closing the last tab leaves the window empty. Use the left-edge panel or
+**Cmd+O** / **Ctrl+O** to start working again.
 
 Press **Cmd+S** or **Ctrl+S** to save. For an untitled buffer, choose a location
 in the save dialog. **● Unsaved** appears beside the filename until you save
@@ -237,17 +258,21 @@ the live ty and Ruff integration tests using the same launch options.
 - `src/settings/` loads and saves preferences and renders the Settings window.
 - `src/workspace/search.rs` renders search and replace controls and tracks the
   active match using GPUI's search session.
-- `src/icons.rs` loads the bundled icon subset. `src/icons/search.rs` supplies
+- `src/icons.rs` loads the bundled icon subset. `src/icons/files.rs` maps file
+  types to theme-colored icons. `src/icons/search.rs` supplies
   glyphs for GPUI's built-in SVG controls. To regenerate the font, install
   `fonttools` and run `python3 assets/build_icons.py`. The subset is derived
   from [Symbols Nerd Font v3.5.1](https://github.com/ryanoasis/nerd-fonts/releases/tag/v3.5.1)
   by Ryan L McIntyre, using [Font Awesome Free](https://fontawesome.com/)
   glyphs by Fonticons, Inc. and [Codicons](https://github.com/microsoft/vscode-codicons)
   by Microsoft ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
-  The font includes attribution and the upstream release license.
+  The Python glyph comes from [Material Design Icons](https://pictogrammers.com/library/mdi/icon/language-python/)
+  by Pictogrammers (Apache 2.0). The font includes attribution and license text.
 - `src/workspace/typography.rs` sets the editor, interface, and secondary text
   sizes relative to the theme's base size. `hover_popup.rs` and `signature_popup.rs`
   render Python signatures at the editor size.
+- `src/workspace/tabs.rs` manages open files and the floating vertical tab panel.
+- `src/workspace/explorer.rs` handles folder navigation and file previews.
 - `src/workspace/mod.rs` connects the editor to the UI and defines the layout
   and key bindings. The other files in `workspace/` handle saving, breakpoints, Python
   output and debug controls, the Variables and Diagnostics panels, and the signature

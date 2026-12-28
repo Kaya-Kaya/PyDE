@@ -42,13 +42,24 @@ impl Workspace {
         }
         self.choosing_path = true;
         let directory = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-        let prompt = cx.prompt_for_new_path(&directory, Some("untitled.py"));
+        let suggested = format!("{}.py", self.file_name().to_lowercase());
+        let prompt = cx.prompt_for_new_path(&directory, Some(&suggested));
         cx.spawn_in(window, async move |this, cx| {
             let result = prompt.await.map_err(anyhow::Error::from).flatten();
             let _ = this.update_in(cx, |this, window, cx| {
                 this.choosing_path = false;
                 match result {
-                    Ok(Some(path)) => this.save_to(path, window, cx),
+                    Ok(Some(path)) => {
+                        if let Some(tabs) = this.tabs.as_ref().and_then(|tabs| tabs.upgrade())
+                            && let Ok(target) = path.canonicalize()
+                            && tabs.read(cx).contains_path(&target, cx)
+                        {
+                            this.save_error =
+                                Some("Save failed: file is open in another tab".into());
+                        } else {
+                            this.save_to(path, window, cx);
+                        }
+                    }
                     Ok(None) => (),
                     Err(err) => this.save_error = Some(format!("Save failed: {err}")),
                 }
@@ -150,17 +161,28 @@ impl Workspace {
         cx.notify();
     }
 
-    pub(super) fn file_status(&self, cx: &App) -> impl IntoElement {
-        let name = self
-            .document
+    pub(super) fn file_name(&self) -> String {
+        self.document
             .path
             .as_deref()
             .and_then(|p| p.file_name())
             .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "Untitled".into());
+            .unwrap_or_else(|| match self.untitled_number {
+                1 => "Untitled".into(),
+                n => format!("Untitled {n}"),
+            })
+    }
+
+    pub(super) fn file_status(&self, cx: &App) -> impl IntoElement {
+        let name = self.file_name();
         div()
             .flex()
+            .items_center()
             .gap_2()
+            .child(crate::icons::Icon::for_file(
+                self.document.path.as_deref(),
+                cx,
+            ))
             .child(name)
             .children(
                 self.document

@@ -12,14 +12,14 @@ pub struct Document {
 }
 
 impl Document {
-    pub fn from_args() -> Result<Self> {
-        let mut args = std::env::args_os().skip(1);
-        let Some(path) = args.next() else {
-            return Ok(Self::default());
-        };
-        ensure!(args.next().is_none(), "Usage: pyde [file.py]");
-        let path = PathBuf::from(path);
-        Self::open(&path).with_context(|| format!("Cannot open {}", path.display()))
+    pub fn from_args() -> Result<Vec<Self>> {
+        std::env::args_os()
+            .skip(1)
+            .map(PathBuf::from)
+            .map(|path| {
+                Self::open(&path).with_context(|| format!("Cannot open {}", path.display()))
+            })
+            .collect()
     }
 
     pub fn open(path: &std::path::Path) -> Result<Self> {

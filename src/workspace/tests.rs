@@ -4,6 +4,144 @@ use gpui::{App, px};
 use lsp_types::{Diagnostic, DiagnosticSeverity};
 
 #[gpui::test]
+fn explorer_previews_without_switching_and_reopens_an_existing_tab(cx: &mut gpui::TestAppContext) {
+    cx.update(gpui_component::init);
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("project");
+    std::fs::create_dir(&folder).unwrap();
+    std::fs::create_dir(folder.join("nested")).unwrap();
+    let docs = ["first.py", "second.py"].map(|name| {
+        let path = folder.join(name);
+        std::fs::write(&path, format!("# {name}")).unwrap();
+        Document::open(&path).unwrap()
+    });
+    let (tabs, cx) = cx
+        .add_window_view(move |window, cx| super::Tabs::without_services(docs.into(), window, cx));
+    cx.run_until_parked();
+    let click = |cx: &mut gpui::VisualTestContext, id: &'static str| {
+        let pos = cx
+            .debug_bounds(id)
+            .unwrap_or_else(|| panic!("missing {id}"))
+            .center();
+        cx.simulate_click(pos, Default::default());
+        cx.run_until_parked();
+    };
+    let first = tabs.read_with(cx, |t, cx| t.active_editor(cx));
+    click(cx, "explorer-toggle");
+    click(cx, "explorer-1-nested");
+    assert!(cx.debug_bounds("explorer-0-first.py").is_some());
+    click(cx, "explorer-up");
+    click(cx, "explorer-1-second.py");
+    assert!(cx.debug_bounds("file-preview").is_some());
+    assert_eq!(first, tabs.read_with(cx, |t, cx| t.active_editor(cx)));
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("file-explorer").is_none());
+    assert_eq!(
+        tabs.read_with(cx, |t, cx| t.active_editor(cx).read(cx).text().to_string()),
+        "# second.py"
+    );
+    click(cx, "explorer-toggle");
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("file-explorer").is_none());
+}
+
+#[gpui::test]
+fn edge_tabs_preserve_edits_and_do_not_resize_the_editor(cx: &mut gpui::TestAppContext) {
+    use gpui::point;
+    cx.update(gpui_component::init);
+    let dir = tempfile::tempdir().unwrap();
+    let docs = ["a.py", "b.py", "a.py"].map(|name| {
+        let path = dir.path().join(name);
+        std::fs::write(&path, name).unwrap();
+        Document::open(&path).unwrap()
+    });
+    let (tabs, cx) = cx
+        .add_window_view(move |window, cx| super::Tabs::without_services(docs.into(), window, cx));
+    cx.run_until_parked();
+    let first = tabs.read_with(cx, |tabs, cx| tabs.active_editor(cx));
+    cx.simulate_input("# ");
+    let bounds = first.read_with(cx, |e, _| e.input_bounds());
+    let hover = |cx: &mut gpui::VisualTestContext, x| {
+        cx.simulate_mouse_move(point(px(x), px(170.)), None, Default::default());
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            tabs.update(cx, super::Tabs::finish_slide);
+            window.draw(cx).clear(cx);
+        });
+    };
+    hover(cx, 8.);
+    assert!(cx.debug_bounds("file-tabs").is_none());
+    hover(cx, 1.);
+    assert!(cx.debug_bounds("file-tabs").is_some());
+    assert_eq!(bounds, first.read_with(cx, |e, _| e.input_bounds()));
+    assert!(cx.debug_bounds("file-tab-2").is_none());
+    let drag = |cx: &mut gpui::VisualTestContext, from, to| {
+        let start = cx.debug_bounds(from).unwrap().center();
+        let end = cx.debug_bounds(to).unwrap();
+        let target = point(
+            start.x,
+            if start.y < end.top() {
+                end.bottom() - px(4.)
+            } else {
+                end.top() + px(4.)
+            },
+        );
+        let left = gpui::MouseButton::Left;
+        cx.simulate_mouse_down(start, left, Default::default());
+        cx.simulate_mouse_move(
+            start + point(px(8.), px(0.)),
+            Some(left),
+            Default::default(),
+        );
+        cx.simulate_mouse_move(target, Some(left), Default::default());
+        cx.simulate_mouse_up(target, left, Default::default());
+        cx.run_until_parked();
+    };
+    drag(cx, "file-tab-0", "file-tab-1");
+    assert_eq!(tabs.read_with(cx, |t, cx| t.active_editor(cx)), first);
+    let top = cx.debug_bounds("file-tab-0").unwrap().center();
+    cx.simulate_click(top, Default::default());
+    cx.run_until_parked();
+    assert_ne!(tabs.read_with(cx, |t, cx| t.active_editor(cx)), first);
+    drag(cx, "file-tab-1", "file-tab-0");
+    assert_ne!(tabs.read_with(cx, |t, cx| t.active_editor(cx)), first);
+    for (index, id) in [(1, "file-tab-1"), (0, "file-tab-0")] {
+        let pos = cx.debug_bounds(id).unwrap().center();
+        assert!(pos.x > px(0.), "{pos:?}");
+        cx.simulate_click(pos, Default::default());
+        cx.run_until_parked();
+        assert_eq!(
+            tabs.read_with(cx, |t, cx| t.active_editor(cx) == first),
+            index == 0
+        );
+    }
+    assert_eq!(first.read_with(cx, |e, _| e.text().to_string()), "# a.py");
+    cx.simulate_keystrokes(if cfg!(target_os = "macos") {
+        "cmd-z"
+    } else {
+        "ctrl-z"
+    });
+    cx.run_until_parked();
+    assert_eq!(first.read_with(cx, |e, _| e.text().to_string()), "a.py");
+    let close = cx.debug_bounds("close-tab-1").unwrap().center();
+    cx.simulate_click(close, Default::default());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("file-tab-1").is_none());
+    let close = cx.debug_bounds("close-tab-0").unwrap().center();
+    cx.simulate_click(close, Default::default());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("file-tab-0").is_none());
+    hover(cx, 400.);
+    assert!(cx.debug_bounds("file-tabs").is_none());
+    assert!(cx.debug_bounds("empty-workspace").is_some());
+    hover(cx, 1.);
+    assert!(cx.debug_bounds("file-tabs").is_some());
+    assert!(cx.debug_bounds("file-tab-0").is_none());
+}
+
+#[gpui::test]
 fn search_keys_navigate_and_replace_without_editing_the_query(cx: &mut gpui::TestAppContext) {
     cx.update(gpui_component::init);
     cx.update(bind_keys);

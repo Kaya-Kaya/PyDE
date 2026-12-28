@@ -13,10 +13,10 @@ use gpui_component::Root;
 use gpui_platform::application;
 
 use document::Document;
-use workspace::{Workspace, bind_keys};
+use workspace::{Tabs, bind_keys};
 
 fn main() -> anyhow::Result<()> {
-    let document = Document::from_args()?;
+    let documents = Document::from_args()?;
     application()
         .with_assets(icons::SearchAssets::new())
         .with_quit_mode(QuitMode::LastWindowClosed)
@@ -44,8 +44,8 @@ fn main() -> anyhow::Result<()> {
                     #[cfg(target_os = "macos")]
                     window.set_window_title("Pyde");
                     theme::follow_system(window, cx);
-                    let workspace = cx.new(|cx| Workspace::new(document, window, cx));
-                    cx.new(|cx| Root::new(workspace, window, cx))
+                    let tabs = cx.new(|cx| Tabs::new(documents, window, cx));
+                    cx.new(|cx| Root::new(tabs, window, cx))
                 },
             )
             .detach_and_log_err(cx);
