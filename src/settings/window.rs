@@ -141,6 +141,8 @@ impl SettingsView {
                 self.error = None;
                 cx.set_global(next.clone());
                 if next.theme != previous.theme
+                    || next.theme_variants.get(next.theme.key())
+                        != previous.theme_variants.get(next.theme.key())
                     || next.appearance != previous.appearance
                     || next.editor_font != previous.editor_font
                     || next.interface_font != previous.interface_font
@@ -297,6 +299,72 @@ fn background_preferences_survive_theme_switches(cx: &mut gpui::TestAppContext) 
         assert_eq!(saved.blur_radius, 36);
         assert!(saved.transparency);
         assert!(!saved.background_blur);
+    });
+}
+
+#[gpui::test]
+fn variant_gear_updates_preview_without_selecting_theme(cx: &mut gpui::TestAppContext) {
+    use crate::theme::{Appearance, ColorTheme};
+    use gpui_component::ThemeMode;
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("settings.json");
+    let path = file.clone();
+    cx.update(gpui_component::init);
+    cx.update(|cx| cx.set_global(Settings::default()));
+    let (view, cx) = cx.add_window_view(move |window, cx| {
+        let mut view = SettingsView::new(window, cx);
+        view.path = Some(path);
+        view
+    });
+    cx.run_until_parked();
+    let theme = ColorTheme::parse("gruvbox").unwrap();
+    let click = |cx: &mut gpui::VisualTestContext, name: &'static str| {
+        let pos = cx
+            .debug_bounds(name)
+            .unwrap_or_else(|| panic!("missing {name}"))
+            .center();
+        cx.simulate_click(pos, Default::default());
+        cx.run_until_parked();
+    };
+    assert!(cx.debug_bounds("variants-default").is_none());
+    click(cx, "variants-gruvbox");
+    click(cx, "dark-Hard");
+    cx.update(|_, cx| {
+        assert!(cx.global::<Settings>().theme == ColorTheme::DEFAULT);
+        assert_eq!(
+            theme.palette(ThemeMode::Dark, cx).name.as_ref(),
+            "Gruvbox Dark Hard"
+        );
+        assert_eq!(
+            theme.palette(ThemeMode::Light, cx).name.as_ref(),
+            "Gruvbox Light Medium"
+        );
+        view.update(cx, |v, cx| {
+            v.change(cx, |s| {
+                s.theme = theme;
+                s.appearance = Appearance::Light;
+            })
+        });
+    });
+    cx.run_until_parked();
+    click(cx, "variants-gruvbox");
+    click(cx, "light-Soft");
+    cx.update(|_, cx| {
+        assert_eq!(
+            cx.theme().background,
+            theme
+                .palette(ThemeMode::Light, cx)
+                .highlight
+                .as_ref()
+                .unwrap()
+                .editor_background
+                .unwrap()
+        );
+        let saved = Settings::from_preferences(
+            serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap(),
+        );
+        assert_eq!(saved.theme_variants["gruvbox"]["dark"], "Hard");
+        assert_eq!(saved.theme_variants["gruvbox"]["light"], "Soft");
     });
 }
 

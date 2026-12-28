@@ -2,6 +2,10 @@
   "rose-pine": {
     "dark": {
       "name": "Rosé Pine",
+      "variant": "Main",
+      "variants": [
+        {"variant": "Moon", "name": "Rosé Pine Moon", "base": "#232136", "surface": "#2a273f", "overlay": "#393552", "border": "#44415a", "selection": "#56526e", "line": "#2a283e", "blue": "#9ccfd8", "list_border": "#3e8fb0", "function": "#ea9a97", "caret": "#ea9a97"}
+      ],
       "base": "#191724", "surface": "#1f1d2e", "overlay": "#26233a", "border": "#403d52", "selection": "#524f67",
       "text": "#e0def4", "muted": "#908caa", "accent": "#c4a7e7",
       "red": "#eb6f92", "yellow": "#f6c177", "green": "#9ccfd8", "blue": "#9ccfd8", "purple": "#c4a7e7",
@@ -20,6 +24,23 @@
   "catppuccin": {
     "dark": {
       "name": "Catppuccin Mocha",
+      "variant": "Mocha",
+      "variants": [
+        {
+          "variant": "Macchiato", "name": "Catppuccin Macchiato",
+          "base": "#24273a", "surface": "#1e2030", "overlay": "#363a4f", "border": "#494d64", "selection": "#5b6078",
+          "text": "#cad3f5", "muted": "#939ab7", "accent": "#c6a0f6",
+          "red": "#ed8796", "yellow": "#eed49f", "green": "#a6da95", "blue": "#8aadf4", "purple": "#c6a0f6",
+          "keyword": "#c6a0f6", "function": "#8aadf4", "string": "#a6da95", "number": "#f5a97f", "type": "#eed49f"
+        },
+        {
+          "variant": "Frappé", "name": "Catppuccin Frappé",
+          "base": "#303446", "surface": "#292c3c", "overlay": "#414559", "border": "#51576d", "selection": "#626880",
+          "text": "#c6d0f5", "muted": "#949cbb", "accent": "#ca9ee6",
+          "red": "#e78284", "yellow": "#e5c890", "green": "#a6d189", "blue": "#8caaee", "purple": "#ca9ee6",
+          "keyword": "#ca9ee6", "function": "#8caaee", "string": "#a6d189", "number": "#ef9f76", "type": "#e5c890"
+        }
+      ],
       "base": "#1e1e2e", "surface": "#181825", "overlay": "#313244", "border": "#45475a", "selection": "#585b70",
       "text": "#cdd6f4", "muted": "#9399b2", "accent": "#cba6f7",
       "red": "#f38ba8", "yellow": "#f9e2af", "green": "#a6e3a1", "blue": "#89b4fa", "purple": "#cba6f7",
@@ -52,6 +73,11 @@
   "gruvbox": {
     "dark": {
       "name": "Gruvbox Dark Medium",
+      "variant": "Medium",
+      "variants": [
+        {"variant": "Hard", "name": "Gruvbox Dark Hard", "base": "#1d2021", "surface": "#282828"},
+        {"variant": "Soft", "name": "Gruvbox Dark Soft", "base": "#32302f", "surface": "#282828"}
+      ],
       "base": "#282828", "surface": "#32302f", "overlay": "#3c3836", "border": "#504945", "selection": "#665c54",
       "text": "#ebdbb2", "muted": "#a89984", "accent": "#fe8019",
       "red": "#fb4934", "yellow": "#fabd2f", "green": "#b8bb26", "blue": "#83a598", "purple": "#d3869b",
@@ -59,6 +85,11 @@
     },
     "light": {
       "name": "Gruvbox Light Medium",
+      "variant": "Medium",
+      "variants": [
+        {"variant": "Hard", "name": "Gruvbox Light Hard", "base": "#f9f5d7", "surface": "#fbf1c7"},
+        {"variant": "Soft", "name": "Gruvbox Light Soft", "base": "#f2e5bc", "surface": "#fbf1c7"}
+      ],
       "base": "#fbf1c7", "surface": "#f2e5bc", "overlay": "#ebdbb2", "border": "#bdae93", "selection": "#d5c4a1",
       "text": "#3c3836", "muted": "#7c6f64", "accent": "#af3a03",
       "red": "#9d0006", "yellow": "#b57614", "green": "#79740e", "blue": "#076678", "purple": "#8f3f71",
@@ -68,6 +99,17 @@
   "tokyo-night": {
     "dark": {
       "name": "Tokyo Night",
+      "variant": "Night",
+      "variants": [
+        {"variant": "Storm", "name": "Tokyo Night Storm", "base": "#24283b", "surface": "#1f2335", "selection": "#2e3c64"},
+        {
+          "variant": "Moon", "name": "Tokyo Night Moon",
+          "base": "#222436", "surface": "#1e2030", "overlay": "#2f334d", "border": "#444a73", "selection": "#2d3f76",
+          "text": "#c8d3f5", "muted": "#828bb8", "accent": "#82aaff",
+          "red": "#ff757f", "yellow": "#ffc777", "green": "#c3e88d", "blue": "#82aaff", "purple": "#c099ff",
+          "keyword": "#c099ff", "function": "#82aaff", "string": "#c3e88d", "number": "#ff966c", "type": "#86e1fc"
+        }
+      ],
       "base": "#1a1b26", "surface": "#16161e", "overlay": "#292e42", "border": "#414868", "selection": "#283457",
       "text": "#c0caf5", "muted": "#a9b1d6", "accent": "#7aa2f7",
       "red": "#f7768e", "yellow": "#e0af68", "green": "#9ece6a", "blue": "#7aa2f7", "purple": "#bb9af7",
@@ -84,6 +126,11 @@
   "everforest": {
     "dark": {
       "name": "Everforest Dark Medium",
+      "variant": "Medium",
+      "variants": [
+        {"variant": "Hard", "name": "Everforest Dark Hard", "base": "#272e33", "surface": "#1e2326", "overlay": "#2e383c", "border": "#414b50", "selection": "#495156"},
+        {"variant": "Soft", "name": "Everforest Dark Soft", "base": "#333c43", "surface": "#293136", "overlay": "#3a464c", "border": "#4d5960", "selection": "#555f66"}
+      ],
       "base": "#2d353b", "surface": "#232a2e", "overlay": "#343f44", "border": "#475258", "selection": "#4f585e",
       "text": "#d3c6aa", "muted": "#9da9a0", "accent": "#a7c080",
       "red": "#e67e80", "yellow": "#dbbc7f", "green": "#a7c080", "blue": "#7fbbb3", "purple": "#d699b6",
@@ -91,6 +138,11 @@
     },
     "light": {
       "name": "Everforest Light Medium",
+      "variant": "Medium",
+      "variants": [
+        {"variant": "Hard", "name": "Everforest Light Hard", "base": "#fffbef", "surface": "#f8f5e4", "overlay": "#f2efdf", "selection": "#e8e5d5"},
+        {"variant": "Soft", "name": "Everforest Light Soft", "base": "#f3ead3", "surface": "#eae4ca", "overlay": "#e5dfc5", "selection": "#d8d3ba"}
+      ],
       "base": "#fdf6e3", "surface": "#f4f0d9", "overlay": "#efebd4", "border": "#bdc3af", "selection": "#e0dcc7",
       "text": "#5c6a72", "muted": "#829181", "accent": "#3a94c5",
       "red": "#f85552", "yellow": "#dfa000", "green": "#8da101", "blue": "#3a94c5", "purple": "#df69ba",
@@ -116,6 +168,16 @@
   "kanagawa": {
     "dark": {
       "name": "Kanagawa Wave",
+      "variant": "Wave",
+      "variants": [
+        {
+          "variant": "Dragon", "name": "Kanagawa Dragon",
+          "base": "#181616", "surface": "#12120f", "overlay": "#282727", "border": "#393836", "selection": "#2d4f67",
+          "text": "#c5c9c5", "muted": "#7a8382", "accent": "#8ba4b0",
+          "red": "#c4746e", "yellow": "#c4b28a", "green": "#87a987", "blue": "#8ba4b0", "purple": "#8992a7",
+          "keyword": "#8992a7", "function": "#8ba4b0", "string": "#8a9a7b", "number": "#a292a3", "type": "#8ea4a2"
+        }
+      ],
       "base": "#1f1f28", "surface": "#1a1a22", "overlay": "#2a2a37", "border": "#363646", "selection": "#2d4f67",
       "text": "#dcd7ba", "muted": "#938aa9", "accent": "#7e9cd8",
       "red": "#ff5d62", "yellow": "#e6c384", "green": "#98bb6c", "blue": "#7fb4ca", "purple": "#957fb8",
@@ -132,6 +194,16 @@
   "ayu": {
     "dark": {
       "name": "Ayu Mirage",
+      "variant": "Mirage",
+      "variants": [
+        {
+          "variant": "Dark", "name": "Ayu Dark",
+          "base": "#10141c", "surface": "#0d1017", "overlay": "#161a24", "border": "#2d3644", "selection": "#193157",
+          "text": "#bfbdb6", "muted": "#778493", "accent": "#ffb454",
+          "red": "#f07178", "yellow": "#ffb454", "green": "#70bf56", "blue": "#59c2ff", "purple": "#d2a6ff",
+          "keyword": "#ff8f40", "function": "#ffb454", "string": "#aad94c", "number": "#d2a6ff", "type": "#59c2ff"
+        }
+      ],
       "base": "#1f2430", "surface": "#1c212c", "overlay": "#282e3b", "border": "#3d4658", "selection": "#27436a",
       "text": "#cccac2", "muted": "#8995a8", "accent": "#ffcc66",
       "red": "#f28779", "yellow": "#ffcd66", "green": "#87d96c", "blue": "#73d0ff", "purple": "#dfbfff",
@@ -148,6 +220,25 @@
   "github": {
     "dark": {
       "name": "GitHub Dark",
+      "variant": "Default",
+      "variants": [
+        {"variant": "Classic", "name": "GitHub Dark Classic", "base": "#30363d", "surface": "#21262d", "overlay": "#3d444d", "border": "#161b22", "muted": "#7d8590"},
+        {
+          "variant": "Dimmed", "name": "GitHub Dark Dimmed",
+          "base": "#22272e", "surface": "#2d333b", "overlay": "#373e47", "border": "#444c56", "selection": "#354e72",
+          "text": "#adbac7", "muted": "#768390", "accent": "#539bf5",
+          "red": "#e5534b", "yellow": "#c69026", "green": "#57ab5a", "blue": "#539bf5", "purple": "#dcbdfb",
+          "keyword": "#f47067", "function": "#dcbdfb", "string": "#96d0ff", "number": "#6cb6ff", "type": "#f69d50"
+        },
+        {
+          "variant": "High Contrast", "name": "GitHub Dark High Contrast",
+          "base": "#0a0c10", "surface": "#272b33", "overlay": "#30363d", "border": "#7a828e", "text": "#f0f3f6", "muted": "#f0f3f6", "accent": "#71b7ff",
+          "red": "#ff6a69", "yellow": "#f0b72f", "green": "#26cd4d", "blue": "#71b7ff", "purple": "#dbb7ff",
+          "keyword": "#ff9492", "function": "#dbb7ff", "string": "#addcff", "number": "#91cbff", "type": "#ffb757"
+        },
+        {"variant": "Colorblind", "name": "GitHub Dark Colorblind", "text": "#c9d1d9", "red": "#d47616", "yellow": "#d29922", "green": "#58a6ff", "keyword": "#ec8e2c", "type": "#fdac54"},
+        {"variant": "Tritanopia", "name": "GitHub Dark Tritanopia", "text": "#c9d1d9", "red": "#f85149", "yellow": "#d29922", "green": "#58a6ff", "type": "#ffa198"}
+      ],
       "base": "#0d1117", "surface": "#161b22", "overlay": "#21262d", "border": "#30363d", "selection": "#264f78",
       "text": "#e6edf3", "muted": "#8b949e", "accent": "#58a6ff",
       "red": "#ff7b72", "yellow": "#e3b341", "green": "#3fb950", "blue": "#58a6ff", "purple": "#d2a8ff",
@@ -155,6 +246,18 @@
     },
     "light": {
       "name": "GitHub Light",
+      "variant": "Default",
+      "variants": [
+        {"variant": "Classic", "name": "GitHub Light Classic", "text": "#1b1f24", "muted": "#57606a", "border": "#afb8c1"},
+        {
+          "variant": "High Contrast", "name": "GitHub Light High Contrast",
+          "surface": "#e7ecf0", "border": "#20252c", "text": "#0e1116", "muted": "#0e1116", "accent": "#0349b4",
+          "red": "#d1242f", "yellow": "#744500", "green": "#055d20", "blue": "#0349b4", "purple": "#512598",
+          "keyword": "#a0111f", "function": "#512598", "string": "#032563", "number": "#023b95", "type": "#702c00"
+        },
+        {"variant": "Colorblind", "name": "GitHub Light Colorblind", "text": "#24292f", "red": "#b35900", "green": "#0969da", "keyword": "#b35900", "type": "#8a4600"},
+        {"variant": "Tritanopia", "name": "GitHub Light Tritanopia", "text": "#24292f", "green": "#0969da", "type": "#a40e26"}
+      ],
       "base": "#ffffff", "surface": "#f6f8fa", "overlay": "#eaeef2", "border": "#d0d7de", "selection": "#b6e3ff",
       "text": "#1f2328", "muted": "#57606a", "accent": "#0969da",
       "red": "#cf222e", "yellow": "#9a6700", "green": "#1a7f37", "blue": "#0969da", "purple": "#6639ba",
@@ -164,6 +267,17 @@
   "pink-candy": {
     "dark": {
       "name": "Pink Candy Dark",
+      "variant": "Dark",
+      "variants": [
+        {
+          "variant": "Dark Warm", "name": "Pink Candy Dark Warm",
+          "base": "#1d2021", "surface": "#212526", "overlay": "#2a2c2b", "border": "#504945", "selection": "#342226",
+          "text": "#bdae93", "muted": "#928374", "accent": "#fb3453", "caret": "#fb3453", "line": "#fbf1c707",
+          "red": "#fb3453", "yellow": "#fe8019", "green": "#91c043", "blue": "#458588", "purple": "#bd86d3",
+          "keyword": "#fb5270", "function": "#839da5", "string": "#fabd2f", "number": "#fe8019", "type": "#b8bb26", "boolean": "#7cc091",
+          "operator": "#a89984", "property": "#c7899a", "variable": "#d5c4a1", "active_gutter": "#fb3453"
+        }
+      ],
       "base": "#22222a", "surface": "#1e1d24", "overlay": "#2f2f37", "border": "#3d434f", "selection": "#392735",
       "text": "#abb2bf", "muted": "#636d83", "accent": "#ff1277", "caret": "#ff1277", "line": "#ffffff07",
       "red": "#ff1277", "yellow": "#e17615", "green": "#31a155", "blue": "#018acc", "purple": "#d177f5",

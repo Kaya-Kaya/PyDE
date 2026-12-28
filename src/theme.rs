@@ -56,11 +56,27 @@ impl ColorTheme {
             return preference;
         }
         let family = palette::bundled(self.key);
-        match (family.dark, family.light) {
-            (Some(_), None) => Appearance::Dark,
-            (None, Some(_)) => Appearance::Light,
+        match (family.dark.is_empty(), family.light.is_empty()) {
+            (false, true) => Appearance::Dark,
+            (true, false) => Appearance::Light,
             _ => preference,
         }
+    }
+
+    pub fn variant_choices(self, mode: ThemeMode, cx: &App) -> Vec<(String, bool)> {
+        if self == Self::DEFAULT {
+            return Vec::new();
+        }
+        let family = palette::bundled(self.key);
+        let variants = family.variants(mode);
+        if variants.len() < 2 {
+            return Vec::new();
+        }
+        let selected = self.palette(mode, cx);
+        variants
+            .iter()
+            .map(|v| (v.label.clone(), Rc::ptr_eq(&v.config, &selected)))
+            .collect()
     }
 
     pub fn apply(self, preference: Appearance, cx: &mut App) {
@@ -83,12 +99,16 @@ impl ColorTheme {
             .clone();
         }
         let family = palette::bundled(self.key);
-        if mode.is_dark() {
-            family.dark.or(family.light)
-        } else {
-            family.light.or(family.dark)
-        }
-        .expect("missing palette")
+        let variants = family.variants(mode);
+        cx.try_global::<Settings>()
+            .and_then(|settings| settings.theme_variants.get(self.key))
+            .and_then(|choices| choices.get(if mode.is_dark() { "dark" } else { "light" }))
+            .and_then(|label| variants.iter().find(|v| v.label == *label))
+            .or_else(|| variants.first())
+            .or_else(|| family.dark.first().or(family.light.first()))
+            .expect("missing palette")
+            .config
+            .clone()
     }
 
     fn apply_mode(self, mode: ThemeMode, cx: &mut App) {

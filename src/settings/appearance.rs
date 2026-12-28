@@ -2,6 +2,7 @@ use super::{Settings, window::SettingsView};
 use crate::{
     icons::Icon,
     theme::{Appearance, ColorTheme},
+    workspace::typography,
 };
 use gpui::{
     App, AppContext, Context, Entity, Focusable, Hsla, InteractiveElement, IntoElement,
@@ -10,7 +11,9 @@ use gpui::{
 };
 use gpui_component::{
     ActiveTheme, Sizable, ThemeMode,
+    button::{Button, ButtonVariants},
     input::{Escape, Input, InputEvent, InputState},
+    menu::{DropdownMenu, PopupMenuItem},
     slider::{Slider, SliderEvent, SliderState},
     switch::Switch,
 };
@@ -40,9 +43,8 @@ impl Preview {
 
 // Miniature syntax lines use the actual editor colors. Clip each colored
 // rectangle to the same diagonal as the background for dual-palette cards.
-fn preview(theme: ColorTheme, mode: Appearance, cx: &App) -> impl IntoElement {
-    let mode = theme.appearance(mode);
-    let first = Preview::new(
+fn preview(theme: ColorTheme, mode: Appearance, enabled: bool, cx: &App) -> impl IntoElement {
+    let mut first = Preview::new(
         theme,
         if mode == Appearance::Light {
             ThemeMode::Light
@@ -51,6 +53,12 @@ fn preview(theme: ColorTheme, mode: Appearance, cx: &App) -> impl IntoElement {
         },
         cx,
     );
+    if !enabled {
+        first.background.s = 0.;
+        for color in &mut first.tokens {
+            color.s = 0.;
+        }
+    }
     let light = (mode == Appearance::System).then(|| Preview::new(theme, ThemeMode::Light, cx));
     canvas(
         |_, _, _| (),
@@ -255,6 +263,85 @@ impl SettingsView {
         slider
     }
 
+    fn variant_button(
+        theme: ColorTheme,
+        active: Appearance,
+        cx: &Context<Self>,
+    ) -> Option<impl IntoElement> {
+        let groups = [
+            (Appearance::Dark, ThemeMode::Dark, "dark", "Dark"),
+            (Appearance::Light, ThemeMode::Light, "light", "Light"),
+        ]
+        .into_iter()
+        .filter(|(appearance, ..)| active == Appearance::System || active == *appearance)
+        .filter_map(|(_, mode, key, title)| {
+            let choices = theme.variant_choices(mode, cx);
+            (!choices.is_empty()).then_some((key, title, choices))
+        })
+        .collect::<Vec<_>>();
+        if groups.is_empty() {
+            return None;
+        }
+        let view = cx.weak_entity();
+        let label = format!("{} variants", theme.title);
+        Some(
+            Button::new("variants")
+                .ghost()
+                .compact()
+                .size(px(26.))
+                .debug_selector(move || format!("variants-{}", theme.key()))
+                .accessibility_label(label.clone())
+                .tooltip(label)
+                .child(Icon::Gear.at(14.))
+                .dropdown_menu_with_anchor(gpui::Anchor::TopRight, move |mut menu, _, cx| {
+                    menu = menu
+                        .scrollable(true)
+                        .max_h(px(290.))
+                        .min_w(typography::interface(cx) * 12.);
+                    for &(key, title, ref choices) in &groups {
+                        menu = menu.label(title);
+                        for (label, selected) in choices.iter().cloned() {
+                            let handle = view.clone();
+                            let name = label.clone();
+                            menu = menu.item(
+                                PopupMenuItem::element(move |_, cx| {
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .w_full()
+                                        .justify_between()
+                                        .gap_2()
+                                        .debug_selector(|| format!("{key}-{name}"))
+                                        .text_size(typography::interface(cx))
+                                        .child(name.clone())
+                                        .child(
+                                            Icon::Check
+                                                .at(12.)
+                                                .when(!selected, |icon| icon.invisible()),
+                                        )
+                                })
+                                .accessibility_label(format!("{title}: {label}"))
+                                .on_click(move |_, _, cx| {
+                                    if selected {
+                                        return;
+                                    }
+                                    let _ = handle.update(cx, |this, cx| {
+                                        this.change(cx, |s| {
+                                            s.theme_variants
+                                                .entry(theme.key().into())
+                                                .or_default()
+                                                .insert(key.into(), label.clone());
+                                        })
+                                    });
+                                }),
+                            );
+                        }
+                    }
+                    menu
+                }),
+        )
+    }
+
     pub(super) fn appearance(&self, cx: &Context<Self>) -> impl IntoElement {
         let settings = cx.global::<Settings>();
         let selected = settings.theme;
@@ -311,33 +398,40 @@ impl SettingsView {
             .gap_3()
             .children(ColorTheme::ALL.into_iter().map(|theme| {
                 let title = theme.title;
+                let mode = theme.appearance(active);
+                let enabled = active == Appearance::System || mode == active;
                 div()
                     .id(theme.key())
                     .debug_selector(move || theme.key().into())
                     .aria_label(title)
-                    .cursor_pointer()
                     .rounded_lg()
                     .overflow_hidden()
                     .border_1()
                     .border_color(colors.border)
                     .bg(colors.muted)
                     .when(selected == theme, |b| b.border_color(colors.primary))
-                    .hover(move |b| b.bg(hover))
-                    .on_click(
-                        cx.listener(move |this, _, _, cx| this.change(cx, |s| s.theme = theme)),
-                    )
-                    .child(preview(theme, active, cx))
+                    .when(!enabled, |b| {
+                        b.text_color(colors.muted_foreground).opacity(0.6)
+                    })
+                    .when(enabled, |b| {
+                        b.cursor_pointer().hover(move |b| b.bg(hover)).on_click(
+                            cx.listener(move |this, _, _, cx| this.change(cx, |s| s.theme = theme)),
+                        )
+                    })
+                    .child(preview(theme, mode, enabled, cx))
                     .child(
                         div()
                             .flex()
                             .items_center()
-                            .justify_between()
-                            .px_3()
+                            .gap_1()
+                            .pl_3()
+                            .pr_2()
                             .h(px(34.))
-                            .child(title)
+                            .child(div().flex_1().min_w_0().truncate().child(title))
                             .when(selected == theme, |b| {
                                 b.child(Icon::Check.at(14.).text_color(colors.primary))
-                            }),
+                            })
+                            .children(Self::variant_button(theme, active, cx)),
                     )
             }));
         div()

@@ -99,22 +99,70 @@ impl Palette {
     }
 }
 
-#[derive(Clone)]
-pub(super) struct Family {
-    pub dark: Option<Rc<ThemeConfig>>,
-    pub light: Option<Rc<ThemeConfig>>,
+pub(super) struct Variant {
+    pub label: String,
+    pub config: Rc<ThemeConfig>,
 }
 
-pub(super) fn bundled(key: &str) -> Family {
+pub(super) struct Family {
+    pub dark: Vec<Variant>,
+    pub light: Vec<Variant>,
+}
+
+impl Family {
+    pub fn variants(&self, mode: ThemeMode) -> &[Variant] {
+        if mode.is_dark() {
+            &self.dark
+        } else {
+            &self.light
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct Source {
+    variant: Option<String>,
+    #[serde(default)]
+    variants: Vec<serde_json::Map<String, serde_json::Value>>,
+    #[serde(flatten)]
+    colors: serde_json::Map<String, serde_json::Value>,
+}
+
+impl Source {
+    fn build(self, mode: ThemeMode) -> Vec<Variant> {
+        // Each alternate overrides only the colors it changes from this mode's default.
+        let build = |label, colors| {
+            let palette: Palette = serde_json::from_value(serde_json::Value::Object(colors))
+                .expect("invalid bundled palette");
+            Variant {
+                label,
+                config: palette.config(mode),
+            }
+        };
+        let mut variants = vec![build(self.variant.unwrap_or_default(), self.colors.clone())];
+        for mut changes in self.variants {
+            let label = changes
+                .remove("variant")
+                .and_then(|v| v.as_str().map(str::to_owned))
+                .expect("missing variant label");
+            let mut colors = self.colors.clone();
+            colors.extend(changes);
+            variants.push(build(label, colors));
+        }
+        variants
+    }
+}
+
+pub(super) fn bundled(key: &str) -> Rc<Family> {
     // GPUI owns Rc configs on its UI thread. Cache them for repeated preview draws.
     thread_local! {
-        static FAMILIES: BTreeMap<String, Family> = {
-            let source: BTreeMap<String, BTreeMap<String, Palette>> =
+        static FAMILIES: BTreeMap<String, Rc<Family>> = {
+            let source: BTreeMap<String, BTreeMap<String, Source>> =
                 serde_json::from_str(include_str!("../../assets/palettes.json")).expect("invalid theme palettes");
-            source.into_iter().map(|(key, modes)| (key, Family {
-                dark: modes.get("dark").map(|p| p.config(ThemeMode::Dark)),
-                light: modes.get("light").map(|p| p.config(ThemeMode::Light)),
-            })).collect()
+            source.into_iter().map(|(key, mut modes)| (key, Rc::new(Family {
+                dark: modes.remove("dark").map(|p| p.build(ThemeMode::Dark)).unwrap_or_default(),
+                light: modes.remove("light").map(|p| p.build(ThemeMode::Light)).unwrap_or_default(),
+            }))).collect()
         };
     }
     FAMILIES.with(|families| families[key].clone())

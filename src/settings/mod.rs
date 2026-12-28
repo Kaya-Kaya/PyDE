@@ -6,6 +6,7 @@ mod window;
 
 use crate::theme::{Appearance, ColorTheme};
 use serde::Deserialize;
+use std::collections::BTreeMap;
 use std::num::NonZeroU8;
 use std::{
     fs,
@@ -14,6 +15,8 @@ use std::{
 };
 pub(crate) use window::init;
 
+type ThemeVariants = BTreeMap<String, BTreeMap<String, String>>;
+
 #[derive(Default, Deserialize)]
 struct Preferences {
     editor_font: Option<String>,
@@ -21,6 +24,8 @@ struct Preferences {
     editor_font_size: Option<u8>,
     interface_font_size: Option<u8>,
     theme: Option<String>,
+    #[serde(default)]
+    theme_variants: ThemeVariants,
     appearance: Option<Appearance>,
     transparency: Option<bool>,
     blur_radius: Option<u8>,
@@ -37,6 +42,7 @@ pub(crate) struct Settings {
     pub editor_font_size: u8,
     pub interface_font_size: u8,
     pub theme: ColorTheme,
+    pub theme_variants: ThemeVariants,
     pub appearance: Appearance,
     pub transparency: bool,
     pub blur_radius: u8,
@@ -91,6 +97,7 @@ impl Settings {
             .expect("invalid bundled theme");
         Self {
             theme,
+            theme_variants: user.theme_variants,
             editor_font: user.editor_font,
             interface_font: user.interface_font,
             editor_font_size: fonts::EDITOR_SIZES.clamp_size(
@@ -187,6 +194,12 @@ impl Settings {
             if self.theme != previous.theme || self.appearance != previous.appearance {
                 values.insert("theme".into(), self.theme.key().into());
                 values.insert("appearance".into(), serde_json::json!(self.appearance));
+            }
+            if self.theme_variants != previous.theme_variants {
+                values.insert(
+                    "theme_variants".into(),
+                    serde_json::json!(self.theme_variants),
+                );
             }
             if self.tab_size_override != previous.tab_size_override {
                 values.insert("tab_size".into(), self.tab_size().into());

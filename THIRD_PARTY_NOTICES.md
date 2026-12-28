@@ -4,18 +4,20 @@ Pyde adapts the colors listed below for its own syntax and interface roles,
 including additional surface, contrast and selection shades. The following
 notices and MIT terms apply to the respective upstream materials.
 
-- [Rosé Pine and Dawn](https://github.com/rose-pine/rose-pine-palette) — Copyright (c) mvllow.
-- [Catppuccin Mocha and Latte](https://github.com/catppuccin/palette) — Copyright (c) 2021 Catppuccin.
+- [Rosé Pine, Moon and Dawn](https://github.com/rose-pine/rose-pine-palette) — Copyright (c) mvllow.
+- [Catppuccin Mocha, Macchiato, Frappé and Latte](https://github.com/catppuccin/palette) — Copyright (c) 2021 Catppuccin.
 - [Dracula and Alucard, open-source palettes](https://github.com/dracula/dracula-theme#color-palette-oss) — Copyright (c) 2023 Dracula Theme.
 - [Gruvbox](https://github.com/morhetz/gruvbox) by morhetz, via [gruvbox.nvim](https://github.com/ellisonleao/gruvbox.nvim) — Copyright (c) 2021 NpX.
 - Tokyo Night by enkia, adapted from the MIT-labeled Kitty palette exports
-  [Night](https://github.com/folke/tokyonight.nvim/blob/590951094a8f/extras/kitty/tokyonight_night.conf)
+  [Night](https://github.com/folke/tokyonight.nvim/blob/590951094a8f/extras/kitty/tokyonight_night.conf),
+  [Storm](https://github.com/folke/tokyonight.nvim/blob/590951094a8f/extras/kitty/tokyonight_storm.conf),
+  [Moon](https://github.com/folke/tokyonight.nvim/blob/590951094a8f/extras/kitty/tokyonight_moon.conf)
   and [Day](https://github.com/folke/tokyonight.nvim/blob/590951094a8f/extras/kitty/tokyonight_day.conf)
   by Folke Lemaitre. Pyde uses the color values from those exports.
 - [Everforest](https://github.com/sainnhe/everforest) — Copyright (c) 2019 sainnhe.
 - [Solarized](https://github.com/altercation/solarized) — Copyright (c) 2011 Ethan Schoonover.
-- [Kanagawa Wave and Lotus](https://github.com/rebelot/kanagawa.nvim) — Copyright (c) 2021 Tommaso Laurenzi.
-- [Ayu Mirage and Light](https://github.com/ayu-theme/ayu-colors) — Copyright (c) Konstantin Pschera <me@kons.ch> (kons.ch).
+- [Kanagawa Wave, Dragon and Lotus](https://github.com/rebelot/kanagawa.nvim) — Copyright (c) 2021 Tommaso Laurenzi.
+- [Ayu Mirage, Dark and Light](https://github.com/ayu-theme/ayu-colors) — Copyright (c) Konstantin Pschera <me@kons.ch> (kons.ch).
 - [GitHub Dark and Light](https://github.com/projekt0n/github-nvim-theme) — Copyright (c) 2021 projekt0n̅.
 - [Nord](https://github.com/nordtheme/nord) — Copyright (c) 2016-present Sven Greb <development@svengreb.de> (https://www.svengreb.de).
 - [Pink Candy](https://github.com/KubaP/vscode-pink-candy) — Copyright (c) 2022 KubaP.

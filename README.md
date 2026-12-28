@@ -57,21 +57,28 @@ System follows the OS and previews both palettes. Nord is dark-only; selecting
 it disables System and Light without losing your preferred mode. Older `light`
 and `dark` theme settings still work. Scroll the theme grid to see all families.
 
+Click a theme card's gear to choose its Dark and Light variants independently.
+In Dark or Light mode, only variants for that mode appear. Themes without a
+matching palette are grayed out and unavailable. System shows both modes.
+The preview updates immediately, even for an inactive theme. System mode uses
+the saved choice for each mode. The first palette listed is the default.
+For example: `"theme_variants": {"gruvbox": {"dark": "Hard", "light": "Soft"}}`.
+
 | `theme` | Dark | Light |
 | --- | --- | --- |
 | `default` | GPUI Dark | GPUI Light |
-| `rose-pine` | Rosé Pine | Dawn |
-| `catppuccin` | Mocha | Latte |
+| `rose-pine` | Main, Moon | Dawn |
+| `catppuccin` | Mocha, Macchiato, Frappé | Latte |
 | `dracula` | Dracula | Alucard |
-| `gruvbox` | Dark Medium | Light Medium |
-| `tokyo-night` | Night | Day |
-| `everforest` | Dark Medium | Light Medium |
+| `gruvbox` | Medium, Hard, Soft | Medium, Hard, Soft |
+| `tokyo-night` | Night, Storm, Moon | Day |
+| `everforest` | Medium, Hard, Soft | Medium, Hard, Soft |
 | `solarized` | Dark | Light |
-| `kanagawa` | Wave | Lotus |
-| `ayu` | Mirage | Light |
-| `github` | Dark | Light |
+| `kanagawa` | Wave, Dragon | Lotus |
+| `ayu` | Mirage, Dark | Light |
+| `github` | Default, Classic, Dimmed, High Contrast, Colorblind, Tritanopia | Default, Classic, High Contrast, Colorblind, Tritanopia |
 | `nord` | Nord | — |
-| `pink-candy` | Pink Candy Dark | Pink Candy Light |
+| `pink-candy` | Dark, Dark Warm | Light |
 
 Pyde adapts the palettes in `assets/palettes.json` to editor and interface
 colors in `src/theme/palette.rs`. Include [the palette notices](THIRD_PARTY_NOTICES.md)
