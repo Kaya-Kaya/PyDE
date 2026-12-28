@@ -25,6 +25,10 @@ anything outside that scope, including substituting a different design change.
 
 ## Extending the project
 
+- For inline value edits, double-click to edit and select the current value.
+  Enter commits; Escape, focus loss, or clicking outside cancels without saving.
+  Let the same outside click perform its intended action. For sliders, edit
+  the number without units, clamp to the range and snap to the slider step.
 - Use `crate::icons::Icon` for all Pyde UI icons. Add glyphs to `src/icons.rs`
   from Symbols Nerd Font, regenerate with `python3 assets/build_icons.py`,
   and commit the updated subset. Keep accessible labels on icon-only buttons.

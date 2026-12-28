@@ -4,10 +4,16 @@ use crate::{
     theme::{Appearance, ColorTheme},
 };
 use gpui::{
-    App, Context, Hsla, InteractiveElement, IntoElement, ParentElement, PathBuilder,
-    StatefulInteractiveElement, Styled, canvas, div, point, prelude::FluentBuilder, px,
+    App, AppContext, Context, Entity, Focusable, Hsla, InteractiveElement, IntoElement,
+    ParentElement, PathBuilder, StatefulInteractiveElement, Styled, canvas, div, point,
+    prelude::FluentBuilder, px,
 };
-use gpui_component::{ActiveTheme, ThemeMode};
+use gpui_component::{
+    ActiveTheme, Sizable, ThemeMode,
+    input::{Escape, Input, InputEvent, InputState},
+    slider::{Slider, SliderEvent, SliderState},
+    switch::Switch,
+};
 
 struct Preview {
     background: Hsla,
@@ -99,6 +105,155 @@ fn preview(theme: ColorTheme, mode: Appearance, cx: &App) -> impl IntoElement {
 }
 
 impl SettingsView {
+    pub(super) fn new_slider_input(
+        window: &mut gpui::Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<InputState> {
+        let input = cx.new(|cx| InputState::new(window, cx));
+        cx.observe_window_activation(window, |this, window, cx| {
+            if !window.is_window_active() && this.editing_slider.take().is_some() {
+                cx.notify();
+            }
+        })
+        .detach();
+        cx.subscribe_in(
+            &input,
+            window,
+            |this, input, event: &InputEvent, window, cx| {
+                match event {
+                    InputEvent::Blur => {
+                        if this.editing_slider.take().is_some() {
+                            cx.notify();
+                        }
+                    }
+                    InputEvent::PressEnter { .. } => {
+                        let Some(slider) = this.editing_slider.take() else {
+                            return;
+                        };
+                        let text = input.read(cx).value();
+                        if let Ok(number) = text.trim().parse::<f32>()
+                            && number.is_finite()
+                        {
+                            slider.update(cx, |s, cx| {
+                                let min = s.min_value();
+                                let step = s.step_value();
+                                let snapped = min + ((number - min) / step).round() * step;
+                                s.set_value(snapped.clamp(min, s.max_value()), window, cx);
+                                // Use the same persistence and rollback path as a drag.
+                                cx.emit(SliderEvent::Release(s.value()));
+                            });
+                        }
+                        this.focus.focus(window, cx);
+                        cx.notify();
+                    }
+                    _ => (),
+                }
+            },
+        )
+        .detach();
+        input
+    }
+
+    fn slider_value(
+        &self,
+        label: &'static str,
+        state: &Entity<SliderState>,
+        unit: &str,
+        cx: &Context<Self>,
+    ) -> impl IntoElement {
+        let cell = div()
+            .w(px(62.))
+            .h(px(24.))
+            .flex()
+            .items_center()
+            .justify_end();
+        if self.editing_slider.as_ref() == Some(state) {
+            return cell
+                .debug_selector(|| "slider-input".into())
+                .on_mouse_down_out(cx.listener(|this, _, window, cx| {
+                    this.editing_slider = None;
+                    if this.slider_input.focus_handle(cx).is_focused(window) {
+                        this.focus.focus(window, cx);
+                    }
+                    cx.notify();
+                }))
+                .capture_action(cx.listener(|this, _: &Escape, window, cx| {
+                    cx.stop_propagation();
+                    this.editing_slider = None;
+                    this.focus.focus(window, cx);
+                    cx.notify();
+                }))
+                .gap_1()
+                .child(
+                    Input::new(&self.slider_input)
+                        .small()
+                        .w(px(42.))
+                        .aria_label(label),
+                )
+                .child(unit.trim().to_owned())
+                .into_any_element();
+        }
+        let slider = state.clone();
+        cell.id(label)
+            .debug_selector(move || label.into())
+            .cursor_text()
+            .child(format!("{:.0}{unit}", state.read(cx).value().start()))
+            .on_click(
+                cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
+                    if event.click_count() != 2 {
+                        return;
+                    }
+                    let value = format!("{:.0}", slider.read(cx).value().start());
+                    this.editing_slider = Some(slider.clone());
+                    this.slider_input.update(cx, |field, cx| {
+                        field.set_value(value, window, cx);
+                        field.focus(window, cx);
+                        field.select_all(window, cx);
+                    });
+                    cx.notify();
+                }),
+            )
+            .into_any_element()
+    }
+
+    pub(super) fn background_slider(
+        window: &gpui::Window,
+        cx: &mut Context<Self>,
+        get: fn(&Settings) -> f32,
+        set: fn(&mut Settings, f32),
+    ) -> Entity<SliderState> {
+        let initial = get(cx.global::<Settings>());
+        let slider = cx.new(|_| {
+            SliderState::new()
+                .min(0.)
+                .max(100.)
+                .step(1.)
+                .default_value(initial)
+        });
+        cx.subscribe_in(
+            &slider,
+            window,
+            move |this, slider, event: &SliderEvent, window, cx| match event {
+                SliderEvent::Change(value) => {
+                    let mut preview = *cx.global::<Settings>();
+                    set(&mut preview, value.start());
+                    crate::theme::set_background(preview, cx);
+                    cx.notify();
+                }
+                SliderEvent::Release(value) => {
+                    this.change(cx, |settings| set(settings, value.start()));
+                    if this.error.is_some() {
+                        let saved = *cx.global::<Settings>();
+                        slider.update(cx, |s, cx| s.set_value(get(&saved), window, cx));
+                        crate::theme::set_background(saved, cx);
+                    }
+                }
+            },
+        )
+        .detach();
+        slider
+    }
+
     pub(super) fn appearance(&self, cx: &Context<Self>) -> impl IntoElement {
         let settings = cx.global::<Settings>();
         let selected = settings.theme;
@@ -185,21 +340,80 @@ impl SettingsView {
                     )
             }));
         div()
+            .id("appearance-scroll")
+            .debug_selector(|| "appearance-scroll".into())
             .flex_1()
             .min_h_0()
+            .overflow_y_scroll()
+            .child(div().mb_2().child("Mode"))
+            .child(controls)
+            .child(div().mt_3().mb_2().child("Theme"))
+            .child(cards)
+            .child(self.background_controls(cx))
+    }
+
+    fn background_controls(&self, cx: &Context<Self>) -> impl IntoElement {
+        let settings = cx.global::<Settings>();
+        let slider = |label: &'static str, state: &Entity<SliderState>, unit: &str| {
+            div()
+                .flex()
+                .items_center()
+                .gap_3()
+                .flex_1()
+                .min_w_0()
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(Slider::new(state).accessibility_label(label).w_full()),
+                )
+                .child(self.slider_value(label, state, unit, cx))
+        };
+        let row = |title: &'static str| {
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap_3()
+                .child(div().w(px(108.)).flex_shrink_0().child(title))
+        };
+        div()
             .flex()
             .flex_col()
+            .flex_shrink_0()
             .gap_2()
-            .child("Mode")
-            .child(controls)
-            .child(div().mt_3().child("Color theme"))
+            .mt_3()
+            .pt_2()
+            .border_t_1()
+            .border_color(cx.theme().border)
             .child(
-                div()
-                    .id("theme-grid")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .child(cards),
+                row("Transparency")
+                    .when(settings.transparency, |row| {
+                        row.child(slider("Transparency", &self.transparency, "%"))
+                    })
+                    .child(
+                        Switch::new("transparency")
+                            .checked(settings.transparency)
+                            .on_change(cx.listener(|this, enabled: &bool, _, cx| {
+                                this.change(cx, |s| s.transparency = *enabled)
+                            })),
+                    ),
             )
+            .when(settings.transparency, |panel| {
+                panel.child(
+                    row("Blur")
+                        .when(
+                            settings.background_blur && crate::theme::adjustable_blur(),
+                            |row| row.child(slider("Blur radius", &self.radius, "px")),
+                        )
+                        .child(
+                            Switch::new("background-blur")
+                                .checked(settings.background_blur)
+                                .on_change(cx.listener(|this, enabled: &bool, _, cx| {
+                                    this.change(cx, |s| s.background_blur = *enabled)
+                                })),
+                        ),
+                )
+            })
     }
 }

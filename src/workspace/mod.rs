@@ -422,7 +422,7 @@ impl Workspace {
 pub(crate) fn title_bar(title: &'static str, cx: &App) -> gpui_component::TitleBar {
     gpui_component::TitleBar::new()
         .px_0()
-        .bg(cx.theme().muted)
+        .bg(crate::theme::panel_background(cx, cx.theme().muted))
         .border_color(cx.theme().border)
         .child(
             div()

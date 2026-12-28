@@ -48,6 +48,7 @@ fn open(cx: &mut App) {
     let task = cx.open_window(
         WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
+            window_background: crate::theme::backdrop(cx.global::<Settings>()),
             is_resizable: false,
             ..options
         },
@@ -84,6 +85,10 @@ pub(super) struct SettingsView {
     pub(super) focus: FocusHandle,
     pub(super) recording: Option<usize>,
     pub(super) width: Entity<InputState>,
+    pub(super) transparency: Entity<gpui_component::slider::SliderState>,
+    pub(super) radius: Entity<gpui_component::slider::SliderState>,
+    pub(super) slider_input: Entity<InputState>,
+    pub(super) editing_slider: Option<Entity<gpui_component::slider::SliderState>>,
     pub(super) path: Option<std::path::PathBuf>,
     pub(super) error: Option<String>,
 }
@@ -98,6 +103,20 @@ impl SettingsView {
             page: Page::Appearance,
             focus,
             width: Self::width_input(window, cx),
+            slider_input: Self::new_slider_input(window, cx),
+            editing_slider: None,
+            transparency: Self::background_slider(
+                window,
+                cx,
+                |s| (1. - s.background_opacity) * 100.,
+                |s, value| s.background_opacity = (100. - value) / 100.,
+            ),
+            radius: Self::background_slider(
+                window,
+                cx,
+                |s| s.blur_radius as f32,
+                |s, value| s.blur_radius = value as u8,
+            ),
             path: Settings::path(),
             error: None,
         }
@@ -121,12 +140,156 @@ impl SettingsView {
                 cx.set_global(next);
                 if next.theme != previous.theme || next.appearance != previous.appearance {
                     next.theme.apply(next.appearance, cx);
+                } else if next.background_opacity != previous.background_opacity
+                    || next.background_blur != previous.background_blur
+                    || next.transparency != previous.transparency
+                    || next.blur_radius != previous.blur_radius
+                {
+                    crate::theme::set_background(next, cx);
                 }
             }
             Err(error) => self.error = Some(format!("Could not save settings: {error}")),
         }
         cx.notify();
     }
+}
+
+#[gpui::test]
+fn inline_slider_commit_and_cancel(cx: &mut gpui::TestAppContext) {
+    use gpui::{MouseButton, MouseDownEvent, MouseUpEvent, ScrollDelta, ScrollEvent, point};
+    cx.update(gpui_component::init);
+    cx.update(|cx| {
+        cx.set_global(Settings {
+            transparency: true,
+            ..Settings::default()
+        })
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.json");
+    let (view, cx) = cx.add_window_view(move |window, cx| {
+        let mut view = SettingsView::new(window, cx);
+        view.path = Some(path);
+        view
+    });
+    cx.run_until_parked();
+    let position = cx.debug_bounds("appearance-scroll").unwrap().center();
+    cx.simulate_event(ScrollEvent {
+        position,
+        delta: ScrollDelta::Pixels(point(px(0.), px(-2000.))),
+        ..Default::default()
+    });
+    cx.run_until_parked();
+    let edit = |cx: &mut gpui::VisualTestContext, label: &'static str, value: &str| {
+        let position = cx.debug_bounds(label).unwrap().center();
+        cx.simulate_event(MouseDownEvent {
+            position,
+            button: MouseButton::Left,
+            click_count: 2,
+            ..Default::default()
+        });
+        cx.simulate_event(MouseUpEvent {
+            position,
+            button: MouseButton::Left,
+            click_count: 2,
+            ..Default::default()
+        });
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("slider-input").is_some());
+        cx.simulate_input(value);
+    };
+    for (input, key, expected) in [
+        ("124", "enter", 0.),
+        ("-2", "enter", 1.),
+        ("15.7", "enter", 0.84),
+        ("43", "escape", 0.84),
+        ("oops", "enter", 0.84),
+    ] {
+        edit(cx, "Transparency", input);
+        cx.simulate_keystrokes(key);
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("slider-input").is_none());
+        cx.update(|_, cx| assert_eq!(cx.global::<Settings>().background_opacity, expected));
+    }
+    if crate::theme::adjustable_blur() {
+        edit(cx, "Blur radius", "27.5");
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+        cx.update(|_, cx| assert_eq!(cx.global::<Settings>().blur_radius, 28));
+    }
+    edit(cx, "Transparency", "9");
+    let editor = cx.debug_bounds("Editor").unwrap().center();
+    cx.simulate_click(editor, Default::default());
+    cx.run_until_parked();
+    view.read_with(cx, |v, cx| {
+        assert!(v.page == Page::Editor && v.editing_slider.is_none());
+        assert_eq!(cx.global::<Settings>().background_opacity, 0.84);
+    });
+}
+
+#[gpui::test]
+fn background_preferences_survive_theme_switches(cx: &mut gpui::TestAppContext) {
+    use gpui::WindowBackgroundAppearance;
+    use gpui_component::slider::SliderEvent;
+    cx.update(gpui_component::init);
+    cx.update(|cx| {
+        cx.set_global(Settings {
+            transparency: true,
+            background_opacity: 0.9,
+            ..Settings::default()
+        })
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.json");
+    let file = path.clone();
+    let (view, cx) = cx.add_window_view(move |window, cx| {
+        let mut view = SettingsView::new(window, cx);
+        view.path = Some(file);
+        view
+    });
+    cx.run_until_parked();
+    let slider = view.read_with(cx, |v, _| v.transparency.clone());
+    cx.update(|_, cx| slider.update(cx, |_, cx| cx.emit(SliderEvent::Change(15.0.into()))));
+    cx.run_until_parked();
+    assert!(!path.exists());
+    cx.update(|_, cx| slider.update(cx, |_, cx| cx.emit(SliderEvent::Release(15.0.into()))));
+    cx.run_until_parked();
+    cx.update(|_, cx| {
+        assert_eq!(
+            crate::theme::backdrop(cx.global::<Settings>()),
+            WindowBackgroundAppearance::Blurred
+        );
+        view.update(cx, |v, cx| {
+            v.change(cx, |s| s.blur_radius = 36);
+            v.change(cx, |s| s.transparency = false);
+            assert_eq!(
+                crate::theme::backdrop(cx.global::<Settings>()),
+                WindowBackgroundAppearance::Opaque
+            );
+            v.change(cx, |s| s.transparency = true);
+            v.change(cx, |s| s.background_blur = false);
+            v.change(cx, |s| {
+                s.theme = crate::theme::ColorTheme::parse("rose-pine").unwrap()
+            });
+        });
+        assert_eq!(
+            crate::theme::backdrop(cx.global::<Settings>()),
+            WindowBackgroundAppearance::Transparent
+        );
+        let theme = cx.theme();
+        assert_eq!(
+            theme.tokens.background.background,
+            theme.background.opacity(0.85).into()
+        );
+        assert_eq!(theme.background.a, 1.0);
+        assert_eq!(theme.popover.a, 1.0);
+        let saved = Settings::from_preferences(
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap(),
+        );
+        assert_eq!(saved.background_opacity, 0.85);
+        assert_eq!(saved.blur_radius, 36);
+        assert!(saved.transparency);
+        assert!(!saved.background_blur);
+    });
 }
 
 #[gpui::test]
@@ -274,7 +437,7 @@ impl Render for SettingsView {
             .w(px(148.))
             .flex_shrink_0()
             .h_full()
-            .bg(theme.muted)
+            .bg(crate::theme::panel_background(cx, theme.muted))
             .border_r_1()
             .border_color(theme.border)
             .p_2()

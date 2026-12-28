@@ -17,6 +17,10 @@ pub(crate) use window::init;
 struct Preferences {
     theme: Option<String>,
     appearance: Option<Appearance>,
+    transparency: Option<bool>,
+    blur_radius: Option<u8>,
+    background_opacity: Option<f32>,
+    background_blur: Option<bool>,
     format_on_save: Option<bool>,
     tab_size: Option<NonZeroU8>,
 }
@@ -25,6 +29,10 @@ struct Preferences {
 pub(crate) struct Settings {
     pub theme: ColorTheme,
     pub appearance: Appearance,
+    pub transparency: bool,
+    pub blur_radius: u8,
+    pub background_opacity: f32,
+    pub background_blur: bool,
     pub format_on_save: bool,
     pub tab_size_override: Option<NonZeroU8>,
 }
@@ -74,6 +82,26 @@ impl Settings {
             .expect("invalid bundled theme");
         Self {
             theme,
+            // Before the master switch, any opacity below 100% enabled transparency.
+            transparency: user
+                .transparency
+                .or_else(|| user.background_opacity.map(|a| a < 1.))
+                .or(Self::defaults().transparency)
+                .expect("missing transparency"),
+            blur_radius: user
+                .blur_radius
+                .or(Self::defaults().blur_radius)
+                .expect("missing blur_radius")
+                .min(100),
+            background_opacity: user
+                .background_opacity
+                .or(Self::defaults().background_opacity)
+                .expect("missing background_opacity")
+                .clamp(0., 1.),
+            background_blur: user
+                .background_blur
+                .or(Self::defaults().background_blur)
+                .expect("missing background_blur"),
             appearance: user
                 .appearance
                 .or(legacy_mode)
@@ -116,6 +144,21 @@ impl Settings {
             }
             if self.tab_size_override != previous.tab_size_override {
                 values.insert("tab_size".into(), self.tab_size().into());
+            }
+            if self.transparency != previous.transparency {
+                values.insert("transparency".into(), self.transparency.into());
+            }
+            if self.blur_radius != previous.blur_radius {
+                values.insert("blur_radius".into(), self.blur_radius.into());
+            }
+            if self.background_opacity != previous.background_opacity {
+                values.insert(
+                    "background_opacity".into(),
+                    serde_json::json!(self.background_opacity),
+                );
+            }
+            if self.background_blur != previous.background_blur {
+                values.insert("background_blur".into(), self.background_blur.into());
             }
             if self.format_on_save != previous.format_on_save {
                 values.insert("format_on_save".into(), self.format_on_save.into());

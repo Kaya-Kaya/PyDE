@@ -24,8 +24,8 @@ fn main() -> anyhow::Result<()> {
             gpui_component::init(cx);
             icons::init(cx);
             let settings = settings::Settings::load();
-            settings.theme.apply(settings.appearance, cx);
             cx.set_global(settings);
+            settings.theme.apply(settings.appearance, cx);
             bind_keys(cx);
             settings::init(cx);
             let bounds = Bounds::centered(None, size(px(960.0), px(620.0)), cx);
@@ -36,6 +36,7 @@ fn main() -> anyhow::Result<()> {
             cx.open_window(
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
+                    window_background: theme::backdrop(&settings),
                     ..options
                 },
                 move |window, cx| {

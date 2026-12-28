@@ -18,6 +18,17 @@ indentation. Press **Cmd+,** to open or focus Settings. Choose a theme in
 **Appearance**, or change tab size and Ruff formatting in **Editor**. Changes
 apply immediately and save automatically. **Cmd+W** closes Settings.
 
+In **Appearance**, scroll past the theme grid and turn on **Transparency**.
+The slider runs from 0% (opaque) to 100% (clear) across both windows and all
+themes, including the title bars and line-number gutter. Turning it off restores
+an opaque background without losing your choices. On supported macOS versions,
+enabling blur reveals a **Blur radius** slider. Double-click either slider's
+number to edit it. **Enter** rounds and clamps it to 0–100; **Esc** or
+clicking elsewhere discards the edit. Other systems use GPUI's
+native blur where available. The global settings are `transparency` (off by
+default), `background_opacity` (0–1; 0.85 means 15% transparency), `background_blur`
+and `blur_radius` (0–100).
+
 In **Shortcuts**, click a key combination and press the new keys. **Esc**
 cancels recording and **Reset** restores a changed shortcut. Bindings are
 saved in `settings.json` under `shortcuts`. **Cancel** applies across the editor,

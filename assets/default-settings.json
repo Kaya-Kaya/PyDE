@@ -2,5 +2,9 @@
   "format_on_save": true,
   "tab_size": 4,
   "theme": "default",
-  "appearance": "system"
+  "appearance": "system",
+  "transparency": false,
+  "background_opacity": 0.85,
+  "blur_radius": 20,
+  "background_blur": true
 }

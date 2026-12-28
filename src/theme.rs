@@ -1,6 +1,9 @@
 //! Theme selection at startup and from Settings.
+#[cfg(target_os = "macos")]
+mod macos;
 mod palette;
-use gpui::{App, Window};
+use crate::settings::Settings;
+use gpui::{App, Window, WindowBackgroundAppearance};
 use gpui_component::{Theme, ThemeConfig, ThemeMode, ThemeRegistry};
 use std::rc::Rc;
 
@@ -90,10 +93,137 @@ impl ColorTheme {
     fn apply_mode(self, mode: ThemeMode, cx: &mut App) {
         let config = self.palette(mode, cx);
         Theme::update(cx, |current| current.apply_config(&config));
+        if let Some(settings) = cx.try_global::<Settings>() {
+            set_background(*settings, cx);
+        }
     }
 }
 
-pub(crate) fn follow_system(window: &Window, cx: &mut App) {
+#[derive(Clone, Copy, PartialEq)]
+struct Backdrop(WindowBackgroundAppearance, u8);
+impl gpui::Global for Backdrop {}
+
+pub(crate) fn adjustable_blur() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        macos::available()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        false
+    }
+}
+
+impl Backdrop {
+    fn new(settings: &Settings) -> Self {
+        let mode = backdrop(settings);
+        Self(
+            mode,
+            if mode == WindowBackgroundAppearance::Blurred {
+                settings.blur_radius
+            } else {
+                0
+            },
+        )
+    }
+
+    fn apply(self, window: &Window, previous: Option<Self>) {
+        #[cfg(target_os = "macos")]
+        if adjustable_blur() {
+            // The radius replaces the fixed visual effect, rather than stacking two blurs.
+            let surface = if self.0 == WindowBackgroundAppearance::Blurred {
+                WindowBackgroundAppearance::Transparent
+            } else {
+                self.0
+            };
+            if previous.map(|old| old.0) != Some(self.0) {
+                window.set_background_appearance(surface);
+            }
+            if (self.1 != 0 || previous.is_some_and(|old| old.1 != 0))
+                && !macos::set_radius(window, self.1)
+            {
+                window.set_background_appearance(self.0);
+            }
+            return;
+        }
+        if previous.map(|old| old.0) != Some(self.0) {
+            window.set_background_appearance(self.0);
+        }
+    }
+}
+
+// With transparency on, let the window's single tinted surface show through
+// panel headers instead of stacking additional backgrounds over it.
+pub(crate) fn panel_background(cx: &App, color: gpui::Hsla) -> gpui::Hsla {
+    if cx
+        .try_global::<Backdrop>()
+        .is_some_and(|b| b.0 != WindowBackgroundAppearance::Opaque)
+    {
+        gpui::transparent_black()
+    } else {
+        color
+    }
+}
+
+pub(crate) fn set_background(settings: Settings, cx: &mut App) {
+    let opacity = if settings.transparency {
+        settings.background_opacity
+    } else {
+        1.
+    };
+    let next = Backdrop::new(&settings);
+    let changed = cx.try_global::<Backdrop>().is_none_or(|b| b.0 != next.0);
+    let theme = Theme::global_mut(cx);
+    theme.tokens.background.background = theme.background.opacity(opacity).into();
+    // The editor paints its own gutter and caret row over the root. Rebuild
+    // from the original palette when toggling or switching themes.
+    if changed
+        || (opacity < 1.
+            && theme
+                .highlight_theme
+                .style
+                .editor_gutter_background
+                .is_none())
+    {
+        let original = if theme.is_dark() {
+            &theme.dark_theme
+        } else {
+            &theme.light_theme
+        };
+        if let Some(style) = &original.highlight {
+            let mut style = style.clone();
+            if opacity < 1. {
+                style.editor_gutter_background = Some(gpui::transparent_black());
+                style.editor_active_line = Some(theme.foreground.opacity(0.06));
+            }
+            std::sync::Arc::make_mut(&mut theme.highlight_theme).style = style;
+        }
+    }
+    if cx.try_global::<Backdrop>() != Some(&next) {
+        cx.set_global(next);
+    }
+    cx.refresh_windows();
+}
+
+pub(crate) fn backdrop(settings: &Settings) -> WindowBackgroundAppearance {
+    if !settings.transparency || settings.background_opacity >= 1. {
+        WindowBackgroundAppearance::Opaque
+    } else if settings.background_blur {
+        WindowBackgroundAppearance::Blurred
+    } else {
+        WindowBackgroundAppearance::Transparent
+    }
+}
+
+pub(crate) fn follow_system(window: &mut Window, cx: &mut App) {
+    let current = std::cell::Cell::new(*cx.global::<Backdrop>());
+    current.get().apply(window, None);
+    window
+        .observe_global::<Backdrop>(cx, move |window, cx| {
+            let next = *cx.global::<Backdrop>();
+            next.apply(window, Some(current.replace(next)));
+        })
+        .detach();
     let sync = |window: &Window, cx: &mut App| {
         let settings = *cx.global::<crate::settings::Settings>();
         let mode = ThemeMode::from(window.appearance());

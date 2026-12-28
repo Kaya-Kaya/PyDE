@@ -47,7 +47,11 @@ impl Workspace {
                 .debug_selector(|| var.name.clone())
                 .pl(indent)
                 .when(var.depth == 0, |line| {
-                    line.bg(cx.theme().secondary.opacity(0.55)).font_semibold()
+                    line.bg(crate::theme::panel_background(
+                        cx,
+                        cx.theme().secondary.opacity(0.55),
+                    ))
+                    .font_semibold()
                 })
                 .children(arrow)
                 .child(format!("{}{count}", var.name))
@@ -146,7 +150,7 @@ impl Workspace {
                     .flex()
                     .flex_shrink_0()
                     .py_1()
-                    .bg(cx.theme().secondary)
+                    .bg(crate::theme::panel_background(cx, cx.theme().secondary))
                     .child(cell("Name", 0.42))
                     .child(cell("Type", 0.22))
                     .child(cell("Value", 0.36)),

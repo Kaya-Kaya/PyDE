@@ -270,7 +270,7 @@ impl Workspace {
                 .gap_1()
                 .p_1()
                 .pl(cx.theme().font_size * 0.25 + self.edge_inset)
-                .bg(cx.theme().popover)
+                .bg(crate::theme::panel_background(cx, cx.theme().popover))
                 .border_b_1()
                 .border_color(cx.theme().border)
                 .on_action(cx.listener(|this, _: &NextMatch, _, cx| {
