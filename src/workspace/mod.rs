@@ -95,6 +95,7 @@ impl Workspace {
                     hard_tabs: false,
                 })
                 .line_number(true)
+                .scroll_beyond_last_line(Some(0))
                 .gutter_decorations_width(breakpoints::WIDTH + code_actions::WIDTH)
                 .default_value(document.saved.to_string())
         });

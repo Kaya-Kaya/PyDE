@@ -31,6 +31,10 @@ struct Palette {
     caret: Option<String>,
     list_border: Option<String>,
     boolean: Option<String>,
+    operator: Option<String>,
+    property: Option<String>,
+    variable: Option<String>,
+    active_gutter: Option<String>,
 }
 
 impl Palette {
@@ -74,11 +78,11 @@ impl Palette {
             "comment.doc": {"color": self.muted}, "constant": {"color": self.number},
             "constructor": {"color": self.r#type}, "embedded": {"color": self.text},
             "function": {"color": self.function}, "keyword": {"color": self.keyword},
-            "number": {"color": self.number}, "operator": {"color": self.blue},
-            "property": {"color": self.blue}, "punctuation": {"color": self.muted},
+            "number": {"color": self.number}, "operator": {"color": self.operator.as_ref().unwrap_or(&self.blue)},
+            "property": {"color": self.property.as_ref().unwrap_or(&self.blue)}, "punctuation": {"color": self.muted},
             "string": {"color": self.string}, "string.escape": {"color": self.function},
             "string.regex": {"color": self.r#type}, "string.special": {"color": self.red},
-            "type": {"color": self.r#type}, "variable": {"color": self.text},
+            "type": {"color": self.r#type}, "variable": {"color": self.variable.as_ref().unwrap_or(&self.text)},
             "variable.special": {"color": self.red}
         });
         let config = json!({
@@ -86,7 +90,7 @@ impl Palette {
             "highlight": {
                 "editor.background": self.base, "editor.foreground": self.text,
                 "editor.active_line.background": self.line.as_ref().unwrap_or(&self.overlay),
-                "editor.line_number": gutter, "editor.active_line_number": self.text,
+                "editor.line_number": gutter, "editor.active_line_number": self.active_gutter.as_ref().unwrap_or(&self.text),
                 "editor.invisible": self.border, "error": self.red, "warning": self.yellow,
                 "info": self.blue, "hint": self.purple, "syntax": syntax
             }

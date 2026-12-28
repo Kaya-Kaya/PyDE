@@ -161,6 +161,24 @@
       "keyword": "#cf222e", "function": "#6639ba", "string": "#0a3069", "number": "#0550ae", "type": "#953800"
     }
   },
+  "pink-candy": {
+    "dark": {
+      "name": "Pink Candy Dark",
+      "base": "#22222a", "surface": "#1e1d24", "overlay": "#2f2f37", "border": "#3d434f", "selection": "#392735",
+      "text": "#abb2bf", "muted": "#636d83", "accent": "#ff1277", "caret": "#ff1277", "line": "#ffffff07",
+      "red": "#ff1277", "yellow": "#e17615", "green": "#31a155", "blue": "#018acc", "purple": "#d177f5",
+      "keyword": "#f85eb4", "function": "#10b1fe", "string": "#f9c859", "number": "#ff6b66", "type": "#3fc56b", "boolean": "#15c9c5",
+      "operator": "#828da0", "property": "#b58e95", "variable": "#b9bfca", "active_gutter": "#ff1277"
+    },
+    "light": {
+      "name": "Pink Candy Light",
+      "base": "#fafbfc", "surface": "#f3f3f3", "overlay": "#ebeced", "border": "#cecece", "selection": "#fbe3ee",
+      "text": "#565869", "muted": "#adb1c2", "accent": "#ff1277", "caret": "#ff1277", "line": "#00000007",
+      "red": "#ff1277", "yellow": "#ff942f", "green": "#11c678", "blue": "#00b7e4", "purple": "#c75af3",
+      "keyword": "#f767bb", "function": "#09a1ed", "string": "#c69613", "number": "#ff5c57", "type": "#2dae58", "boolean": "#27b0ac",
+      "operator": "#777777", "property": "#a8759a", "active_gutter": "#ff1277"
+    }
+  },
   "nord": {
     "dark": {
       "name": "Nord",

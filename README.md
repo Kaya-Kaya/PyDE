@@ -71,6 +71,7 @@ and `dark` theme settings still work. Scroll the theme grid to see all families.
 | `ayu` | Mirage | Light |
 | `github` | Dark | Light |
 | `nord` | Nord | — |
+| `pink-candy` | Pink Candy Dark | Pink Candy Light |
 
 Pyde adapts the palettes in `assets/palettes.json` to editor and interface
 colors in `src/theme/palette.rs`. Include [the palette notices](THIRD_PARTY_NOTICES.md)

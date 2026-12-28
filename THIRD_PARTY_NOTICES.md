@@ -18,6 +18,7 @@ notices and MIT terms apply to the respective upstream materials.
 - [Ayu Mirage and Light](https://github.com/ayu-theme/ayu-colors) — Copyright (c) Konstantin Pschera <me@kons.ch> (kons.ch).
 - [GitHub Dark and Light](https://github.com/projekt0n/github-nvim-theme) — Copyright (c) 2021 projekt0n̅.
 - [Nord](https://github.com/nordtheme/nord) — Copyright (c) 2016-present Sven Greb <development@svengreb.de> (https://www.svengreb.de).
+- [Pink Candy](https://github.com/KubaP/vscode-pink-candy) — Copyright (c) 2022 KubaP.
 
 ## MIT License
 
