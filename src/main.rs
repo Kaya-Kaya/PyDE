@@ -29,12 +29,18 @@ fn main() -> anyhow::Result<()> {
             bind_keys(cx);
             settings::init(cx);
             let bounds = Bounds::centered(None, size(px(960.0), px(620.0)), cx);
+            #[cfg(target_os = "macos")]
+            let options = gpui_component::TitleBar::window_options();
+            #[cfg(not(target_os = "macos"))]
+            let options = WindowOptions::default();
             cx.open_window(
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
-                    ..Default::default()
+                    ..options
                 },
                 move |window, cx| {
+                    #[cfg(target_os = "macos")]
+                    window.set_window_title("Pyde");
                     theme::follow_system(window, cx);
                     let workspace = cx.new(|cx| Workspace::new(document, window, cx));
                     cx.new(|cx| Root::new(workspace, window, cx))

@@ -41,11 +41,15 @@ fn open(cx: &mut App) {
     }
     cx.global_mut::<SettingsWindow>().opening = true;
     let bounds = Bounds::centered(None, size(px(620.), px(400.)), cx);
+    #[cfg(target_os = "macos")]
+    let options = gpui_component::TitleBar::window_options();
+    #[cfg(not(target_os = "macos"))]
+    let options = WindowOptions::default();
     let task = cx.open_window(
         WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             is_resizable: false,
-            ..Default::default()
+            ..options
         },
         |window, cx| {
             crate::theme::follow_system(window, cx);
@@ -311,8 +315,9 @@ impl Render for SettingsView {
             Page::Editor => ("Editor", self.editor(cx).into_any_element()),
             Page::Shortcuts => ("Shortcuts", self.shortcuts(cx).into_any_element()),
         };
-        div()
-            .size_full()
+        let body = div()
+            .flex_1()
+            .min_h_0()
             .flex()
             .track_focus(&self.focus)
             .key_context("PydeSettings")
@@ -338,6 +343,10 @@ impl Render for SettingsView {
                             .text_color(theme.red)
                             .child(msg)
                     })),
-            )
+            );
+        let settings = div().size_full().flex().flex_col();
+        #[cfg(target_os = "macos")]
+        let settings = settings.child(crate::workspace::title_bar("Settings", cx));
+        settings.child(body)
     }
 }

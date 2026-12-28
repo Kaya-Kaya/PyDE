@@ -418,14 +418,33 @@ impl Workspace {
     }
 }
 
+#[cfg(target_os = "macos")]
+pub(crate) fn title_bar(title: &'static str, cx: &App) -> gpui_component::TitleBar {
+    gpui_component::TitleBar::new()
+        .px_0()
+        .bg(cx.theme().muted)
+        .border_color(cx.theme().border)
+        .child(
+            div()
+                .w_full()
+                .text_center()
+                .text_size(typography::INTERFACE)
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .child(title),
+        )
+}
+
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.edge_inset = Self::window_inset(window);
-        div()
+        let workspace = div()
             .size_full()
             .flex()
             .flex_col()
-            .on_action(cx.listener(Self::save))
+            .on_action(cx.listener(Self::save));
+        #[cfg(target_os = "macos")]
+        let workspace = workspace.child(title_bar("Pyde", cx));
+        workspace
             .child(div().flex_1().min_h_0().child(self.panes(cx)))
             .child(
                 div()
