@@ -15,7 +15,7 @@ fn gutter_row(editor: &EditorState, position: Point<Pixels>) -> Option<usize> {
         InputHitArea::Gutter {
             column: Some(GutterColumn::Decorations),
             ..
-        } if !hit.spacer => hit.row,
+        } if !hit.spacer && position.x < editor.row_bounds(hit.row?)?.left() + DOT_SIZE => hit.row,
         _ => None,
     }
 }

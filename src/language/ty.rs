@@ -17,7 +17,7 @@ struct Request {
     method: &'static str,
     target_uri: Option<String>,
     text: Rope,
-    position: Option<Position>,
+    params: Value,
     reply: channel::Sender<Result<Value>>,
 }
 
@@ -73,13 +73,27 @@ impl Ty {
         position: Option<Position>,
         target_uri: Option<String>,
     ) -> Result<T> {
+        let mut params = json!({});
+        if let Some(position) = position {
+            params["position"] = json!(position);
+        }
+        self.send_request(method, text, target_uri, params).await
+    }
+
+    pub(super) async fn send_request<T: DeserializeOwned>(
+        &self,
+        method: &'static str,
+        text: Rope,
+        target_uri: Option<String>,
+        params: Value,
+    ) -> Result<T> {
         let (reply, response) = channel::bounded(1);
         self.requests
             .try_send(Request {
                 method,
                 target_uri,
                 text,
-                position,
+                params,
                 reply,
             })
             .map_err(|_| anyhow::anyhow!("ty unavailable"))?;
@@ -112,10 +126,8 @@ async fn serve(root: Url, uri: String, requests: channel::Receiver<Request>) -> 
                 .await?;
         }
         let target = request.target_uri.as_deref().unwrap_or(&uri);
-        let mut params = json!({"textDocument":{"uri":target}});
-        if let Some(position) = request.position {
-            params["position"] = json!(position);
-        }
+        let mut params = request.params;
+        params["textDocument"] = json!({"uri":target});
         let response = server.call(request.method, params).await?;
         let _ = request.reply.try_send(response);
     }
@@ -167,6 +179,7 @@ impl Server {
             "capabilities":{
                 "general":{"positionEncodings":["utf-32"]},
                 "textDocument":{
+                    "codeAction":{"codeActionLiteralSupport":{"codeActionKind":{"valueSet":["quickfix"]}}},
                     "diagnostic":{},"hover":{"contentFormat":["markdown","plaintext"]},
                     "signatureHelp":{"signatureInformation":{"documentationFormat":["plaintext","markdown"],"parameterInformation":{"labelOffsetSupport":true},"activeParameterSupport":true}}
                 }

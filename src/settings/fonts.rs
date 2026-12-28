@@ -195,7 +195,7 @@ impl FontControls {
                 .w_full()
                 .child(div().w(px(124.)).flex_shrink_0().child(label))
                 .child(
-                    div().w(px(194.)).flex_shrink_0().child(
+                    div().flex_1().min_w_0().child(
                         Select::new(family)
                             .small()
                             .w_full()
@@ -204,10 +204,10 @@ impl FontControls {
                     ),
                 )
                 .child(
-                    div().w(px(64.)).flex_shrink_0().child(
+                    div().w(cx.theme().font_size * 4.).flex_shrink_0().child(
                         Select::new(size)
                             .small()
-                            .w(px(64.))
+                            .w_full()
                             .menu_max_h(px(156.))
                             .accessibility_label(format!("{label} size")),
                     ),

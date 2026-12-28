@@ -1,7 +1,8 @@
 use std::{io::ErrorKind, path::Path, process::Stdio};
 
+use super::actions::Fix;
 use anyhow::{Result, ensure};
-use lsp_types::{Diagnostic, DiagnosticSeverity, NumberOrString, Position, Range};
+use lsp_types::{Diagnostic, DiagnosticSeverity, NumberOrString, Position, Range, TextEdit};
 use serde::Deserialize;
 use smol::{future, io::AsyncWriteExt, process::Command};
 
@@ -24,6 +25,50 @@ struct Finding {
     message: String,
     location: Location,
     end_location: Location,
+    fix: Option<Suggestion>,
+    noqa_row: Option<usize>,
+}
+
+#[derive(Deserialize)]
+struct Suggestion {
+    message: Option<String>,
+    applicability: String,
+    edits: Vec<Edit>,
+}
+
+#[derive(Deserialize)]
+struct Edit {
+    location: Location,
+    end_location: Location,
+    content: String,
+}
+
+fn suppression(
+    line: &str,
+    row: usize,
+    code: &str,
+    tree: &impl std::ops::Deref<Target = Option<tree_sitter::Tree>>,
+) -> Option<TextEdit> {
+    let line = line.trim_end();
+    if line.ends_with('\\') {
+        return None;
+    }
+    let lower = line.to_ascii_lowercase();
+    let directive = lower.rfind("# noqa:").filter(|&column| {
+        // A quoted '# noqa:' is program text, not an existing directive.
+        let point = tree_sitter::Point::new(row, column);
+        tree.as_ref()
+            .and_then(|t| t.root_node().descendant_for_point_range(point, point))
+            .is_some_and(|node| node.kind() == "comment")
+    });
+    let (offset, addition) = if let Some(column) = directive {
+        // Insert before any existing codes or trailing explanation.
+        (column + "# noqa:".len(), format!(" {code},"))
+    } else {
+        (line.len(), format!("  # noqa: {code}"))
+    };
+    let pos = Position::new(row as u32, line[..offset].chars().count() as u32);
+    Some(TextEdit::new(Range::new(pos, pos), addition))
 }
 
 async fn run(args: &[&str], path: &Path, source: &str) -> Result<std::process::Output> {
@@ -83,14 +128,17 @@ pub(crate) async fn format(
     Ok(formatted.replace("\r\n", "\n"))
 }
 
-pub async fn check(path: Option<&Path>, source: &str) -> Result<Vec<Diagnostic>> {
+pub(super) async fn check(
+    path: Option<&Path>,
+    source: &str,
+) -> Result<(Vec<Diagnostic>, Vec<Fix>)> {
     let output = run(
         &[
             "check",
             "--no-cache",
             "--no-fix",
             "--output-format=json",
-            "--extend-select=A,B,E501,F401,F841",
+            "--extend-select=A,B,E501,F401,F841,I001",
         ],
         path.unwrap_or_else(|| Path::new("untitled.py")),
         source,
@@ -103,16 +151,63 @@ pub async fn check(path: Option<&Path>, source: &str) -> Result<Vec<Diagnostic>>
         String::from_utf8_lossy(&output.stderr)
     );
     let findings: Vec<Finding> = serde_json::from_slice(&output.stdout)?;
-    Ok(findings
+    let lines: Vec<_> = source.lines().collect();
+    let tree = std::cell::LazyCell::new(|| {
+        let mut parser = tree_sitter::Parser::new();
+        parser
+            .set_language(&tree_sitter_python::LANGUAGE.into())
+            .ok()?;
+        parser.parse(source, None)
+    });
+    let mut fixes = Vec::new();
+    let diagnostics = findings
         .into_iter()
         .map(|finding| {
             let code = finding.code.unwrap_or_else(|| "invalid-syntax".into());
+            let range = Range::new(finding.location.position(), finding.end_location.position());
+            if let Some(fix) = finding.fix
+                && !fix.edits.is_empty()
+            {
+                let safe = fix.applicability == "safe";
+                let message = fix.message.unwrap_or_else(|| finding.message.clone());
+                fixes.push(Fix {
+                    range,
+                    title: if safe {
+                        format!("{message} ({code})")
+                    } else {
+                        format!("Unsafe: {message} ({code})")
+                    },
+                    preferred: safe,
+                    edits: fix
+                        .edits
+                        .into_iter()
+                        .map(|edit| {
+                            TextEdit::new(
+                                Range::new(edit.location.position(), edit.end_location.position()),
+                                edit.content,
+                            )
+                        })
+                        .collect(),
+                });
+            }
+            if !matches!(code.as_str(), "invalid-syntax" | "E999")
+                && let Some(row) = finding.noqa_row.and_then(|n| n.checked_sub(1))
+                && let Some(line) = lines.get(row)
+                && let Some(edit) = suppression(line, row, &code, &tree)
+            {
+                fixes.push(Fix {
+                    range,
+                    title: format!("Ignore {code}"),
+                    preferred: false,
+                    edits: vec![edit],
+                });
+            }
             let severity = match code.as_str() {
                 "invalid-syntax" | "E999" | "F821" | "F823" => DiagnosticSeverity::ERROR,
                 _ => DiagnosticSeverity::WARNING,
             };
             Diagnostic {
-                range: Range::new(finding.location.position(), finding.end_location.position()),
+                range,
                 severity: Some(severity),
                 source: Some("Ruff".into()),
                 code: Some(NumberOrString::String(code)),
@@ -120,7 +215,8 @@ pub async fn check(path: Option<&Path>, source: &str) -> Result<Vec<Diagnostic>>
                 ..Default::default()
             }
         })
-        .collect())
+        .collect();
+    Ok((diagnostics, fixes))
 }
 
 fn code(d: &Diagnostic) -> Option<&str> {

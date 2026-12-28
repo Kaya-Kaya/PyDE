@@ -21,7 +21,8 @@ apply immediately and save automatically. **Cmd+W** closes Settings.
 Below the theme grid in **Appearance**, search installed fonts for **Editor font**
 and **Interface font**. Choose **Default** to restore the platform font. Sizes
 are independent: the editor defaults to 13 px (8–36), the interface to 14 px
-(11–18). Secondary text follows the interface size. Choices apply immediately
+(11–18). Completion menus, tooltips, controls, and secondary text follow the
+interface size. Choices apply immediately
 and are saved as `editor_font`, `interface_font`, `editor_font_size`, and
 `interface_font_size`. Missing fonts fall back to the platform defaults.
 
@@ -87,7 +88,12 @@ If the server is unavailable, the editor still works and shows its status below.
 Pyde also runs `ruff check` on the unsaved buffer after a short typing pause.
 It uses `ruff` on `PATH` or `uvx ruff==0.17.8` (downloaded on first use).
 Ruff checks for unused imports and locals, shadowed built-ins, suspicious code,
-and long lines. It uses the file path for configuration and applies no fixes.
+long lines, and unsorted imports. It uses the file path for configuration.
+Click the gutter lightbulb or press **⌘.** (**Ctrl+.** on other platforms)
+to see code actions for the current line or selection. These include ty quick
+fixes, removing unused imports, organizing an import block, and suppressing
+a specific diagnostic. Ruff fixes marked **unsafe** can change behavior.
+Choose a fix to apply it as one undoable edit in the unsaved buffer.
 The Diagnostics panel shows severity, location, and message. The status bar
 counts errors, warnings, and informational diagnostics. Click a counter to
 hide or show that severity in the panel. All three start enabled. Hidden

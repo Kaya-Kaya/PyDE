@@ -113,6 +113,60 @@ fn definition_click_does_not_drag_back_to_the_call(cx: &mut gpui::TestAppContext
 }
 
 #[gpui::test]
+fn gutter_and_shortcut_offer_an_undoable_fix(cx: &mut gpui::TestAppContext) {
+    cx.update(gpui_component::init);
+    let source = "import os\nprint('😀')";
+    let (view, cx) = cx.add_window_view(|window, cx| {
+        let mut w = Workspace::with_document(Document::default(), window, cx);
+        w.actions = std::rc::Rc::new(crate::language::Actions::with_test_fix(source.into()));
+        w.editor.update(cx, |e, cx| {
+            e.set_value(source, window, cx);
+            e.set_selected_range(2..2, cx);
+            e.lsp_mut().code_action_providers = vec![w.actions.clone()];
+        });
+        w
+    });
+    let editor = view.read_with(cx, |w, _| w.editor.clone());
+    cx.run_until_parked();
+    let bulb = cx.debug_bounds("code-actions").unwrap().center();
+    cx.simulate_click(bulb, Default::default());
+    cx.run_until_parked();
+    assert!(view.read_with(cx, |w, cx| w.breakpoint_lines(cx).is_empty()));
+    let initial = cx.debug_bounds("action-menu").unwrap();
+    cx.update(|_, cx| {
+        cx.global_mut::<crate::settings::Settings>()
+            .interface_font_size = 18;
+        cx.refresh_windows();
+    });
+    cx.run_until_parked();
+    let larger = cx.debug_bounds("action-menu").unwrap();
+    assert!(larger.size.width > initial.size.width && larger.size.height > initial.size.height);
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("action-menu").is_none());
+    cx.simulate_keystrokes(if cfg!(target_os = "macos") {
+        "cmd-."
+    } else {
+        "ctrl-."
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("action-menu").is_some());
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert_eq!(
+        editor.read_with(cx, |e, _| e.text().to_string()),
+        "print('😀')"
+    );
+    cx.simulate_keystrokes(if cfg!(target_os = "macos") {
+        "cmd-z"
+    } else {
+        "ctrl-z"
+    });
+    cx.run_until_parked();
+    assert_eq!(editor.read_with(cx, |e, _| e.text().to_string()), source);
+}
+
+#[gpui::test]
 fn gutter_click_toggles_breakpoint_and_tracks_insertions(cx: &mut gpui::TestAppContext) {
     use gpui::{MouseButton::Left, point};
     cx.update(gpui_component::init);

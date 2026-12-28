@@ -1,4 +1,8 @@
-use super::{Ty, ruff};
+use super::{
+    Ty,
+    actions::{Fix, ty_fixes},
+    ruff,
+};
 use gpui_component::input::Rope;
 use lsp_types::{Diagnostic, DiagnosticSeverity};
 use serde::Deserialize;
@@ -21,7 +25,7 @@ pub(crate) async fn collect(
     client: Option<&Ty>,
     path: Option<&Path>,
     text: &Rope,
-) -> (Vec<Diagnostic>, DiagnosticStatus) {
+) -> (Vec<Diagnostic>, DiagnosticStatus, Vec<Fix>) {
     // Spawn from the UI thread: macOS dispatch workers mask SIGCHLD,
     // which can leave uvx waiting forever after Ruff exits.
     let source = text.to_string();
@@ -31,23 +35,28 @@ pub(crate) async fn collect(
     });
     let report = async {
         let client = client.ok_or_else(|| anyhow::anyhow!("Invalid project path"))?;
-        client
+        let report = client
             .request::<Report>("textDocument/diagnostic", text.clone(), None)
+            .await?;
+        let fixes = ty_fixes(client, text, &report.items)
             .await
+            .unwrap_or_else(|err| {
+                eprintln!("ty code actions: {err:#}");
+                vec![]
+            });
+        Ok((report.items, fixes))
     };
     let (report, lint) = smol::future::zip(report, lint).await;
     let mut status = Vec::new();
     let mut fallback = |name, err: anyhow::Error| {
         eprintln!("{name}: {err:#}");
         status.push(format!("{name} unavailable"));
-        Vec::new()
+        (Vec::new(), Vec::new())
     };
-    let mut items = ruff::merge(
-        report
-            .map(|r| r.items)
-            .unwrap_or_else(|err| fallback("ty", err)),
-        lint.unwrap_or_else(|err| fallback("Ruff", err)),
-    );
+    let (types, mut fixes) = report.unwrap_or_else(|err| fallback("ty", err));
+    let (lint, lint_fixes) = lint.unwrap_or_else(|err| fallback("Ruff", err));
+    let mut items = ruff::merge(types, lint);
+    fixes.extend(lint_fixes);
     deduplicate(&mut items);
     let count = |severity| {
         items
@@ -61,7 +70,7 @@ pub(crate) async fn collect(
         warnings: count(DiagnosticSeverity::WARNING),
         info: count(DiagnosticSeverity::INFORMATION),
     };
-    (items, status)
+    (items, status, fixes)
 }
 
 fn deduplicate(items: &mut Vec<Diagnostic>) {

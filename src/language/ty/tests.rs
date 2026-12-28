@@ -165,8 +165,37 @@ fn python_session() -> Result<()> {
         let report: Report = client
             .request("textDocument/diagnostic", Rope::from(source), None)
             .await?;
-        let lint = ruff::check(None, source).await?;
+        let (lint, fixes) = ruff::check(None, source).await?;
+        assert!(
+            fixes
+                .iter()
+                .any(|f| f.preferred && f.title.contains("F401") && f.edits[0].new_text.is_empty())
+        );
+        let ty_fixes =
+            crate::language::actions::ty_fixes(&client, &Rope::from(source), &report.items).await?;
+        assert!(
+            ty_fixes.iter().any(|f| f.range.start.line == 5
+                && f.edits[0]
+                    .new_text
+                    .contains("ty: ignore[unresolved-reference]")),
+            "{ty_fixes:?}"
+        );
         let items = ruff::merge(report.items, lint);
+        let (_, actions) = ruff::check(None, "import sys\nimport os\nprint('😀 # noqa: E501', missing)\nprint(other)  # noqa: E501\n").await?;
+        assert!(actions.iter().any(|f| f.title.contains("Organize imports")
+            && f.edits[0].new_text.starts_with("import os\nimport sys")));
+        let ignores: Vec<_> = actions
+            .iter()
+            .filter(|f| f.title == "Ignore F821")
+            .map(|f| &f.edits[0])
+            .collect();
+        assert_eq!(ignores.len(), 2);
+        assert_eq!(ignores[0].new_text, "  # noqa: F821");
+        assert_eq!(
+            ignores[0].range.start.character,
+            "print('😀 # noqa: E501', missing)".chars().count() as u32
+        );
+        assert_eq!(ignores[1].new_text, " F821,");
         let codes: Vec<_> = items.iter().map(|d| (d.code.clone(), d.severity)).collect();
         use lsp_types::{DiagnosticSeverity as Severity, NumberOrString::String as Code};
         assert_eq!(

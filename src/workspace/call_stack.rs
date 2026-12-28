@@ -99,7 +99,7 @@ impl Workspace {
             .ghost()
             .compact()
             .w_full()
-            .h(px(26.))
+            .h(typography::secondary(cx) * 1.5 + px(8.))
             .debug_selector(|| "frame-selector".into())
             .tooltip(format!("{} · {}", current.name, current.location))
             .child(current.row(cx).child(Icon::Down.at(10.)));

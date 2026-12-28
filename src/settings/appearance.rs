@@ -162,8 +162,9 @@ impl SettingsView {
         cx: &Context<Self>,
     ) -> impl IntoElement {
         let cell = div()
-            .w(px(62.))
-            .h(px(24.))
+            .w(cx.theme().font_size * 4.25)
+            .flex_shrink_0()
+            .h_6()
             .flex()
             .items_center()
             .justify_end();
@@ -187,7 +188,7 @@ impl SettingsView {
                 .child(
                     Input::new(&self.slider_input)
                         .small()
-                        .w(px(42.))
+                        .w(cx.theme().font_size * 2.75)
                         .aria_label(label),
                 )
                 .child(unit.trim().to_owned())
@@ -371,12 +372,12 @@ impl SettingsView {
                 .child(self.slider_value(label, state, unit, cx))
         };
         let row = |title: &'static str| {
-            div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap_3()
-                .child(div().w(px(108.)).flex_shrink_0().child(title))
+            div().flex().items_center().justify_between().gap_3().child(
+                div()
+                    .w(cx.theme().font_size * 6.75)
+                    .flex_shrink_0()
+                    .child(title),
+            )
         };
         div()
             .flex()

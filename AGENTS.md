@@ -25,6 +25,10 @@ anything outside that scope, including substituting a different design change.
 
 ## Extending the project
 
+- Use predefined colors from `cx.theme()` throughout the UI. Use the font
+  sizes from `src/workspace/typography.rs` (`editor`, `interface`, or
+  `secondary`) for all text, including menus and popups. Avoid hardcoded
+  colors and font sizes so the UI follows the user's theme and font settings.
 - For inline value edits, double-click to edit and select the current value.
   Enter commits; Escape, focus loss, or clicking outside cancels without saving.
   Let the same outside click perform its intended action. For sliders, edit

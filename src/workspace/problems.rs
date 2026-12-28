@@ -30,7 +30,7 @@ fn message_parts(message: &str) -> (&str, Vec<String>) {
     (summary, details)
 }
 
-fn diagnostic_message(
+pub(super) fn diagnostic_message(
     id: impl Into<gpui::ElementId>,
     message: &str,
     cx: &gpui::App,
@@ -438,13 +438,17 @@ impl Workspace {
         let text = self.editor.read(cx).text().clone();
         self.diagnostics_task = cx.spawn(async move |this, cx| {
             smol::Timer::after(Duration::from_millis(180)).await;
-            let (items, status) =
+            let (items, status, fixes) =
                 collect_diagnostics(client.as_deref(), path.as_deref(), &text).await;
             let _ = this.update(cx, |this, cx| {
                 if this.editor.read(cx).text() != &text {
                     return;
                 }
                 this.status = status;
+                this.actions = std::rc::Rc::new(this.actions.refreshed(text, fixes));
+                this.editor.update(cx, |editor, _| {
+                    editor.lsp_mut().code_action_providers = vec![this.actions.clone()];
+                });
                 this.set_problems(items, cx);
             });
         });

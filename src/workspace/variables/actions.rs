@@ -161,7 +161,7 @@ impl Workspace {
             .aria_label("Edit Value")
             .w(relative(0.36))
             .min_w_0()
-            .h(px(21.))
+            .h(typography::secondary(cx) * 1.5 + px(3.))
             .flex()
             .px_1()
             .bg(cx.theme().background)

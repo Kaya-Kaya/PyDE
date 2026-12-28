@@ -128,7 +128,7 @@ impl Workspace {
     }
 
     fn transcript(&self, cx: &Context<Self>) -> impl IntoElement {
-        let line_height = px(21.);
+        let line_height = super::typography::interface(cx) * 1.5;
         let output = div()
             .id("python-output")
             .track_scroll(&self.output_scroll)

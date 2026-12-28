@@ -97,6 +97,7 @@ impl ColorTheme {
         Theme::update(cx, |current| {
             current.apply_config(&config);
             if let (Some((editor, interface)), Some(s)) = (fonts, &settings) {
+                current.font_size = crate::workspace::typography::component_base(s);
                 current.mono_font_family = editor;
                 current.font_family = interface;
                 current.mono_font_size = gpui::px(s.editor_font_size as f32);

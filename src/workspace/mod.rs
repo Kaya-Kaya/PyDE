@@ -1,6 +1,7 @@
 //! Window state, editor subscriptions and top-level layout.
 mod breakpoints;
 mod call_stack;
+mod code_actions;
 mod execution_line;
 mod files;
 mod hover_popup;
@@ -24,7 +25,7 @@ use crate::{
 };
 use gpui::{
     App, AppContext, Context, Entity, InteractiveElement, IntoElement, KeyBinding, ParentElement,
-    Pixels, Render, ScrollHandle, SharedString, Styled, Task, Window, div, px, relative,
+    Pixels, Render, ScrollHandle, SharedString, Styled, Task, Window, div, px,
 };
 use gpui_component::ActiveTheme;
 use gpui_component::highlighter::DiagnosticSet;
@@ -43,6 +44,8 @@ gpui::actions!(pyde, [Save, ToggleComment, MoveLinesUp, MoveLinesDown]);
 pub(crate) struct Workspace {
     edge_inset: Pixels,
     editor: Entity<EditorState>,
+    actions: Rc<crate::language::Actions>,
+    action_menu: Option<code_actions::Menu>,
     search: search::SearchBar,
     snippet: Option<Session>,
     method_name: Rc<std::cell::Cell<Option<usize>>>,
@@ -92,11 +95,12 @@ impl Workspace {
                     hard_tabs: false,
                 })
                 .line_number(true)
-                .gutter_decorations_width(breakpoints::WIDTH)
+                .gutter_decorations_width(breakpoints::WIDTH + code_actions::WIDTH)
                 .default_value(document.saved.to_string())
         });
         let method_name = Rc::new(std::cell::Cell::new(None));
         let (problem_highlight, hint_fades, breakpoints) = editor.update(cx, |editor, cx| {
+            editor.lsp_mut().completion_menu.max_width = typography::completion_width(cx);
             editor.lsp_mut().completion_provider = Some(Rc::new(Completions {
                 client: None,
                 tab: editor.indent_tab_size(),
@@ -112,6 +116,13 @@ impl Workspace {
         Self::track_snippets(&editor, window, cx);
         cx.observe_global::<crate::settings::Settings>(|this, cx| {
             let width = cx.global::<crate::settings::Settings>().tab_size();
+            let menu_width = typography::completion_width(cx);
+            if this.editor.read(cx).lsp().completion_menu.max_width != menu_width {
+                this.editor.update(cx, |editor, cx| {
+                    editor.lsp_mut().completion_menu.max_width = menu_width;
+                    cx.notify();
+                });
+            }
             if this.editor.read(cx).indent_tab_size().tab_size != width {
                 this.editor.update(cx, |editor, cx| {
                     let tab = gpui_component::input::TabSize {
@@ -131,9 +142,12 @@ impl Workspace {
         .detach();
         let search = search::SearchBar::new(&editor, window, cx);
         Self::track_hover(&editor, cx);
+        Self::track_actions(&editor, cx);
         Self {
             edge_inset: Pixels::ZERO,
             editor,
+            actions: Default::default(),
+            action_menu: None,
             search,
             snippet: None,
             method_name,
@@ -228,6 +242,7 @@ impl Workspace {
             let next = editor.read(cx).cursor();
             if next != cursor {
                 cursor = next;
+                cx.notify();
                 if let Some(client) = this.client.clone() {
                     this.signature_help(&client, cx);
                 }
@@ -296,6 +311,11 @@ impl Workspace {
                     .update(cx, |editor, cx| toggle_comment(editor, window, cx));
             }))
             .capture_action(cx.listener(|this, _: &Escape, _, cx| {
+                if this.action_menu.take().is_some() {
+                    cx.stop_propagation();
+                    cx.notify();
+                    return;
+                }
                 this.close_search(cx);
                 this.dismiss_hover(cx);
                 this.snippet = None;
@@ -307,7 +327,24 @@ impl Workspace {
             .capture_action(cx.listener(|this, _: &Backspace, _, cx| {
                 this.editor.update(cx, select_soft_indent);
             }))
+            .capture_action(
+                cx.listener(|this, _: &gpui_component::input::MoveUp, _, cx| {
+                    this.move_action(false, cx)
+                }),
+            )
+            .capture_action(
+                cx.listener(|this, _: &gpui_component::input::MoveDown, _, cx| {
+                    this.move_action(true, cx)
+                }),
+            )
             .capture_action(cx.listener(|this, action: &Enter, window, cx| {
+                if !action.secondary
+                    && let Some(menu) = &this.action_menu
+                {
+                    cx.stop_propagation();
+                    this.choose_action(menu.selected, window, cx);
+                    return;
+                }
                 if !action.secondary
                     && this.editor.update(cx, |editor, cx| {
                         crate::editor::split_before_block(editor, window, cx)
@@ -337,14 +374,23 @@ impl Workspace {
             .child(
                 Editor::new(&self.editor)
                     .text_size(typography::editor(cx))
-                    .h(relative(1.))
+                    .h(gpui::relative(1.))
                     .appearance(false),
             )
             .children(self.execution_highlight(cx))
             .children(self.exception_message())
             .child(self.problem_tracker(cx))
             .child(self.breakpoint_gutter(cx))
-            .children((!self.signature.label.is_empty()).then(|| self.signature_popup()))
+            .children(self.code_action_button(cx))
+            .children(
+                self.action_menu
+                    .as_ref()
+                    .map(|menu| menu.popup(self.editor.clone(), cx)),
+            )
+            .children(
+                (self.action_menu.is_none() && !self.signature.label.is_empty())
+                    .then(|| self.signature_popup()),
+            )
             .children(
                 self.hover
                     .as_ref()
@@ -439,6 +485,7 @@ impl Render for Workspace {
         self.edge_inset = Self::window_inset(window);
         let workspace = div()
             .size_full()
+            .text_size(typography::interface(cx))
             .flex()
             .flex_col()
             .on_action(cx.listener(Self::save));

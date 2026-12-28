@@ -1,4 +1,5 @@
 //! Python language services and their GPUI adapters.
+mod actions;
 mod completions;
 mod diagnostics;
 mod docstring;
@@ -8,6 +9,7 @@ mod ruff;
 mod signature;
 mod ty;
 
+pub(crate) use actions::Actions;
 #[cfg(test)]
 pub(crate) use completions::replace_prefix;
 pub(crate) use completions::{Completions, method_receiver};
