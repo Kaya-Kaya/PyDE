@@ -88,6 +88,7 @@ impl Workspace {
 
     fn select_stop(&mut self, cx: &mut Context<Self>) {
         let Some(session) = &self.snippet else { return };
+        self.completion = None;
         self.editor.update(cx, |editor, cx| {
             editor.dismiss_completion_overlay(cx);
             editor.set_selections(

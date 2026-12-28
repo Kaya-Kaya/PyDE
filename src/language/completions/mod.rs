@@ -70,6 +70,41 @@ pub(crate) struct Completions {
     pub method_name: std::rc::Rc<std::cell::Cell<Option<usize>>>,
 }
 
+// Some overloads (notably print) have hover docs but no completion docs.
+// Resolve only the selected identifier against a private copy of the buffer.
+impl Ty {
+    pub(crate) async fn completion_docs(
+        &self,
+        text: Rope,
+        cursor: usize,
+        name: String,
+    ) -> Option<String> {
+        if name.is_empty() || !name.chars().all(|c| c.is_alphanumeric() || c == '_') {
+            return None;
+        }
+        let start = cursor
+            - text
+                .chars_at(cursor)
+                .reversed()
+                .take_while(|c| c.is_alphanumeric() || *c == '_')
+                .map(char::len_utf8)
+                .sum::<usize>();
+        let end = cursor
+            + text
+                .chars_at(cursor)
+                .take_while(|c| c.is_alphanumeric() || *c == '_')
+                .map(char::len_utf8)
+                .sum::<usize>();
+        let mut source = text.to_string();
+        source.replace_range(start..end, &name);
+        let hover = self
+            .documented_hover(Rope::from(source.as_str()), start)
+            .await
+            .ok()??;
+        super::hover::hover_docs(&hover).map(str::to_owned)
+    }
+}
+
 pub(super) async fn method_items(
     text: &Rope,
     offset: usize,

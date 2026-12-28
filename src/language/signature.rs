@@ -1,7 +1,7 @@
 //! Use ty's whole-call overload selection and highlight its active parameter.
 use super::{Ty, hover::hover_docs};
 use gpui_component::input::{Rope, RopeExt};
-use lsp_types::{Documentation, MarkupKind, ParameterLabel, SignatureHelp};
+use lsp_types::{ParameterLabel, SignatureHelp};
 
 #[derive(Default, PartialEq)]
 pub(crate) struct Signature {
@@ -60,14 +60,7 @@ impl Signature {
         let documentation = sig
             .documentation
             .as_ref()
-            .map(|docs| match docs {
-                Documentation::String(text) => super::docstring::markdown(text),
-                Documentation::MarkupContent(markup) if markup.kind == MarkupKind::Markdown => {
-                    markup.value.clone()
-                }
-                Documentation::MarkupContent(markup) => super::docstring::markdown(&markup.value),
-            })
-            .filter(|docs| !docs.trim().is_empty());
+            .and_then(super::docstring::documentation_markdown);
         Some(Self {
             label: sig.label.clone(),
             active,

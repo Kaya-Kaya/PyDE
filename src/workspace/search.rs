@@ -66,6 +66,7 @@ impl Workspace {
         let insensitive = state.search_session().case_insensitive;
         let replace = replace && state.is_replaceable();
         self.dismiss_hover(cx);
+        self.completion = None;
         self.editor.update(cx, |e, cx| {
             e.dismiss_completion_overlay(cx);
             e.set_search_replace_mode(replace, cx);

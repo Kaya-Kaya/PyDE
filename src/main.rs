@@ -22,6 +22,7 @@ fn main() -> anyhow::Result<()> {
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(move |cx: &mut App| {
             gpui_component::init(cx);
+            language::init_syntax();
             icons::init(cx);
             let settings = settings::Settings::load();
             cx.set_global(settings.clone());

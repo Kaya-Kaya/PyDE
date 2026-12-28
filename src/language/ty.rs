@@ -181,6 +181,7 @@ impl Server {
                 "textDocument":{
                     "codeAction":{"codeActionLiteralSupport":{"codeActionKind":{"valueSet":["quickfix"]}}},
                     "diagnostic":{},"hover":{"contentFormat":["markdown","plaintext"]},
+                    "completion":{"completionItem":{"documentationFormat":["markdown","plaintext"]}},
                     "signatureHelp":{"signatureInformation":{"documentationFormat":["plaintext","markdown"],"parameterInformation":{"labelOffsetSupport":true},"activeParameterSupport":true}}
                 }
             }

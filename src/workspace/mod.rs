@@ -2,6 +2,7 @@
 mod breakpoints;
 mod call_stack;
 mod code_actions;
+mod completion_popup;
 mod execution_line;
 mod files;
 mod hover_popup;
@@ -46,6 +47,7 @@ pub(crate) struct Workspace {
     editor: Entity<EditorState>,
     actions: Rc<crate::language::Actions>,
     action_menu: Option<code_actions::Menu>,
+    completion: Option<completion_popup::Menu>,
     search: search::SearchBar,
     snippet: Option<Session>,
     method_name: Rc<std::cell::Cell<Option<usize>>>,
@@ -144,11 +146,13 @@ impl Workspace {
         let search = search::SearchBar::new(&editor, window, cx);
         Self::track_hover(&editor, cx);
         Self::track_actions(&editor, cx);
+        Self::track_completions(&editor, cx);
         Self {
             edge_inset: Pixels::ZERO,
             editor,
             actions: Default::default(),
             action_menu: None,
+            completion: None,
             search,
             snippet: None,
             method_name,
@@ -312,6 +316,11 @@ impl Workspace {
                     .update(cx, |editor, cx| toggle_comment(editor, window, cx));
             }))
             .capture_action(cx.listener(|this, _: &Escape, _, cx| {
+                if this.completion.take().is_some() {
+                    cx.stop_propagation();
+                    cx.notify();
+                    return;
+                }
                 if this.action_menu.take().is_some() {
                     cx.stop_propagation();
                     cx.notify();
@@ -330,15 +339,26 @@ impl Workspace {
             }))
             .capture_action(
                 cx.listener(|this, _: &gpui_component::input::MoveUp, _, cx| {
-                    this.move_action(false, cx)
+                    if !this.move_completion(false, cx) {
+                        this.move_action(false, cx)
+                    }
                 }),
             )
             .capture_action(
                 cx.listener(|this, _: &gpui_component::input::MoveDown, _, cx| {
-                    this.move_action(true, cx)
+                    if !this.move_completion(true, cx) {
+                        this.move_action(true, cx)
+                    }
                 }),
             )
             .capture_action(cx.listener(|this, action: &Enter, window, cx| {
+                if !action.secondary
+                    && let Some(menu) = &this.completion
+                {
+                    cx.stop_propagation();
+                    this.choose_completion(menu.selected, window, cx);
+                    return;
+                }
                 if !action.secondary
                     && let Some(menu) = &this.action_menu
                 {
@@ -358,7 +378,7 @@ impl Workspace {
                 this.navigate_snippet(true, cx);
             }))
             .capture_action(cx.listener(|this, _: &IndentInline, window, cx| {
-                let menu = this.editor.read(cx).completion_menu_state().open;
+                let menu = this.completion.is_some();
                 if menu && (this.method_name.get().is_some() || !this.navigate_snippet(false, cx)) {
                     cx.stop_propagation();
                     window.dispatch_action(
@@ -384,13 +404,20 @@ impl Workspace {
             .child(self.breakpoint_gutter(cx))
             .children(self.code_action_button(cx))
             .children(
+                self.completion
+                    .as_ref()
+                    .map(|menu| menu.popup(self.editor.clone(), cx)),
+            )
+            .children(
                 self.action_menu
                     .as_ref()
                     .map(|menu| menu.popup(self.editor.clone(), cx)),
             )
             .children(
-                (self.action_menu.is_none() && !self.signature.label.is_empty())
-                    .then(|| self.signature_popup()),
+                (self.completion.is_none()
+                    && self.action_menu.is_none()
+                    && !self.signature.label.is_empty())
+                .then(|| self.signature_popup()),
             )
             .children(
                 self.hover

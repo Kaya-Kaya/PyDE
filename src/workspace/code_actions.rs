@@ -110,6 +110,7 @@ impl Workspace {
             let state = editor.read(cx);
             let menu = state.code_action_menu_state();
             if menu.open && !menu.items.is_empty() {
+                this.completion = None;
                 this.action_menu = Some(Menu {
                     items: menu.items.clone(),
                     selected: 0,

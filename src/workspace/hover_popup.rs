@@ -26,7 +26,7 @@ pub(super) fn documentation(markdown: SharedString, cx: &gpui::App) -> impl Into
         .child(markdown_view("docstring", markdown, cx))
 }
 
-fn markdown_view(id: &'static str, markdown: SharedString, cx: &gpui::App) -> TextView {
+pub(super) fn markdown_view(id: &'static str, markdown: SharedString, cx: &gpui::App) -> TextView {
     let style = TextViewStyle::default()
         .paragraph_gap(gpui::rems(0.5))
         .code_block(

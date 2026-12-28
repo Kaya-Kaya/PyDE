@@ -108,6 +108,9 @@ hide or show that severity in the panel. All three start enabled. Hidden
 categories have gray counters that still show the total. Editor squiggles remain visible.
 
 Tree-sitter highlights Python syntax as you type, even when ty is offline.
+Pyde colors class definitions, type annotations, and likely constructors as
+types. It recognizes built-in type names and uses capitalization for other
+constructors, so aliases and shadowed built-ins can be misclassified.
 Pyde sends the file's directory to ty as its workspace folder. Untitled buffers use a
 virtual `untitled.py` in the working directory until their first save.
 
@@ -247,7 +250,9 @@ the live ty and Ruff integration tests using the same launch options.
   render Python signatures at the editor size.
 - `src/workspace/mod.rs` connects the editor to the UI and defines the layout
   and key bindings. The other files in `workspace/` handle saving, breakpoints, Python
-  output and debug controls, the Variables and Diagnostics panels, and the signature popup.
+  output and debug controls, the Variables and Diagnostics panels, and the signature
+  and completion popups. Completion suggestions show scrollable Markdown documentation
+  beside the list or below it in narrow windows.
 - `src/language/` contains the ty client, Ruff checks, combined diagnostics,
   completion and definition providers, hover documentation, and signature logic.
   `src/language/docstring.rs` formats Python sections, signatures and doctests

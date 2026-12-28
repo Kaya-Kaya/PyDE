@@ -131,6 +131,13 @@ fn python_session() -> Result<()> {
             .await?
             .unwrap();
         assert!(hover_docs(&print).is_some());
+        let fallback = client
+            .completion_docs(Rope::from("pri"), 3, "print".into())
+            .await;
+        assert!(
+            fallback.is_some(),
+            "print should have completion documentation"
+        );
         let random = client
             .documented_hover(Rope::from("import random"), 9)
             .await?

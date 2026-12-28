@@ -1009,7 +1009,7 @@ fn def_snippet_offers_overrides_and_replaces_the_whole_stub(cx: &mut gpui::TestA
     editor.read_with(cx, |e, _| {
         assert_eq!(e.selected_text().to_string(), "name");
         let menu = e.completion_menu_state();
-        assert!(menu.open && menu.items.iter().any(|i| i.label == "greet"));
+        assert!(menu.items.iter().any(|i| i.label == "greet"));
         assert!(menu.items.iter().any(|i| i.label == "__eq__"));
     });
     cx.simulate_input("g");
@@ -1063,7 +1063,7 @@ fn class_method_completion_selects_body_and_undo_restores_prefix(cx: &mut gpui::
     cx.simulate_input("class Person:\n    def");
     cx.simulate_keystrokes("space");
     cx.run_until_parked();
-    assert!(editor.read_with(cx, |e, _| e.completion_menu_state().open));
+    assert!(view.read_with(cx, |w, _| w.completion.is_some()));
     for ch in ["_", "_", "e", "q"] {
         cx.simulate_input(ch);
     }
@@ -1258,6 +1258,41 @@ fn tab_replaces_literal_and_auto_import_prefixes(cx: &mut gpui::TestAppContext) 
         cx.run_until_parked();
         assert_eq!(editor.read_with(cx, |e, _| e.value().to_string()), expected);
     }
+}
+
+#[gpui::test]
+fn completion_docs_follow_selection_and_mouse_acceptance(cx: &mut gpui::TestAppContext) {
+    cx.update(gpui_component::init);
+    let (view, cx) =
+        cx.add_window_view(|window, cx| Workspace::with_document(Document::default(), window, cx));
+    let editor = view.read_with(cx, |w, _| w.editor.clone());
+    cx.update(|window, cx| {
+        editor.update(cx, |e, cx| {
+            e.lsp_mut().completion_menu.max_width = window.bounds().size.width;
+            let items = ["first", "second"]
+                .into_iter()
+                .map(|label| lsp_types::CompletionItem {
+                    label: label.into(),
+                    documentation: (label == "second").then(|| {
+                        lsp_types::Documentation::String("Example\n\n>>> second()\n42".into())
+                    }),
+                    ..Default::default()
+                })
+                .collect();
+            e.present_completion_items(0, "", items, cx);
+        });
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("completion-docs").is_none());
+    cx.simulate_keystrokes("down");
+    cx.run_until_parked();
+    let row = cx.debug_bounds("completion-row-1").unwrap();
+    let docs = cx.debug_bounds("completion-docs").unwrap();
+    assert!(docs.top() >= row.bottom() && docs.size.height > row.size.height);
+    cx.simulate_click(row.center(), Default::default());
+    cx.run_until_parked();
+    assert_eq!(editor.read_with(cx, |e, _| e.value().to_string()), "second");
+    assert!(cx.debug_bounds("completion-docs").is_none());
 }
 
 #[gpui::test]

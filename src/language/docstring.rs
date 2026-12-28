@@ -1,5 +1,18 @@
 //! Adapt Python docstring conventions before Markdown interprets their punctuation.
 
+use lsp_types::{Documentation, MarkupKind};
+
+pub(crate) fn documentation_markdown(docs: &Documentation) -> Option<String> {
+    let body = match docs {
+        Documentation::String(text) => markdown(text),
+        Documentation::MarkupContent(markup) if markup.kind == MarkupKind::Markdown => {
+            hover_markdown(&markup.value)
+        }
+        Documentation::MarkupContent(markup) => markdown(&markup.value),
+    };
+    (!body.trim().is_empty()).then_some(body)
+}
+
 // ty renders structured sections itself. Recover indentation and literal arrows
 // only for the plain stdlib layouts Pyde compacts (random, int, range, ...).
 pub(super) fn hover_markdown(body: &str) -> String {

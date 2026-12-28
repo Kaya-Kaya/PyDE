@@ -7,6 +7,7 @@ mod hover;
 mod providers;
 mod ruff;
 mod signature;
+mod syntax;
 mod ty;
 
 pub(crate) use actions::Actions;
@@ -14,7 +15,9 @@ pub(crate) use actions::Actions;
 pub(crate) use completions::replace_prefix;
 pub(crate) use completions::{Completions, method_receiver};
 pub(crate) use diagnostics::{DiagnosticStatus, collect as collect_diagnostics};
+pub(crate) use docstring::documentation_markdown;
 pub(crate) use hover::IdentifierHover;
 pub(crate) use ruff::format as format_python;
 pub(crate) use signature::Signature;
+pub(crate) use syntax::init as init_syntax;
 pub(crate) use ty::Ty;
