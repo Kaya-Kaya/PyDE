@@ -1,5 +1,5 @@
 //! Route Option+Arrow before AppKit's text input context consumes key-down.
-use super::{MoveLinesDown, MoveLinesUp, Workspace};
+use super::Workspace;
 use block2::RcBlock;
 use gpui::{Context, Window};
 use objc2_app_kit::{NSEvent, NSEventMask, NSEventModifierFlags as Flags};
@@ -14,17 +14,17 @@ pub(super) fn install_line_shortcuts(window: &Window, cx: &Context<Workspace>) {
         if key.modifierFlags() & modifiers != Flags::Option {
             return event.as_ptr();
         }
-        let action: Box<dyn gpui::Action> = match key.keyCode() {
-            126 => Box::new(MoveLinesUp),
-            125 => Box::new(MoveLinesDown),
+        let stroke = match key.keyCode() {
+            126 => "alt-up",
+            125 => "alt-down",
             _ => return event.as_ptr(),
         };
         let handled = context.clone().update(|window, cx| {
-            if !window.is_window_active() || !window.is_action_available(&*action, cx) {
+            if !window.is_window_active() {
                 return false;
             }
-            window.dispatch_action(action, cx);
-            true
+            // Resolve through the current keymap so remaps also affect AppKit.
+            window.dispatch_keystroke(gpui::Keystroke::parse(stroke).unwrap(), cx)
         });
         if matches!(handled, Ok(true)) {
             ptr::null_mut()

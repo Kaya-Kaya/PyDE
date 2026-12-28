@@ -1,5 +1,6 @@
 //! Search controls backed by the editor's search session.
 use super::{Workspace, typography};
+gpui::actions!(pyde, [NextMatch, PreviousMatch]);
 use crate::icons::Icon;
 use gpui::{
     AppContext, Context, Entity, Focusable, InteractiveElement, IntoElement, ParentElement,
@@ -175,7 +176,23 @@ impl Workspace {
                         .border_color(cx.theme().primary)
                 })
                 .hover(move |b| b.bg(hover))
-                .tooltip(move |window, cx| Tooltip::new(label).build(window, cx))
+                .tooltip(move |window, cx| {
+                    let action: Option<Box<dyn gpui::Action>> = match icon {
+                        Icon::PreviousMatch => Some(Box::new(PreviousMatch)),
+                        Icon::NextMatch => Some(Box::new(NextMatch)),
+                        Icon::Close => Some(Box::new(Escape)),
+                        _ => None,
+                    };
+                    let keys = action
+                        .map(|a| window.keystroke_text_for(&*a, cx))
+                        .unwrap_or_default();
+                    let text = if keys.is_empty() {
+                        label.to_owned()
+                    } else {
+                        format!("{label} ({keys})")
+                    };
+                    Tooltip::new(text).build(window, cx)
+                })
                 .child(icon.at(15.))
         };
         let query = Input::new(&self.search.query)
@@ -221,12 +238,12 @@ impl Workspace {
                     ))
                 })
                 .child(
-                    button("Previous match (Shift+Enter)", Icon::PreviousMatch, false)
+                    button("Previous match", Icon::PreviousMatch, false)
                         .when(!matches, |b| b.opacity(0.5))
                         .on_click(cx.listener(|this, _, _, cx| this.navigate_match(true, cx))),
                 )
                 .child(
-                    button("Next match (Enter)", Icon::NextMatch, false)
+                    button("Next match", Icon::NextMatch, false)
                         .when(!matches, |b| b.opacity(0.5))
                         .on_click(cx.listener(|this, _, _, cx| this.navigate_match(false, cx))),
                 )
@@ -236,7 +253,7 @@ impl Workspace {
                         .child(session.matcher.label()),
                 )
                 .child(
-                    button("Close search (Esc)", Icon::Close, false).on_click(cx.listener(
+                    button("Close search", Icon::Close, false).on_click(cx.listener(
                         |this, _, window, cx| {
                             this.close_search(cx);
                             this.editor.focus_handle(cx).focus(window, cx);
@@ -256,9 +273,14 @@ impl Workspace {
                 .bg(cx.theme().popover)
                 .border_b_1()
                 .border_color(cx.theme().border)
-                .capture_action(cx.listener(|this, action: &Enter, _, cx| {
+                .on_action(cx.listener(|this, _: &NextMatch, _, cx| {
+                    this.navigate_match(false, cx);
+                }))
+                .on_action(cx.listener(|this, _: &PreviousMatch, _, cx| {
+                    this.navigate_match(true, cx);
+                }))
+                .capture_action(cx.listener(|_, _: &Enter, _, cx| {
                     cx.stop_propagation();
-                    this.navigate_match(action.shift, cx);
                 }))
                 .capture_action(cx.listener(|this, _: &Escape, window, cx| {
                     cx.stop_propagation();

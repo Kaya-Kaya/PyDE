@@ -24,10 +24,10 @@ fn main() -> anyhow::Result<()> {
             gpui_component::init(cx);
             icons::init(cx);
             let settings = settings::Settings::load();
-            settings.theme.apply(cx);
+            settings.theme.apply(settings.appearance, cx);
             cx.set_global(settings);
-            settings::init(cx);
             bind_keys(cx);
+            settings::init(cx);
             let bounds = Bounds::centered(None, size(px(960.0), px(620.0)), cx);
             cx.open_window(
                 WindowOptions {
@@ -35,6 +35,7 @@ fn main() -> anyhow::Result<()> {
                     ..Default::default()
                 },
                 move |window, cx| {
+                    theme::follow_system(window, cx);
                     let workspace = cx.new(|cx| Workspace::new(document, window, cx));
                     cx.new(|cx| Root::new(workspace, window, cx))
                 },

@@ -458,5 +458,11 @@ pub(crate) fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-/", ToggleComment, Some("Input")),
         KeyBinding::new("ctrl-space", ShowCompletions, Some("Input")),
         KeyBinding::new("f12", GoToDefinition, Some("Input")),
+        KeyBinding::new("enter", search::NextMatch, Some("SearchPanel > Input")),
+        KeyBinding::new(
+            "shift-enter",
+            search::PreviousMatch,
+            Some("SearchPanel > Input"),
+        ),
     ]);
 }

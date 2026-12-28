@@ -35,6 +35,9 @@ pub(crate) enum Icon {
     Replace,
     PreviousMatch,
     NextMatch,
+    System,
+    Moon,
+    Sun,
 }
 
 impl Icon {
@@ -65,6 +68,9 @@ impl Icon {
             Self::Replace => "\u{eb3d}",
             Self::PreviousMatch => "\u{eab5}",
             Self::NextMatch => "\u{eab6}",
+            Self::System => "\u{f108}",
+            Self::Moon => "\u{f186}",
+            Self::Sun => "\u{f185}",
         }
     }
 

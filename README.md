@@ -13,20 +13,50 @@ updates the file and editor together once Ruff finishes. If Ruff fails or
 you continue typing, the original save is preserved. Undo formatting with
 **Cmd+Z** or **Ctrl+Z**.
 
-Pyde defaults to [Rosé Pine](https://github.com/rose-pine/palette) and four-space
+Pyde starts with the **Default** theme in **System** mode and four-space
 indentation. Press **Cmd+,** to open or focus Settings. Choose a theme in
 **Appearance**, or change tab size and Ruff formatting in **Editor**. Changes
 apply immediately and save automatically. **Cmd+W** closes Settings.
+
+In **Shortcuts**, click a key combination and press the new keys. **Esc**
+cancels recording and **Reset** restores a changed shortcut. Bindings are
+saved in `settings.json` under `shortcuts`. **Cancel** applies across the editor,
+menus, and dialogs. **Confirm**, **Next Match**, and **Previous Match** can be
+remapped independently of text editing. Shortcuts below describe
+the defaults for macOS and Windows/Linux.
 
 You can also edit `pyde/settings.json` in your user configuration
 directory (`~/Library/Application Support` on macOS, `$XDG_CONFIG_HOME` or
 `~/.config` on Linux, `%APPDATA%` on Windows) and restart Pyde:
 
 ```json
-{ "theme": "rose-pine", "tab_size": 4, "format_on_save": true }
+{ "theme": "default", "appearance": "system", "tab_size": 4, "format_on_save": true }
 ```
 
-All settings are optional. Set `theme` to `rose-pine`, `light`, or `dark`.
+All settings are optional. `appearance` accepts `system`, `dark`, or `light`.
+System follows the OS and previews both palettes. Nord is dark-only; selecting
+it disables System and Light without losing your preferred mode. Older `light`
+and `dark` theme settings still work. Scroll the theme grid to see all families.
+
+| `theme` | Dark | Light |
+| --- | --- | --- |
+| `default` | GPUI Dark | GPUI Light |
+| `rose-pine` | Rosé Pine | Dawn |
+| `catppuccin` | Mocha | Latte |
+| `dracula` | Dracula | Alucard |
+| `gruvbox` | Dark Medium | Light Medium |
+| `tokyo-night` | Night | Day |
+| `everforest` | Dark Medium | Light Medium |
+| `solarized` | Dark | Light |
+| `kanagawa` | Wave | Lotus |
+| `ayu` | Mirage | Light |
+| `github` | Dark | Light |
+| `nord` | Nord | — |
+
+Pyde adapts the palettes in `assets/palettes.json` to editor and interface
+colors in `src/theme/palette.rs`. Include [the palette notices](THIRD_PARTY_NOTICES.md)
+with redistributions of Pyde.
+
 An explicit `tab_size` also sets Ruff's indent
 width on save. Otherwise Ruff uses the project's formatting configuration.
 

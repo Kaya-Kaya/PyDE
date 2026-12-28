@@ -1,0 +1,173 @@
+{
+  "rose-pine": {
+    "dark": {
+      "name": "Rosé Pine",
+      "base": "#191724", "surface": "#1f1d2e", "overlay": "#26233a", "border": "#403d52", "selection": "#524f67",
+      "text": "#e0def4", "muted": "#908caa", "accent": "#c4a7e7",
+      "red": "#eb6f92", "yellow": "#f6c177", "green": "#9ccfd8", "blue": "#9ccfd8", "purple": "#c4a7e7",
+      "keyword": "#c4a7e7", "function": "#ebbcba", "string": "#f6c177", "number": "#f6c177", "type": "#9ccfd8",
+      "line": "#21202e", "gutter": "#6e6a86", "list_border": "#31748f", "caret": "#ebbcba", "boolean": "#eb6f92"
+    },
+    "light": {
+      "name": "Rosé Pine Dawn",
+      "base": "#faf4ed", "surface": "#fffaf3", "overlay": "#f2e9e1", "border": "#dfdad9", "selection": "#cecacd",
+      "text": "#575279", "muted": "#797593", "accent": "#907aa9",
+      "red": "#b4637a", "yellow": "#ea9d34", "green": "#56949f", "blue": "#286983", "purple": "#907aa9",
+      "keyword": "#907aa9", "function": "#d7827e", "string": "#ea9d34", "number": "#ea9d34", "type": "#286983",
+      "line": "#f4ede8", "gutter": "#9893a5", "caret": "#d7827e", "boolean": "#b4637a"
+    }
+  },
+  "catppuccin": {
+    "dark": {
+      "name": "Catppuccin Mocha",
+      "base": "#1e1e2e", "surface": "#181825", "overlay": "#313244", "border": "#45475a", "selection": "#585b70",
+      "text": "#cdd6f4", "muted": "#9399b2", "accent": "#cba6f7",
+      "red": "#f38ba8", "yellow": "#f9e2af", "green": "#a6e3a1", "blue": "#89b4fa", "purple": "#cba6f7",
+      "keyword": "#cba6f7", "function": "#89b4fa", "string": "#a6e3a1", "number": "#fab387", "type": "#f9e2af"
+    },
+    "light": {
+      "name": "Catppuccin Latte",
+      "base": "#eff1f5", "surface": "#e6e9ef", "overlay": "#dce0e8", "border": "#bcc0cc", "selection": "#ccd0da",
+      "text": "#4c4f69", "muted": "#6c6f85", "accent": "#8839ef",
+      "red": "#d20f39", "yellow": "#df8e1d", "green": "#40a02b", "blue": "#1e66f5", "purple": "#8839ef",
+      "keyword": "#8839ef", "function": "#1e66f5", "string": "#40a02b", "number": "#fe640b", "type": "#df8e1d"
+    }
+  },
+  "dracula": {
+    "dark": {
+      "name": "Dracula",
+      "base": "#282a36", "surface": "#21222c", "overlay": "#343746", "border": "#44475a", "selection": "#44475a",
+      "text": "#f8f8f2", "muted": "#91a1c9", "accent": "#bd93f9",
+      "red": "#ff5555", "yellow": "#f1fa8c", "green": "#50fa7b", "blue": "#8be9fd", "purple": "#bd93f9",
+      "keyword": "#ff79c6", "function": "#50fa7b", "string": "#f1fa8c", "number": "#bd93f9", "type": "#8be9fd"
+    },
+    "light": {
+      "name": "Alucard",
+      "base": "#fffbeb", "surface": "#f7f3e3", "overlay": "#eee9d7", "border": "#cfcfde", "selection": "#cfcfde",
+      "text": "#1f1f1f", "muted": "#6c664b", "accent": "#644ac9",
+      "red": "#cb3a2a", "yellow": "#846e15", "green": "#14710a", "blue": "#036a96", "purple": "#644ac9",
+      "keyword": "#a3144d", "function": "#14710a", "string": "#846e15", "number": "#644ac9", "type": "#036a96"
+    }
+  },
+  "gruvbox": {
+    "dark": {
+      "name": "Gruvbox Dark Medium",
+      "base": "#282828", "surface": "#32302f", "overlay": "#3c3836", "border": "#504945", "selection": "#665c54",
+      "text": "#ebdbb2", "muted": "#a89984", "accent": "#fe8019",
+      "red": "#fb4934", "yellow": "#fabd2f", "green": "#b8bb26", "blue": "#83a598", "purple": "#d3869b",
+      "keyword": "#fb4934", "function": "#b8bb26", "string": "#b8bb26", "number": "#d3869b", "type": "#fabd2f"
+    },
+    "light": {
+      "name": "Gruvbox Light Medium",
+      "base": "#fbf1c7", "surface": "#f2e5bc", "overlay": "#ebdbb2", "border": "#bdae93", "selection": "#d5c4a1",
+      "text": "#3c3836", "muted": "#7c6f64", "accent": "#af3a03",
+      "red": "#9d0006", "yellow": "#b57614", "green": "#79740e", "blue": "#076678", "purple": "#8f3f71",
+      "keyword": "#9d0006", "function": "#79740e", "string": "#79740e", "number": "#8f3f71", "type": "#b57614"
+    }
+  },
+  "tokyo-night": {
+    "dark": {
+      "name": "Tokyo Night",
+      "base": "#1a1b26", "surface": "#16161e", "overlay": "#292e42", "border": "#414868", "selection": "#283457",
+      "text": "#c0caf5", "muted": "#a9b1d6", "accent": "#7aa2f7",
+      "red": "#f7768e", "yellow": "#e0af68", "green": "#9ece6a", "blue": "#7aa2f7", "purple": "#bb9af7",
+      "keyword": "#bb9af7", "function": "#7aa2f7", "string": "#9ece6a", "number": "#ff9e64", "type": "#7dcfff"
+    },
+    "light": {
+      "name": "Tokyo Night Day",
+      "base": "#e1e2e7", "surface": "#d0d5e3", "overlay": "#c4c8da", "border": "#a1a6c5", "selection": "#b7c1e3",
+      "text": "#3760bf", "muted": "#6172b0", "accent": "#3760bf",
+      "red": "#c64343", "yellow": "#8c6c3e", "green": "#587539", "blue": "#2e7de9", "purple": "#9854f1",
+      "keyword": "#9854f1", "function": "#2e7de9", "string": "#587539", "number": "#b15c00", "type": "#007197"
+    }
+  },
+  "everforest": {
+    "dark": {
+      "name": "Everforest Dark Medium",
+      "base": "#2d353b", "surface": "#232a2e", "overlay": "#343f44", "border": "#475258", "selection": "#4f585e",
+      "text": "#d3c6aa", "muted": "#9da9a0", "accent": "#a7c080",
+      "red": "#e67e80", "yellow": "#dbbc7f", "green": "#a7c080", "blue": "#7fbbb3", "purple": "#d699b6",
+      "keyword": "#e67e80", "function": "#a7c080", "string": "#83c092", "number": "#d699b6", "type": "#dbbc7f"
+    },
+    "light": {
+      "name": "Everforest Light Medium",
+      "base": "#fdf6e3", "surface": "#f4f0d9", "overlay": "#efebd4", "border": "#bdc3af", "selection": "#e0dcc7",
+      "text": "#5c6a72", "muted": "#829181", "accent": "#3a94c5",
+      "red": "#f85552", "yellow": "#dfa000", "green": "#8da101", "blue": "#3a94c5", "purple": "#df69ba",
+      "keyword": "#f85552", "function": "#8da101", "string": "#35a77c", "number": "#df69ba", "type": "#f57d26"
+    }
+  },
+  "solarized": {
+    "dark": {
+      "name": "Solarized Dark",
+      "base": "#002b36", "surface": "#073642", "overlay": "#103f49", "border": "#36565e", "selection": "#254d57",
+      "text": "#839496", "muted": "#657b83", "accent": "#2aa198",
+      "red": "#dc322f", "yellow": "#b58900", "green": "#859900", "blue": "#268bd2", "purple": "#6c71c4",
+      "keyword": "#859900", "function": "#268bd2", "string": "#2aa198", "number": "#d33682", "type": "#b58900"
+    },
+    "light": {
+      "name": "Solarized Light",
+      "base": "#fdf6e3", "surface": "#eee8d5", "overlay": "#e7e1ce", "border": "#b5bdac", "selection": "#d5dfd6",
+      "text": "#657b83", "muted": "#839496", "accent": "#268bd2",
+      "red": "#dc322f", "yellow": "#b58900", "green": "#859900", "blue": "#268bd2", "purple": "#6c71c4",
+      "keyword": "#859900", "function": "#268bd2", "string": "#2aa198", "number": "#d33682", "type": "#b58900"
+    }
+  },
+  "kanagawa": {
+    "dark": {
+      "name": "Kanagawa Wave",
+      "base": "#1f1f28", "surface": "#1a1a22", "overlay": "#2a2a37", "border": "#363646", "selection": "#2d4f67",
+      "text": "#dcd7ba", "muted": "#938aa9", "accent": "#7e9cd8",
+      "red": "#ff5d62", "yellow": "#e6c384", "green": "#98bb6c", "blue": "#7fb4ca", "purple": "#957fb8",
+      "keyword": "#957fb8", "function": "#7e9cd8", "string": "#98bb6c", "number": "#d27e99", "type": "#7aa89f"
+    },
+    "light": {
+      "name": "Kanagawa Lotus",
+      "base": "#f2ecbc", "surface": "#e5ddb0", "overlay": "#e7dba0", "border": "#d5cea3", "selection": "#b5cbd2",
+      "text": "#545464", "muted": "#716e61", "accent": "#624c83",
+      "red": "#c84053", "yellow": "#836f4a", "green": "#6f894e", "blue": "#4d699b", "purple": "#624c83",
+      "keyword": "#624c83", "function": "#4d699b", "string": "#6f894e", "number": "#b35b79", "type": "#597b75"
+    }
+  },
+  "ayu": {
+    "dark": {
+      "name": "Ayu Mirage",
+      "base": "#1f2430", "surface": "#1c212c", "overlay": "#282e3b", "border": "#3d4658", "selection": "#27436a",
+      "text": "#cccac2", "muted": "#8995a8", "accent": "#ffcc66",
+      "red": "#f28779", "yellow": "#ffcd66", "green": "#87d96c", "blue": "#73d0ff", "purple": "#dfbfff",
+      "keyword": "#ffa659", "function": "#ffcd66", "string": "#d5ff80", "number": "#dfbfff", "type": "#73d0ff"
+    },
+    "light": {
+      "name": "Ayu Light",
+      "base": "#fafafa", "surface": "#ffffff", "overlay": "#ebeef0", "border": "#d1d7dd", "selection": "#d4e1f5",
+      "text": "#5c6166", "muted": "#787f87", "accent": "#f29718",
+      "red": "#e65050", "yellow": "#e59645", "green": "#86b300", "blue": "#22a4e6", "purple": "#a37acc",
+      "keyword": "#fa8532", "function": "#eba400", "string": "#86b300", "number": "#a37acc", "type": "#22a4e6"
+    }
+  },
+  "github": {
+    "dark": {
+      "name": "GitHub Dark",
+      "base": "#0d1117", "surface": "#161b22", "overlay": "#21262d", "border": "#30363d", "selection": "#264f78",
+      "text": "#e6edf3", "muted": "#8b949e", "accent": "#58a6ff",
+      "red": "#ff7b72", "yellow": "#e3b341", "green": "#3fb950", "blue": "#58a6ff", "purple": "#d2a8ff",
+      "keyword": "#ff7b72", "function": "#d2a8ff", "string": "#a5d6ff", "number": "#79c0ff", "type": "#ffa657"
+    },
+    "light": {
+      "name": "GitHub Light",
+      "base": "#ffffff", "surface": "#f6f8fa", "overlay": "#eaeef2", "border": "#d0d7de", "selection": "#b6e3ff",
+      "text": "#1f2328", "muted": "#57606a", "accent": "#0969da",
+      "red": "#cf222e", "yellow": "#9a6700", "green": "#1a7f37", "blue": "#0969da", "purple": "#6639ba",
+      "keyword": "#cf222e", "function": "#6639ba", "string": "#0a3069", "number": "#0550ae", "type": "#953800"
+    }
+  },
+  "nord": {
+    "dark": {
+      "name": "Nord",
+      "base": "#2e3440", "surface": "#3b4252", "overlay": "#434c5e", "border": "#4c566a", "selection": "#4c566a",
+      "text": "#d8dee9", "muted": "#a4afc2", "accent": "#88c0d0",
+      "red": "#bf616a", "yellow": "#ebcb8b", "green": "#a3be8c", "blue": "#81a1c1", "purple": "#b48ead",
+      "keyword": "#81a1c1", "function": "#88c0d0", "string": "#a3be8c", "number": "#b48ead", "type": "#8fbcbb"
+    }
+  }
+}

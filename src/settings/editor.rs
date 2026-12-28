@@ -66,7 +66,7 @@ impl SettingsView {
                     .border_t_1()
                     .border_color(cx.theme().border)
                     .pt_3()
-                    .child("Format on save with Ruff")
+                    .child("Format on save")
                     .child(
                         div().debug_selector(|| "format-on-save".into()).child(
                             Switch::new("format-on-save")

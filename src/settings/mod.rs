@@ -1,8 +1,9 @@
 mod appearance;
 mod editor;
+mod shortcuts;
 mod window;
 
-use crate::theme::ColorTheme;
+use crate::theme::{Appearance, ColorTheme};
 use serde::Deserialize;
 use std::num::NonZeroU8;
 use std::{
@@ -15,6 +16,7 @@ pub(crate) use window::init;
 #[derive(Default, Deserialize)]
 struct Preferences {
     theme: Option<String>,
+    appearance: Option<Appearance>,
     format_on_save: Option<bool>,
     tab_size: Option<NonZeroU8>,
 }
@@ -22,6 +24,7 @@ struct Preferences {
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) struct Settings {
     pub theme: ColorTheme,
+    pub appearance: Appearance,
     pub format_on_save: bool,
     pub tab_size_override: Option<NonZeroU8>,
 }
@@ -51,10 +54,17 @@ impl Settings {
     }
 
     fn from_preferences(user: Preferences) -> Self {
+        // Earlier settings stored the built-in palette as the theme name.
+        let legacy_mode = match user.theme.as_deref() {
+            Some("light") => Some(Appearance::Light),
+            Some("dark") => Some(Appearance::Dark),
+            _ => None,
+        };
         let theme = user
             .theme
             .as_deref()
             .and_then(ColorTheme::parse)
+            .or_else(|| legacy_mode.map(|_| ColorTheme::DEFAULT))
             .or_else(|| {
                 Self::defaults()
                     .theme
@@ -64,6 +74,11 @@ impl Settings {
             .expect("invalid bundled theme");
         Self {
             theme,
+            appearance: user
+                .appearance
+                .or(legacy_mode)
+                .or(Self::defaults().appearance)
+                .expect("missing appearance"),
             format_on_save: user
                 .format_on_save
                 .or(Self::defaults().format_on_save)
@@ -94,20 +109,30 @@ impl Settings {
     // Patch just the changed preferences. In particular, leave an implicit tab
     // width unset so Ruff continues to follow the project's configuration.
     fn persist(&self, previous: Self, path: &Path) -> anyhow::Result<()> {
-        let mut values: serde_json::Map<String, serde_json::Value> = match fs::read(path) {
+        Self::patch(path, |values| {
+            if self.theme != previous.theme || self.appearance != previous.appearance {
+                values.insert("theme".into(), self.theme.key().into());
+                values.insert("appearance".into(), serde_json::json!(self.appearance));
+            }
+            if self.tab_size_override != previous.tab_size_override {
+                values.insert("tab_size".into(), self.tab_size().into());
+            }
+            if self.format_on_save != previous.format_on_save {
+                values.insert("format_on_save".into(), self.format_on_save.into());
+            }
+        })
+    }
+
+    fn patch(
+        path: &Path,
+        update: impl FnOnce(&mut serde_json::Map<String, serde_json::Value>),
+    ) -> anyhow::Result<()> {
+        let mut values = match fs::read(path) {
             Ok(bytes) => serde_json::from_slice(&bytes)?,
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => Default::default(),
             Err(err) => return Err(err.into()),
         };
-        if self.theme != previous.theme {
-            values.insert("theme".into(), self.theme.key().into());
-        }
-        if self.tab_size_override != previous.tab_size_override {
-            values.insert("tab_size".into(), self.tab_size().into());
-        }
-        if self.format_on_save != previous.format_on_save {
-            values.insert("format_on_save".into(), self.format_on_save.into());
-        }
+        update(&mut values);
         let parent = path
             .parent()
             .ok_or_else(|| anyhow::anyhow!("Invalid settings path"))?;
@@ -127,14 +152,15 @@ fn changing_theme_preserves_partial_settings_and_unknown_keys() -> anyhow::Resul
     fs::write(&path, r#"{"format_on_save":false,"other":42}"#)?;
     let previous = Settings::from_preferences(serde_json::from_slice(&fs::read(&path)?)?);
     Settings {
-        theme: ColorTheme::Light,
+        theme: ColorTheme::parse("rose-pine").unwrap(),
+        appearance: Appearance::Light,
         ..previous
     }
     .persist(previous, &path)?;
     let saved: serde_json::Value = serde_json::from_slice(&fs::read(&path)?)?;
     assert_eq!(
         saved,
-        serde_json::json!({"format_on_save":false,"other":42,"theme":"light"})
+        serde_json::json!({"format_on_save":false,"other":42,"theme":"rose-pine","appearance":"light"})
     );
     fs::write(&path, "{")?;
     assert!(previous.persist(previous, &path).is_err());
@@ -149,11 +175,18 @@ fn configured_theme_reaches_the_editor_and_workspace(cx: &mut gpui::TestAppConte
     for (config, mode) in [
         (r#"{"theme":"light"}"#, ThemeMode::Light),
         (r#"{"theme":"dark"}"#, ThemeMode::Dark),
-        (r#"{"tab_size":2}"#, ThemeMode::Dark),
+        (
+            r#"{"theme":"rose-pine","appearance":"light"}"#,
+            ThemeMode::Light,
+        ),
+        (
+            r#"{"theme":"rose-pine","appearance":"dark"}"#,
+            ThemeMode::Dark,
+        ),
     ] {
         let settings = Settings::from_preferences(serde_json::from_str(config).unwrap());
         cx.update(|cx| {
-            settings.theme.apply(cx);
+            settings.theme.apply(settings.appearance, cx);
             assert_eq!(cx.theme().mode, mode);
             assert_eq!(cx.theme().highlight_theme.appearance, mode);
         });
@@ -164,7 +197,7 @@ fn configured_theme_reaches_the_editor_and_workspace(cx: &mut gpui::TestAppConte
             cx.theme().highlight_theme.style.editor_background,
             Some(cx.theme().background)
         );
-        ColorTheme::Dark.apply(cx);
+        ColorTheme::DEFAULT.apply(Appearance::Dark, cx);
         assert_ne!(cx.theme().background, gpui::rgb(0x191724).into());
         assert_eq!(cx.theme().mode, ThemeMode::Dark);
     });
