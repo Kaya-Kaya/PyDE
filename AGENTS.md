@@ -60,5 +60,7 @@ anything outside that scope, including substituting a different design change.
   installed tools or `uvx`.
 - Keep focused tests beside the logic they cover. Use `src/workspace/tests.rs`
   for GPUI interactions and `src/language/ty/tests.rs` for live integration.
-- For visual changes, check the affected interaction with `cargo run` or
-  `cargo run -- path/to/script.py`. Report any checks you couldn't perform.
+- Small UI changes, such as spacing, labels, or dividers, don't require visual
+  testing. For larger visual changes, check the affected interaction with
+  `cargo run` or `cargo run -- path/to/script.py`. Report any required checks
+  you couldn't perform.

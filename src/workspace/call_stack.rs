@@ -26,14 +26,14 @@ struct FrameLabel {
 }
 
 impl FrameLabel {
-    fn row(&self) -> gpui::Div {
+    fn row(&self, cx: &gpui::App) -> gpui::Div {
         div()
             .flex()
             .w_full()
             .min_w_0()
             .items_center()
             .gap_1()
-            .text_size(typography::SECONDARY)
+            .text_size(typography::secondary(cx))
             .child(Icon::Circle.at(7.).text_color(self.color))
             .child(
                 div()
@@ -102,7 +102,7 @@ impl Workspace {
             .h(px(26.))
             .debug_selector(|| "frame-selector".into())
             .tooltip(format!("{} · {}", current.name, current.location))
-            .child(current.row().child(Icon::Down.at(10.)));
+            .child(current.row(cx).child(Icon::Down.at(10.)));
         Some(
             div()
                 .flex_shrink_0()
@@ -124,9 +124,9 @@ impl Workspace {
                         let handle = workspace.downgrade();
                         let title = format!("{} · {}", label.name, label.location);
                         menu = menu.item(
-                            PopupMenuItem::element(move |_, _| {
+                            PopupMenuItem::element(move |_, cx| {
                                 label
-                                    .row()
+                                    .row(cx)
                                     .debug_selector(|| format!("frame-option-{index}"))
                                     .child(
                                         Icon::Check
@@ -219,7 +219,7 @@ impl Workspace {
             .min_w_0()
             .flex()
             .flex_col()
-            .text_size(typography::SECONDARY)
+            .text_size(typography::secondary(cx))
             .child(toolbar)
             .child(div().flex_1().min_h_0().pr(self.edge_inset).child(body))
     }

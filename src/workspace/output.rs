@@ -209,7 +209,7 @@ impl Workspace {
             .min_w_0()
             .flex()
             .flex_col()
-            .text_size(super::typography::INTERFACE)
+            .text_size(super::typography::interface(cx))
             .child(
                 div()
                     .flex()
@@ -232,7 +232,7 @@ impl Workspace {
                             .child(
                                 div()
                                     .truncate()
-                                    .text_size(super::typography::SECONDARY)
+                                    .text_size(super::typography::secondary(cx))
                                     .text_color(cx.theme().muted_foreground)
                                     .child(self.run_status.clone()),
                             ),
@@ -253,7 +253,7 @@ impl Workspace {
                             .rounded_md()
                             .px_2()
                             .py_1()
-                            .text_size(super::typography::SECONDARY)
+                            .text_size(super::typography::secondary(cx))
                             .bg(cx.theme().secondary)
                             .child("EOF")
                             .tooltip(|window, cx| {

@@ -35,7 +35,7 @@ fn markdown_view(id: &'static str, markdown: SharedString, cx: &gpui::App) -> Te
                 .p_0()
                 .border_0()
                 .rounded_none()
-                .text_size(typography::EDITOR),
+                .text_size(typography::editor(cx)),
         );
     TextView::markdown(id, markdown)
         .style(style)
@@ -111,7 +111,7 @@ impl HoverPopup {
                         .debug_selector(|| "identifier-hover".into())
                         .occlude()
                         .popover_style(cx)
-                        .text_size(typography::INTERFACE)
+                        .text_size(typography::interface(cx))
                         .p_2()
                         .max_w((room.width - px(16.)).min(window.rem_size() * 32.))
                         .max_h(max_height)

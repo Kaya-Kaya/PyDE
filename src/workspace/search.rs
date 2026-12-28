@@ -249,7 +249,7 @@ impl Workspace {
                 )
                 .child(
                     div()
-                        .text_size(typography::SECONDARY)
+                        .text_size(typography::secondary(cx))
                         .child(session.matcher.label()),
                 )
                 .child(

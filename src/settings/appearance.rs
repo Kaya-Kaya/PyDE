@@ -235,7 +235,7 @@ impl SettingsView {
             window,
             move |this, slider, event: &SliderEvent, window, cx| match event {
                 SliderEvent::Change(value) => {
-                    let mut preview = *cx.global::<Settings>();
+                    let mut preview = cx.global::<Settings>().clone();
                     set(&mut preview, value.start());
                     crate::theme::set_background(preview, cx);
                     cx.notify();
@@ -243,7 +243,7 @@ impl SettingsView {
                 SliderEvent::Release(value) => {
                     this.change(cx, |settings| set(settings, value.start()));
                     if this.error.is_some() {
-                        let saved = *cx.global::<Settings>();
+                        let saved = cx.global::<Settings>().clone();
                         slider.update(cx, |s, cx| s.set_value(get(&saved), window, cx));
                         crate::theme::set_background(saved, cx);
                     }
@@ -349,6 +349,7 @@ impl SettingsView {
             .child(controls)
             .child(div().mt_3().mb_2().child("Theme"))
             .child(cards)
+            .child(self.fonts.render(cx))
             .child(self.background_controls(cx))
     }
 

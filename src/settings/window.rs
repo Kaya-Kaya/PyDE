@@ -85,6 +85,7 @@ pub(super) struct SettingsView {
     pub(super) focus: FocusHandle,
     pub(super) recording: Option<usize>,
     pub(super) width: Entity<InputState>,
+    pub(super) fonts: super::fonts::FontControls,
     pub(super) transparency: Entity<gpui_component::slider::SliderState>,
     pub(super) radius: Entity<gpui_component::slider::SliderState>,
     pub(super) slider_input: Entity<InputState>,
@@ -94,7 +95,7 @@ pub(super) struct SettingsView {
 }
 
 impl SettingsView {
-    fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub(super) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let focus = cx.focus_handle();
         focus.focus(window, cx);
         Self::listen_for_shortcut(window, cx);
@@ -103,6 +104,7 @@ impl SettingsView {
             page: Page::Appearance,
             focus,
             width: Self::width_input(window, cx),
+            fonts: super::fonts::FontControls::new(window, cx),
             slider_input: Self::new_slider_input(window, cx),
             editing_slider: None,
             transparency: Self::background_slider(
@@ -123,8 +125,8 @@ impl SettingsView {
     }
 
     pub(super) fn change(&mut self, cx: &mut Context<Self>, edit: impl FnOnce(&mut Settings)) {
-        let previous = *cx.global::<Settings>();
-        let mut next = previous;
+        let previous = cx.global::<Settings>().clone();
+        let mut next = previous.clone();
         edit(&mut next);
         if next == previous {
             return;
@@ -133,12 +135,18 @@ impl SettingsView {
             .path
             .as_deref()
             .ok_or_else(|| anyhow::anyhow!("No configuration directory"))
-            .and_then(|path| next.persist(previous, path));
+            .and_then(|path| next.persist(&previous, path));
         match result {
             Ok(()) => {
                 self.error = None;
-                cx.set_global(next);
-                if next.theme != previous.theme || next.appearance != previous.appearance {
+                cx.set_global(next.clone());
+                if next.theme != previous.theme
+                    || next.appearance != previous.appearance
+                    || next.editor_font != previous.editor_font
+                    || next.interface_font != previous.interface_font
+                    || next.editor_font_size != previous.editor_font_size
+                    || next.interface_font_size != previous.interface_font_size
+                {
                     next.theme.apply(next.appearance, cx);
                 } else if next.background_opacity != previous.background_opacity
                     || next.background_blur != previous.background_blur
@@ -485,7 +493,7 @@ impl Render for SettingsView {
             .track_focus(&self.focus)
             .key_context("PydeSettings")
             .on_action(|_: &CloseSettings, window, _| window.remove_window())
-            .text_size(typography::INTERFACE)
+            .text_size(typography::interface(cx))
             .child(sidebar)
             .child(
                 div()
@@ -502,7 +510,7 @@ impl Render for SettingsView {
                     .children(self.error.clone().map(|msg| {
                         div()
                             .mt_3()
-                            .text_size(typography::SECONDARY)
+                            .text_size(typography::secondary(cx))
                             .text_color(theme.red)
                             .child(msg)
                     })),

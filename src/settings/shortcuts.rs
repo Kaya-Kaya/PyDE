@@ -409,12 +409,14 @@ impl SettingsView {
             .overflow_y_scroll();
         let mut group = None;
         for (section, i, row) in rows {
-            if group != Some(section) {
+            let first_in_section = group != Some(section);
+            if first_in_section {
                 group = Some(section);
                 list = list.child(
                     div()
-                        .py_1()
-                        .text_size(typography::SECONDARY)
+                        .pt_4()
+                        .pb_0p5()
+                        .text_size(typography::secondary(cx))
                         .font_semibold()
                         .text_color(theme.muted_foreground)
                         .child(section.title()),
@@ -437,15 +439,16 @@ impl SettingsView {
                         .items_center()
                         .gap_2()
                         .py_1()
-                        .border_b_1()
-                        .border_color(theme.border)
+                        .when(!first_in_section, |line| {
+                            line.border_t_1().border_color(theme.border)
+                        })
                         .child(div().flex_1().min_w_0().truncate().child(label))
                         .when(key != row.default, |line| {
                             line.child(
                                 div()
                                     .id(("reset", i))
                                     .debug_selector(|| format!("reset-{}", row.id))
-                                    .text_size(typography::SECONDARY)
+                                    .text_size(typography::secondary(cx))
                                     .text_color(theme.blue)
                                     .cursor_pointer()
                                     .hover(|s| s.underline())

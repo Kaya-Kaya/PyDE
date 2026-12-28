@@ -92,9 +92,18 @@ impl ColorTheme {
 
     fn apply_mode(self, mode: ThemeMode, cx: &mut App) {
         let config = self.palette(mode, cx);
-        Theme::update(cx, |current| current.apply_config(&config));
-        if let Some(settings) = cx.try_global::<Settings>() {
-            set_background(*settings, cx);
+        let settings = cx.try_global::<Settings>().cloned();
+        let fonts = settings.as_ref().map(|s| s.resolved_fonts(cx));
+        Theme::update(cx, |current| {
+            current.apply_config(&config);
+            if let (Some((editor, interface)), Some(s)) = (fonts, &settings) {
+                current.mono_font_family = editor;
+                current.font_family = interface;
+                current.mono_font_size = gpui::px(s.editor_font_size as f32);
+            }
+        });
+        if let Some(settings) = settings {
+            set_background(settings, cx);
         }
     }
 }
@@ -225,7 +234,7 @@ pub(crate) fn follow_system(window: &mut Window, cx: &mut App) {
         })
         .detach();
     let sync = |window: &Window, cx: &mut App| {
-        let settings = *cx.global::<crate::settings::Settings>();
+        let settings = cx.global::<crate::settings::Settings>();
         let mode = ThemeMode::from(window.appearance());
         if settings.theme.appearance(settings.appearance) == Appearance::System
             && Theme::global(cx).mode != mode

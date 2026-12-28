@@ -3,7 +3,7 @@ use gpui::{App, ParentElement, Styled, div, px};
 mod search;
 pub(crate) use search::SearchAssets;
 
-const FAMILY: &str = "Pyde Icons";
+pub(crate) const FAMILY: &str = "Pyde Icons";
 const FONT: &[u8] = include_bytes!("../assets/pyde-icons.ttf");
 
 pub(crate) fn init(cx: &App) {

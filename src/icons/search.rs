@@ -16,6 +16,8 @@ impl SearchAssets {
             (IconName::WholeWord, Icon::WholeWord),
             (IconName::Replace, Icon::Replace),
             (IconName::ChevronLeft, Icon::PreviousMatch),
+            (IconName::ChevronDown, Icon::Down),
+            (IconName::Check, Icon::Check),
             (IconName::ChevronRight, Icon::NextMatch),
             (IconName::Close, Icon::Close),
         ];

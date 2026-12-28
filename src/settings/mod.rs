@@ -1,5 +1,6 @@
 mod appearance;
 mod editor;
+mod fonts;
 mod shortcuts;
 mod window;
 
@@ -15,6 +16,10 @@ pub(crate) use window::init;
 
 #[derive(Default, Deserialize)]
 struct Preferences {
+    editor_font: Option<String>,
+    interface_font: Option<String>,
+    editor_font_size: Option<u8>,
+    interface_font_size: Option<u8>,
     theme: Option<String>,
     appearance: Option<Appearance>,
     transparency: Option<bool>,
@@ -25,8 +30,12 @@ struct Preferences {
     tab_size: Option<NonZeroU8>,
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub(crate) struct Settings {
+    pub editor_font: Option<String>,
+    pub interface_font: Option<String>,
+    pub editor_font_size: u8,
+    pub interface_font_size: u8,
     pub theme: ColorTheme,
     pub appearance: Appearance,
     pub transparency: bool,
@@ -82,6 +91,18 @@ impl Settings {
             .expect("invalid bundled theme");
         Self {
             theme,
+            editor_font: user.editor_font,
+            interface_font: user.interface_font,
+            editor_font_size: fonts::EDITOR_SIZES.clamp_size(
+                user.editor_font_size
+                    .or(Self::defaults().editor_font_size)
+                    .expect("missing editor_font_size"),
+            ),
+            interface_font_size: fonts::INTERFACE_SIZES.clamp_size(
+                user.interface_font_size
+                    .or(Self::defaults().interface_font_size)
+                    .expect("missing interface_font_size"),
+            ),
             // Before the master switch, any opacity below 100% enabled transparency.
             transparency: user
                 .transparency
@@ -136,8 +157,33 @@ impl Settings {
 
     // Patch just the changed preferences. In particular, leave an implicit tab
     // width unset so Ruff continues to follow the project's configuration.
-    fn persist(&self, previous: Self, path: &Path) -> anyhow::Result<()> {
+    fn persist(&self, previous: &Self, path: &Path) -> anyhow::Result<()> {
         Self::patch(path, |values| {
+            for (key, new, old) in [
+                ("editor_font", &self.editor_font, &previous.editor_font),
+                (
+                    "interface_font",
+                    &self.interface_font,
+                    &previous.interface_font,
+                ),
+            ] {
+                if new != old {
+                    if let Some(name) = new {
+                        values.insert(key.into(), name.clone().into());
+                    } else {
+                        values.remove(key);
+                    }
+                }
+            }
+            if self.editor_font_size != previous.editor_font_size {
+                values.insert("editor_font_size".into(), self.editor_font_size.into());
+            }
+            if self.interface_font_size != previous.interface_font_size {
+                values.insert(
+                    "interface_font_size".into(),
+                    self.interface_font_size.into(),
+                );
+            }
             if self.theme != previous.theme || self.appearance != previous.appearance {
                 values.insert("theme".into(), self.theme.key().into());
                 values.insert("appearance".into(), serde_json::json!(self.appearance));
@@ -197,16 +243,16 @@ fn changing_theme_preserves_partial_settings_and_unknown_keys() -> anyhow::Resul
     Settings {
         theme: ColorTheme::parse("rose-pine").unwrap(),
         appearance: Appearance::Light,
-        ..previous
+        ..previous.clone()
     }
-    .persist(previous, &path)?;
+    .persist(&previous, &path)?;
     let saved: serde_json::Value = serde_json::from_slice(&fs::read(&path)?)?;
     assert_eq!(
         saved,
         serde_json::json!({"format_on_save":false,"other":42,"theme":"rose-pine","appearance":"light"})
     );
     fs::write(&path, "{")?;
-    assert!(previous.persist(previous, &path).is_err());
+    assert!(previous.persist(&previous, &path).is_err());
     assert_eq!(fs::read_to_string(path)?, "{");
     Ok(())
 }

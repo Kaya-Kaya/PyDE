@@ -3,6 +3,8 @@
   "tab_size": 4,
   "theme": "default",
   "appearance": "system",
+  "editor_font_size": 13,
+  "interface_font_size": 14,
   "transparency": false,
   "background_opacity": 0.85,
   "blur_radius": 20,

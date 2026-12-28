@@ -336,7 +336,7 @@ impl Workspace {
             }))
             .child(
                 Editor::new(&self.editor)
-                    .text_size(typography::EDITOR)
+                    .text_size(typography::editor(cx))
                     .h(relative(1.))
                     .appearance(false),
             )
@@ -428,7 +428,7 @@ pub(crate) fn title_bar(title: &'static str, cx: &App) -> gpui_component::TitleB
             div()
                 .w_full()
                 .text_center()
-                .text_size(typography::INTERFACE)
+                .text_size(typography::interface(cx))
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .child(title),
         )
@@ -453,7 +453,7 @@ impl Render for Workspace {
                     .pb_px()
                     .border_t_1()
                     .border_color(cx.theme().border)
-                    .text_size(typography::INTERFACE)
+                    .text_size(typography::interface(cx))
                     .child(
                         div()
                             .flex()

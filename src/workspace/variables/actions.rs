@@ -204,7 +204,7 @@ impl Workspace {
                 .child(
                     div().flex_1().min_w_0().child(
                         Input::new(&self.inspector.input)
-                            .text_size(typography::SECONDARY)
+                            .text_size(typography::secondary(cx))
                             .aria_label("Debugger expression"),
                     ),
                 )
@@ -258,8 +258,8 @@ impl Workspace {
             let edit_handle = workspace.clone();
             let remove_handle = workspace.clone();
             let item = |label: &'static str| {
-                PopupMenuItem::element(move |_, _| {
-                    div().text_size(typography::SECONDARY).child(label)
+                PopupMenuItem::element(move |_, cx| {
+                    div().text_size(typography::secondary(cx)).child(label)
                 })
                 .accessibility_label(label)
             };

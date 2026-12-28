@@ -24,7 +24,7 @@ fn main() -> anyhow::Result<()> {
             gpui_component::init(cx);
             icons::init(cx);
             let settings = settings::Settings::load();
-            cx.set_global(settings);
+            cx.set_global(settings.clone());
             settings.theme.apply(settings.appearance, cx);
             bind_keys(cx);
             settings::init(cx);

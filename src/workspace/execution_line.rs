@@ -99,7 +99,7 @@ impl Workspace {
                         .border_l_2()
                         .border_color(color)
                         .px_2()
-                        .text_size(super::typography::INTERFACE)
+                        .text_size(super::typography::interface(cx))
                         .child(div().truncate().child(message.replace(['\n', '\r'], " ")))
                         .tooltip(move |window, cx| Tooltip::new(message.clone()).build(window, cx))
                         .into_any_element();

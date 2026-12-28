@@ -18,6 +18,13 @@ indentation. Press **Cmd+,** to open or focus Settings. Choose a theme in
 **Appearance**, or change tab size and Ruff formatting in **Editor**. Changes
 apply immediately and save automatically. **Cmd+W** closes Settings.
 
+Below the theme grid in **Appearance**, search installed fonts for **Editor font**
+and **Interface font**. Choose **Default** to restore the platform font. Sizes
+are independent: the editor defaults to 13 px (8–36), the interface to 14 px
+(11–18). Secondary text follows the interface size. Choices apply immediately
+and are saved as `editor_font`, `interface_font`, `editor_font_size`, and
+`interface_font_size`. Missing fonts fall back to the platform defaults.
+
 In **Appearance**, scroll past the theme grid and turn on **Transparency**.
 The slider runs from 0% (opaque) to 100% (clear) across both windows and all
 themes, including the title bars and line-number gutter. Turning it off restores

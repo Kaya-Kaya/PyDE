@@ -356,7 +356,7 @@ impl Workspace {
                         .flex()
                         .items_center()
                         .gap_1()
-                        .text_size(super::typography::SECONDARY)
+                        .text_size(super::typography::secondary(cx))
                         .text_color(color)
                         .child(icon.at(14.))
                         .child(format!(
@@ -370,7 +370,7 @@ impl Workspace {
                     row.child(
                         div()
                             .mt_1()
-                            .text_size(super::typography::SECONDARY)
+                            .text_size(super::typography::secondary(cx))
                             .text_color(cx.theme().muted_foreground)
                             .child(
                                 div()
@@ -416,7 +416,7 @@ impl Workspace {
                 .flex_col()
                 .size_full()
                 .min_w_0()
-                .text_size(super::typography::INTERFACE)
+                .text_size(super::typography::interface(cx))
                 .child(div().flex_shrink_0().p_2().child("Diagnostics"))
                 .child(
                     div()

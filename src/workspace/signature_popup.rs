@@ -44,7 +44,7 @@ impl Workspace {
                         .id("signature-help")
                         .occlude()
                         .popover_style(cx)
-                        .text_size(super::typography::INTERFACE)
+                        .text_size(super::typography::interface(cx))
                         .px_2()
                         .py_1()
                         .max_w(room.size.width.min(px(480.)))
@@ -52,7 +52,7 @@ impl Workspace {
                         .overflow_y_scroll()
                         .child(
                             div()
-                                .text_size(super::typography::EDITOR)
+                                .text_size(super::typography::editor(cx))
                                 .font_family(cx.theme().mono_font_family.clone())
                                 .child(signature),
                         )
