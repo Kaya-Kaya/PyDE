@@ -14,6 +14,7 @@ type Overrides = BTreeMap<String, String>;
 enum Group {
     General,
     Editing,
+    PinnedTabs,
     Search,
     Code,
     Movement,
@@ -25,6 +26,7 @@ impl Group {
     fn title(self) -> &'static str {
         match self {
             Self::General => "General",
+            Self::PinnedTabs => "Pinned Tabs",
             Self::Editing => "Editing",
             Self::Search => "Search and Replace",
             Self::Code => "Code Assistance",
@@ -73,6 +75,11 @@ impl Shortcut {
             .into();
         } else if name == "input::Escape" {
             label = "Cancel".into();
+        } else if name == "pyde::SwitchPinnedTab" {
+            label = format!(
+                "Switch to Pinned Tab {}",
+                default.rsplit('-').next().unwrap()
+            );
         }
         Self {
             original,
@@ -134,10 +141,13 @@ impl Shortcut {
             }
             "pyde::OpenSettings"
             | "pyde::OpenFiles"
+            | "pyde::NewTab"
+            | "pyde::CloseTab"
             | "pyde::CloseSettings"
             | "pyde::Save"
             | "input::Escape"
             | "menu::ShowContextMenu" => Group::General,
+            "pyde::SwitchPinnedTab" => Group::PinnedTabs,
             "pyde::NextMatch" | "pyde::PreviousMatch" | "input::Search" | "input::Replace" => {
                 Group::Search
             }

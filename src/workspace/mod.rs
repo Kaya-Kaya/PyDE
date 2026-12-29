@@ -45,7 +45,15 @@ use std::rc::Rc;
 
 gpui::actions!(
     pyde,
-    [Save, OpenFiles, ToggleComment, MoveLinesUp, MoveLinesDown]
+    [
+        Save,
+        OpenFiles,
+        NewTab,
+        CloseTab,
+        ToggleComment,
+        MoveLinesUp,
+        MoveLinesDown
+    ]
 );
 
 pub(crate) struct Workspace {
@@ -61,6 +69,8 @@ pub(crate) struct Workspace {
     breakpoints: GutterDecorationCollection,
     execution_row: Option<usize>,
     document: Document,
+    environment: Option<crate::project::Project>,
+    ty_python: Option<std::path::PathBuf>,
     untitled_number: usize,
     client: Option<Rc<Ty>>,
     save_error: Option<String>,
@@ -168,6 +178,8 @@ impl Workspace {
             breakpoints,
             execution_row: None,
             document,
+            environment: None,
+            ty_python: None,
             untitled_number: 1,
             client: None,
             save_error: None,
@@ -205,8 +217,25 @@ impl Workspace {
         }
     }
 
+    fn refresh_interpreter(&mut self, cx: &mut Context<Self>) {
+        if self.ty_python.is_none()
+            && self
+                .environment
+                .as_ref()
+                .is_some_and(|p| p.interpreter().is_some())
+        {
+            self.connect(cx);
+        }
+    }
+
     fn connect(&mut self, cx: &mut Context<Self>) {
-        let Ok(client) = Ty::start(self.document.path.as_deref(), cx) else {
+        self.ty_python = self.environment.as_ref().and_then(|p| p.interpreter());
+        let Ok(client) = Ty::start(
+            self.document.path.as_deref(),
+            self.environment.as_ref().map(|p| p.root.as_path()),
+            self.ty_python.clone(),
+            cx,
+        ) else {
             self.client = None;
             self.check(cx);
             return;
@@ -515,14 +544,11 @@ pub(crate) fn title_bar(title: &'static str, cx: &App) -> gpui_component::TitleB
 }
 
 fn window_frame(cx: &App) -> gpui::Div {
-    let frame = div()
+    div()
         .size_full()
         .text_size(typography::interface(cx))
         .flex()
-        .flex_col();
-    #[cfg(target_os = "macos")]
-    let frame = frame.child(title_bar("Pyde", cx));
-    frame
+        .flex_col()
 }
 
 fn status_height(cx: &App, inset: Pixels, diagnostics: bool) -> Pixels {
@@ -578,7 +604,12 @@ impl Render for Workspace {
 }
 
 pub(crate) fn bind_keys(cx: &mut App) {
+    tabs::bind_pin_keys(cx);
     cx.bind_keys([
+        KeyBinding::new("cmd-n", NewTab, Some("PydeTabs")),
+        KeyBinding::new("ctrl-n", NewTab, Some("PydeTabs")),
+        KeyBinding::new("cmd-w", CloseTab, Some("PydeTabs")),
+        KeyBinding::new("ctrl-w", CloseTab, Some("PydeTabs")),
         KeyBinding::new("cmd-o", OpenFiles, Some("PydeTabs")),
         KeyBinding::new("ctrl-o", OpenFiles, Some("PydeTabs")),
         KeyBinding::new("cmd-s", Save, None),

@@ -48,6 +48,62 @@ fn explorer_previews_without_switching_and_reopens_an_existing_tab(cx: &mut gpui
 }
 
 #[gpui::test]
+fn pinned_shortcuts_follow_sidebar_order_and_preserve_focus(cx: &mut gpui::TestAppContext) {
+    cx.update(gpui_component::init);
+    cx.update(bind_keys);
+    let dir = tempfile::tempdir().unwrap();
+    let docs = ["a.py", "b.py", "c.py"].map(|name| {
+        let path = dir.path().join(name);
+        std::fs::write(&path, name).unwrap();
+        Document::open(&path).unwrap()
+    });
+    let (tabs, cx) = cx
+        .add_window_view(move |window, cx| super::Tabs::without_services(docs.into(), window, cx));
+    cx.run_until_parked();
+    let current = |cx: &mut gpui::VisualTestContext| {
+        tabs.read_with(cx, |t, cx| t.active_editor(cx).read(cx).value().to_string())
+    };
+    let reveal = |cx: &mut gpui::VisualTestContext| {
+        cx.simulate_mouse_move(gpui::point(px(1.), px(155.)), None, Default::default());
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            tabs.update(cx, super::Tabs::finish_slide);
+            window.draw(cx).clear(cx);
+        });
+    };
+    let click = |cx: &mut gpui::VisualTestContext, id: &'static str| {
+        let pos = cx
+            .debug_bounds(id)
+            .unwrap_or_else(|| panic!("missing {id}"))
+            .center();
+        cx.simulate_click(pos, Default::default());
+        cx.run_until_parked();
+    };
+    reveal(cx);
+    click(cx, "pin-tab-2");
+    click(cx, "pin-tab-2");
+    assert_eq!(current(cx), "a.py");
+    click(cx, "pinned-tab-2");
+    assert_eq!(current(cx), "b.py");
+    let first = if cfg!(target_os = "macos") {
+        "cmd-1"
+    } else {
+        "ctrl-1"
+    };
+    cx.simulate_keystrokes(first);
+    cx.run_until_parked();
+    assert_eq!(current(cx), "c.py");
+    reveal(cx);
+    click(cx, "pin-tab-0");
+    assert!(cx.debug_bounds("pinned-tab-2").is_none());
+    cx.simulate_keystrokes(first);
+    cx.run_until_parked();
+    assert_eq!(current(cx), "b.py");
+    click(cx, "close-tab-0");
+    assert!(cx.debug_bounds("pinned-tab-1").is_none());
+}
+
+#[gpui::test]
 fn edge_tabs_preserve_edits_and_do_not_resize_the_editor(cx: &mut gpui::TestAppContext) {
     use gpui::point;
     cx.update(gpui_component::init);

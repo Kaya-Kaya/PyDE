@@ -1,7 +1,27 @@
 # Pyde
 
 Open a UTF-8 Python file with `cargo run -- path/to/script.py` or `pyde path/to/script.py`.
-Run `cargo run` without a path to start with an empty window and no open tabs.
+Run `cargo run` without a path to see the welcome screen. **Open File** and
+**New File** open tabs. **Open Folder** opens a project in the file explorer.
+**New Project** opens a setup window. Choose a name and parent directory;
+Pyde previews the destination and remembers the last successful location.
+The destination must be new. Git and uv are enabled by default. Git creates
+a repository and a Python `.gitignore` without making a commit.
+
+- With `uv` on PATH, select a stable Python version (latest by default) and
+  Application, Packaged application, or Library. **Advanced options** controls
+  `.python-version`, README, description, and the build backend for packages.
+  Pyde runs `uv init` and opens `main.py` or the package's `__init__.py`.
+  The first Run or Debug uses `uv run` to create `.venv`, resolve dependencies,
+  and download Python if necessary. ty picks up the new environment.
+- Without uv, select or browse for a Python 3 executable. Pyde creates a local
+  `.venv` by default; turn that off to use the selected executable directly.
+  The project starts with an empty `main.py`.
+
+Pyde remembers project interpreters locally in `projects.json` beside the
+settings file. Run and Debug use the project directory as their working directory.
+The welcome screen remembers the ten most recent files and projects separately
+in `recents.json` beside the settings file.
 
 Click the folder at the bottom left to open the floating file explorer. The
 left column shows the parent folder and the right shows the current folder.
@@ -16,13 +36,19 @@ title bar to reveal the floating vertical tabs. On macOS, the panel stays open
 up to 48 logical pixels beyond the left edge. Click a file to switch tabs.
 The folder button opens the file picker. Click the magnifying glass to filter
 open tabs by filename. **Enter** switches to the first match and **Esc** clears
-the search. Click **+** above the tabs to start a new untitled
-file. Drag a tab up or down to reorder it. A dot marks
+the search. Click **+** or press **Cmd+N** / **Ctrl+N** to start a new untitled tab.
+Press **Cmd+W** / **Ctrl+W** to close the active tab. Drag a tab up or down
+to reorder it. A dot marks
 unsaved edits. Move away to hide the panel, or click the sidebar icon above **+**
 to keep it open alongside the editor. Click it again to restore hover mode.
 Each file retains its own undo history, breakpoints, and Python session.
-Closing the last tab leaves the window empty. Use the left-edge panel or
-**Cmd+O** / **Ctrl+O** to start working again.
+Click a tab's pin to move it above **+**. Click again to unpin it.
+The first nine pinned tabs replace the centered Pyde title with numbered buttons in sidebar order.
+Click a number or press **Cmd+1** through **Cmd+9** (**Ctrl** on Windows/Linux)
+to switch. Remap these keys under **Shortcuts → Pinned Tabs**.
+Drag within the pinned group to change the numbering. New files
+open below the pinned group.
+Closing the last tab returns to the welcome screen.
 
 Press **Cmd+S** or **Ctrl+S** to save. For an untitled buffer, choose a location
 in the save dialog. **● Unsaved** appears beside the filename until you save
@@ -138,8 +164,9 @@ virtual `untitled.py` in the working directory until their first save.
 Drag the vertical divider to resize the editor and sidebar. When Diagnostics is
 visible, drag the horizontal divider to adjust its height below Output.
 
-Click **Run Python** at the top right to execute the current buffer with `python3`
-in the working directory. Output and tracebacks appear in the right pane.
+Click **Run Python** at the top right to execute the current buffer. Outside
+configured projects Pyde uses `python3` in the working directory. Output and
+tracebacks appear in the right pane.
 Click **Stop** to stop. Output is capped at 256 KiB per run.
 During a run, type directly after the prompt in Output and press **Enter** to
 send a line to Python. Press **Enter** without typing to send a blank line.
@@ -272,6 +299,9 @@ the live ty and Ruff integration tests using the same launch options.
   sizes relative to the theme's base size. `hover_popup.rs` and `signature_popup.rs`
   render Python signatures at the editor size.
 - `src/workspace/tabs.rs` manages open files and the floating vertical tab panel.
+- `src/workspace/tabs/welcome.rs` handles the welcome screen, projects, and recent items.
+- `src/workspace/tabs/new_project.rs` renders project setup; `src/project.rs`
+  handles Python discovery, scaffolding, and saved interpreter choices.
 - `src/workspace/explorer.rs` handles folder navigation and file previews.
 - `src/workspace/mod.rs` connects the editor to the UI and defines the layout
   and key bindings. The other files in `workspace/` handle saving, breakpoints, Python

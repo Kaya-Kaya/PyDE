@@ -41,7 +41,13 @@ impl Workspace {
             return;
         }
         self.choosing_path = true;
-        let directory = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+        let directory = self
+            .tabs
+            .as_ref()
+            .and_then(|tabs| tabs.upgrade())
+            .and_then(|tabs| tabs.read(cx).project.clone())
+            .or_else(|| std::env::current_dir().ok())
+            .unwrap_or_else(|| PathBuf::from("."));
         let suggested = format!("{}.py", self.file_name().to_lowercase());
         let prompt = cx.prompt_for_new_path(&directory, Some(&suggested));
         cx.spawn_in(window, async move |this, cx| {
@@ -78,6 +84,15 @@ impl Workspace {
             Ok(()) => {
                 self.save_error = None;
                 if first_save {
+                    if let Some(tabs) = &self.tabs {
+                        self.environment = tabs
+                            .update(cx, |tabs, _| {
+                                tabs.record_save(&self.document);
+                                tabs.environment_for(&path)
+                            })
+                            .ok()
+                            .flatten();
+                    }
                     self.connect(cx);
                 }
                 if cx.global::<Settings>().format_on_save && self.editor.read(cx).is_editable() {

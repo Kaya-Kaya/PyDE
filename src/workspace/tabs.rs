@@ -1,5 +1,8 @@
 //! Window-level document ownership. Each tab retains its editor and undo stack.
-use super::{OpenFiles, Workspace, typography};
+mod new_project;
+mod pins;
+mod welcome;
+use super::{CloseTab, NewTab, OpenFiles, Workspace, typography};
 use crate::{document::Document, icons::Icon};
 use gpui::{
     App, AppContext, Context, Entity, Focusable, InteractiveElement, IntoElement, ParentElement,
@@ -11,6 +14,7 @@ use gpui_component::{
     input::{Escape, Input, InputEvent, InputState},
     tooltip::Tooltip,
 };
+pub(super) use pins::bind_keys as bind_pin_keys;
 use std::{path::PathBuf, time::Instant};
 
 const LEFT_BUFFER: Pixels = px(48.);
@@ -99,12 +103,20 @@ impl Tab {
 
 #[derive(Default)]
 pub(crate) struct Tabs {
+    history: welcome::History,
+    projects: crate::project::Projects,
+    project_window: Option<gpui::AnyWindowHandle>,
+    opening_project: bool,
+    pub(super) project: Option<PathBuf>,
     files: Vec<Tab>,
+    // Pinned files occupy a contiguous prefix, in shortcut order.
+    pin_count: usize,
     untitled_count: usize,
     active: usize,
     empty_focus: Option<gpui::FocusHandle>,
     pub(super) explorer: Option<Entity<super::explorer::Explorer>>,
     scroll: ScrollHandle,
+    pinned_scroll: ScrollHandle,
     visible: bool,
     pinned: bool,
     filter: Option<Entity<InputState>>,
@@ -157,7 +169,12 @@ impl Tabs {
     ) -> Self {
         #[cfg(target_os = "macos")]
         super::macos::install_line_shortcuts(window, cx);
-        let mut tabs = Self::default();
+        let mut tabs = Self {
+            history: welcome::History::load(),
+            projects: crate::project::Projects::load(),
+            ..Self::default()
+        };
+        tabs.history.files(&documents);
         for document in documents {
             tabs.add(document, window, cx);
         }
@@ -217,8 +234,14 @@ impl Tabs {
             return i;
         }
         let tabs = cx.weak_entity();
+        let environment = document
+            .path
+            .as_deref()
+            .or(self.project.as_deref())
+            .and_then(|path| self.projects.find(path));
         let workspace = cx.new(|cx| {
             let mut workspace = Workspace::with_document(document, window, cx);
+            workspace.environment = environment;
             if workspace.document.path.is_none() {
                 workspace.untitled_number = self.untitled_count;
             }
@@ -246,11 +269,15 @@ impl Tabs {
             if !tab.started {
                 workspace.start_services(cx);
                 tab.started = true;
+            } else if workspace.environment.as_ref().and_then(|p| p.interpreter())
+                != workspace.ty_python
+            {
+                workspace.connect(cx);
             }
             workspace.editor.focus_handle(cx).focus(window, cx);
             cx.notify();
         });
-        self.scroll.scroll_to_item(index);
+        self.reveal_tab(index, cx);
         cx.notify();
     }
 
@@ -261,17 +288,35 @@ impl Tabs {
         cx: &mut Context<Self>,
     ) {
         self.explorer = None;
+        self.history.files(&documents);
         let previous = self.files.len();
         let mut first = None;
         for doc in documents {
             first.get_or_insert(self.add(doc, window, cx));
         }
-        // Move the new batch above existing tabs, preserving both groups' order.
+        // New files go immediately below the pinned group.
         if self.files.len() > previous {
-            self.files.rotate_left(previous);
-            self.activate(0, window, cx);
+            self.files[self.pin_count..].rotate_left(previous - self.pin_count);
+            self.activate(self.pin_count, window, cx);
         } else if let Some(index) = first {
             self.activate(index, window, cx);
+        }
+    }
+
+    pub(super) fn environment_for(
+        &self,
+        path: &std::path::Path,
+    ) -> Option<crate::project::Project> {
+        self.projects.find(path)
+    }
+
+    fn new_tab(&mut self, _: &NewTab, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_tabs(vec![Document::default()], window, cx);
+    }
+
+    fn close_tab(&mut self, _: &CloseTab, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.files.is_empty() {
+            self.close(self.active, window, cx);
         }
     }
 
@@ -352,6 +397,9 @@ impl Tabs {
     }
 
     fn remove(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if index < self.pin_count {
+            self.pin_count -= 1;
+        }
         self.files.remove(index);
         if self.files.is_empty() {
             self.untitled_count = 0;
@@ -377,6 +425,7 @@ impl Tabs {
                 .get(self.active)
                 .and_then(|tab| tab.workspace.read(cx).document.path.as_deref()?.parent())
                 .map(|path| path.to_owned())
+                .or_else(|| self.project.clone())
                 .or_else(|| std::env::current_dir().ok())
                 .or_else(dirs::home_dir)
                 .unwrap_or_else(|| PathBuf::from("."));
@@ -404,7 +453,7 @@ impl Tabs {
         self.visible = visible;
         self.last_frame = Some(Instant::now());
         if visible && !self.files.is_empty() {
-            self.scroll.scroll_to_item(self.active);
+            self.reveal_tab(self.active, cx);
         }
         cx.notify();
     }
@@ -487,20 +536,55 @@ impl Tabs {
         .size_full()
     }
 
-    fn drop_tab(&mut self, drag: &TabDrag, window: &mut Window, cx: &mut Context<Self>) {
+    fn reveal_tab(&self, index: usize, cx: &App) {
+        let pinned = index < self.pin_count;
+        let scroll = if pinned {
+            &self.pinned_scroll
+        } else {
+            &self.scroll
+        };
+        if let Some(row) = self
+            .matching_tabs(cx)
+            .into_iter()
+            .filter(|&i| (i < self.pin_count) == pinned)
+            .position(|i| i == index)
+        {
+            scroll.scroll_to_item(row);
+        }
+    }
+
+    fn drop_tab(
+        &mut self,
+        pinned: bool,
+        drag: &TabDrag,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(from) = self.files.iter().position(|tab| tab.workspace == drag.file) else {
             return;
         };
-        let matches = self.matching_tabs(cx);
-        let target = drop_slot(&self.scroll, matches.len(), window.mouse_position().y);
+        if (from < self.pin_count) != pinned {
+            return;
+        }
+        let scroll = if pinned {
+            &self.pinned_scroll
+        } else {
+            &self.scroll
+        };
+        let matches: Vec<_> = self
+            .matching_tabs(cx)
+            .into_iter()
+            .filter(|&i| (i < self.pin_count) == pinned)
+            .collect();
+        let target = drop_slot(scroll, matches.len(), window.mouse_position().y);
         let Some(&last) = matches.last() else {
             return;
         };
         let slot = matches.get(target).copied().unwrap_or(last + 1);
-        let to = slot - usize::from(from < slot);
-        if to == from {
-            return;
-        }
+        self.move_tab(from, slot - usize::from(from < slot), cx);
+    }
+
+    fn move_tab(&mut self, from: usize, to: usize, cx: &mut Context<Self>) {
         let active = self.files[self.active].workspace.clone();
         let file = self.files.remove(from);
         self.files.insert(to, file);
@@ -509,9 +593,7 @@ impl Tabs {
             .iter()
             .position(|tab| tab.workspace == active)
             .unwrap();
-        if let Some(row) = self.matching_tabs(cx).iter().position(|&i| i == to) {
-            self.scroll.scroll_to_item(row);
-        }
+        self.reveal_tab(to, cx);
         cx.notify();
     }
 
@@ -545,7 +627,7 @@ impl Tabs {
                 self.focus_empty(window, cx);
             }
         }
-        self.scroll.scroll_to_item(self.active);
+        self.reveal_tab(self.active, cx);
         cx.notify();
     }
 
@@ -561,6 +643,7 @@ impl Tabs {
             |this, _, event: &InputEvent, window, cx| match event {
                 InputEvent::Change => {
                     this.scroll.scroll_to_top_of_item(0);
+                    this.pinned_scroll.scroll_to_top_of_item(0);
                     cx.notify();
                 }
                 InputEvent::PressEnter { .. } => {
@@ -608,7 +691,8 @@ impl Tabs {
         let offset = (width + px(16.)) * (self.slide * self.slide * (3. - 2. * self.slide) - 1.);
         let matches = self.matching_tabs(cx);
         let count = matches.len();
-        let rows = matches.into_iter().map(|i| {
+        let pinned = matches.partition_point(|&i| i < self.pin_count);
+        let row = |&i: &usize| {
             let tab = &self.files[i];
             let name = tab.name(cx);
             let path = tab
@@ -656,6 +740,7 @@ impl Tabs {
                 .when(tab.dirty(cx), |row| {
                     row.child(Icon::Circle.at(7.).text_color(colors.primary))
                 })
+                .child(self.pin_button(i, &name, cx))
                 .child(
                     div()
                         .id("close")
@@ -673,7 +758,7 @@ impl Tabs {
                         }))
                         .child(Icon::Close.at(11.)),
                 )
-        });
+        };
         let button = |id: &'static str, label: &'static str, icon: Icon, active: bool| {
             div()
                 .id(id)
@@ -769,9 +854,25 @@ impl Tabs {
                             .child(Input::new(input).small().w_full().aria_label("Search tabs")),
                     )
                 })
+                .when(pinned > 0, |panel| {
+                    panel
+                        .child(
+                            div()
+                                .id("pinned-files")
+                                .max_h(gpui::relative(0.45))
+                                .overflow_y_scroll()
+                                .track_scroll(&self.pinned_scroll)
+                                .on_drop(cx.listener(|this, drag, window, cx| {
+                                    this.drop_tab(true, drag, window, cx)
+                                }))
+                                .children(matches[..pinned].iter().map(row)),
+                        )
+                        .child(insertion_line(self.pinned_scroll.clone(), pinned))
+                })
                 .child(
                     div()
                         .id("new-file")
+                        .debug_selector(|| "new-file".into())
                         .aria_label("New file")
                         .tooltip(|window, cx| Tooltip::new("New file").build(window, cx))
                         .cursor_pointer()
@@ -785,7 +886,7 @@ impl Tabs {
                         .mb_1()
                         .hover(move |s| s.bg(hover))
                         .on_click(cx.listener(|this, _, window, cx| {
-                            this.open_tabs(vec![Document::default()], window, cx);
+                            this.new_tab(&NewTab, window, cx);
                         }))
                         .child(Icon::Plus.at(14.)),
                 )
@@ -796,8 +897,10 @@ impl Tabs {
                         .min_h_0()
                         .overflow_y_scroll()
                         .track_scroll(&self.scroll)
-                        .on_drop(cx.listener(Self::drop_tab))
-                        .children(rows)
+                        .on_drop(cx.listener(|this, drag, window, cx| {
+                            this.drop_tab(false, drag, window, cx)
+                        }))
+                        .children(matches[pinned..].iter().map(row))
                         .when(count == 0 && self.filter.is_some(), |list| {
                             list.child(
                                 div()
@@ -808,7 +911,7 @@ impl Tabs {
                             )
                         }),
                 )
-                .child(insertion_line(self.scroll.clone(), count)),
+                .child(insertion_line(self.scroll.clone(), count - pinned)),
         )
         .with_priority(100)
     }
@@ -819,7 +922,7 @@ impl Render for Tabs {
         let width = self.width(window, cx);
         let bottom =
             super::status_height(cx, Workspace::window_inset(window), !self.files.is_empty());
-        let top = if cfg!(target_os = "macos") {
+        let top = if cfg!(target_os = "macos") || self.pin_count > 0 {
             gpui_component::TITLE_BAR_HEIGHT
         } else {
             Pixels::ZERO
@@ -840,12 +943,7 @@ impl Render for Tabs {
                 .when_some(self.empty_focus.as_ref(), |frame, focus| {
                     frame.track_focus(focus)
                 })
-                .child(
-                    div()
-                        .id("empty-workspace")
-                        .debug_selector(|| "empty-workspace".into())
-                        .flex_1(),
-                )
+                .child(self.welcome(window, cx))
                 .child(
                     super::status_bar(cx).child(
                         div()
@@ -858,12 +956,25 @@ impl Render for Tabs {
                 )
                 .into_any_element()
         };
-        div()
-            .relative()
-            .size_full()
+        let frame = div().relative().size_full().flex().flex_col();
+        #[cfg(target_os = "macos")]
+        let frame = frame.child(super::title_bar(
+            if self.pin_count == 0 { "Pyde" } else { "" },
+            cx,
+        ));
+        frame
+            .when(!cfg!(target_os = "macos") && self.pin_count > 0, |d| {
+                d.pt(top)
+            })
             .key_context("PydeTabs")
+            .on_action(cx.listener(Self::new_tab))
+            .on_action(cx.listener(Self::close_tab))
             .on_action(cx.listener(Self::open))
-            .child(content)
+            .on_action(cx.listener(Self::switch_pin))
+            .child(div().flex_1().min_h_0().child(content))
+            .when(self.pin_count > 0, |root| {
+                root.child(self.numbers(window, cx))
+            })
             .when(!self.pinned && self.explorer.is_none(), |root| {
                 root.child(self.edge(width + PANEL_MARGIN, top, cx))
             })

@@ -95,21 +95,30 @@ impl Workspace {
             }
         });
         self.run_status = if debug { "Debugging…" } else { "Running…" }.into();
+        let environment = self.environment.clone();
         self.run_task = Some(cx.spawn_in(window, async move |this, cx| {
-            let result = python::run(&source, input, session, |output, pause| {
-                let _ = this.update_in(cx, |this, window, cx| {
-                    this.output = output.into();
-                    if this.variables.is_none() {
-                        this.output_scroll.scroll_to_bottom();
-                    }
-                    if let Some(pause) = pause {
-                        this.receive_pause(pause, window, cx);
-                    }
-                    cx.notify();
-                });
-            })
+            let result = python::run_in(
+                environment.as_ref(),
+                &source,
+                input,
+                session,
+                |output, pause| {
+                    let _ = this.update_in(cx, |this, window, cx| {
+                        this.refresh_interpreter(cx);
+                        this.output = output.into();
+                        if this.variables.is_none() {
+                            this.output_scroll.scroll_to_bottom();
+                        }
+                        if let Some(pause) = pause {
+                            this.receive_pause(pause, window, cx);
+                        }
+                        cx.notify();
+                    });
+                },
+            )
             .await;
             let _ = this.update_in(cx, |this, window, cx| {
+                this.refresh_interpreter(cx);
                 this.close_stdin(window, cx);
                 this.run_task = None;
                 this.debug_commands = None;

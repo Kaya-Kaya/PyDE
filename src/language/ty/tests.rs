@@ -3,6 +3,61 @@ use crate::language::{Signature, diagnostics::Report, hover::hover_docs, ruff};
 use lsp_types::{CompletionResponse, GotoDefinitionResponse, Hover, SignatureHelp};
 
 #[test]
+#[ignore = "requires Python 3 with venv and ty or uvx"]
+fn selected_interpreter_supplies_run_and_ty_imports() -> Result<()> {
+    use crate::project::{Options, Setup};
+    let dir = tempfile::tempdir()?;
+    let output = std::process::Command::new("python3")
+        .args(["-c", "import sys; print(sys.executable)"])
+        .output()?;
+    let (project, _) = Options {
+        name: "plain".into(),
+        location: dir.path().into(),
+        git: false,
+        setup: Setup::Python {
+            interpreter: String::from_utf8(output.stdout)?.trim().into(),
+            venv: true,
+        },
+    }
+    .create()?;
+    let python = project.interpreter().unwrap();
+    let output = std::process::Command::new(&python)
+        .args([
+            "-c",
+            "import sysconfig; print(sysconfig.get_path('purelib'))",
+        ])
+        .output()?;
+    let site = std::path::PathBuf::from(String::from_utf8(output.stdout)?.trim());
+    ensure!(site.starts_with(&project.root));
+    std::fs::write(site.join("pyde_environment_test.py"), "value = 42\n")?;
+    let source = "from pyde_environment_test import value\nprint(value)";
+    smol::block_on(async {
+        let mut captured = String::new();
+        crate::python::run_in(
+            Some(&project),
+            source,
+            smol::channel::bounded(1).1,
+            None,
+            |out, _| captured = out,
+        )
+        .await?;
+        assert_eq!(captured.trim(), "42");
+        // Use a different root so ty cannot auto-discover the project's .venv.
+        let root = Url::from_directory_path(dir.path().canonicalize()?).unwrap();
+        let uri = root.join("probe.py")?.to_string();
+        let (requests, receiver) = channel::unbounded();
+        let worker = smol::spawn(serve(root, uri.clone(), receiver, Some(python)));
+        let client = Ty { uri, requests };
+        let report: Report = client
+            .request("textDocument/diagnostic", Rope::from(source), None)
+            .await?;
+        assert!(report.items.is_empty(), "{:?}", report.items);
+        drop(client);
+        worker.await
+    })
+}
+
+#[test]
 #[ignore = "requires ty or uvx"]
 fn override_from_imported_and_unsaved_bases() -> Result<()> {
     smol::block_on(async {
@@ -18,7 +73,7 @@ fn override_from_imported_and_unsaved_bases() -> Result<()> {
         )?;
         let uri = root.join("child.py")?.to_string();
         let (requests, receiver) = channel::unbounded();
-        let worker = smol::spawn(serve(root, uri.clone(), receiver));
+        let worker = smol::spawn(serve(root, uri.clone(), receiver, None));
         let client = Ty { uri, requests };
         let source = "from pets import Pet as Parent\nclass Local:\n    def walk(self): pass\nclass Dog(Parent, Local):\n    def ";
         let items = crate::language::completions::method_items(
@@ -54,7 +109,7 @@ fn python_session() -> Result<()> {
         let root = Url::from_directory_path(std::env::current_dir()?).unwrap();
         let uri = root.join("untitled.py")?.to_string();
         let (requests, receiver) = channel::unbounded();
-        let worker = smol::spawn(serve(root, uri.clone(), receiver));
+        let worker = smol::spawn(serve(root, uri.clone(), receiver, None));
         let client = Ty { uri, requests };
         let text = Rope::from("def foo(a: int): pass\nfoo(1)\ns='😀'; pri");
         let report: Report = client

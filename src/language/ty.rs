@@ -28,18 +28,30 @@ pub struct Ty {
 }
 
 impl Ty {
-    pub fn start(path: Option<&std::path::Path>, cx: &App) -> Result<Self> {
+    pub fn start(
+        path: Option<&std::path::Path>,
+        project: Option<&std::path::Path>,
+        python: Option<std::path::PathBuf>,
+        cx: &App,
+    ) -> Result<Self> {
         let path = match path {
             Some(path) => path.to_owned(),
-            None => std::env::current_dir()?.join("untitled.py"),
+            None => project
+                .map(|p| p.to_owned())
+                .map_or_else(std::env::current_dir, Ok)?
+                .join("untitled.py"),
         };
         let file = Url::from_file_path(path).map_err(|_| anyhow::anyhow!("Invalid file path"))?;
-        let root = file.join(".")?;
+        let root = match project {
+            Some(dir) => Url::from_directory_path(dir)
+                .map_err(|_| anyhow::anyhow!("Invalid project path"))?,
+            None => file.join(".")?,
+        };
         let uri = file.to_string();
         let (requests, receiver) = channel::unbounded::<Request>();
         let document = uri.clone();
         let worker = cx.background_spawn(async move {
-            if let Err(err) = serve(root, document, receiver).await {
+            if let Err(err) = serve(root, document, receiver, python).await {
                 eprintln!("ty: {err:#}");
             }
         });
@@ -103,9 +115,14 @@ impl Ty {
 
 // Serialize requests with their document snapshots. A completion can be triggered
 // before GPUI delivers the change event for the keystroke that requested it.
-async fn serve(root: Url, uri: String, requests: channel::Receiver<Request>) -> Result<()> {
+async fn serve(
+    root: Url,
+    uri: String,
+    requests: channel::Receiver<Request>,
+    python: Option<std::path::PathBuf>,
+) -> Result<()> {
     let mut server = Server::spawn()?;
-    server.initialize(&root, &uri).await?;
+    server.initialize(&root, &uri, python).await?;
     let mut current = Rope::new();
     let mut version = 1;
     while let Ok(request) = requests.recv().await {
@@ -167,14 +184,23 @@ impl Server {
         })
     }
 
-    async fn initialize(&mut self, root: &Url, uri: &str) -> Result<()> {
+    async fn initialize(
+        &mut self,
+        root: &Url,
+        uri: &str,
+        python: Option<std::path::PathBuf>,
+    ) -> Result<()> {
+        let mut configuration = json!({"analysis":{"return-type-inference":"always"}});
+        if let Some(python) = python {
+            configuration["environment"] = json!({"python":python});
+        }
         // GPUI's RopeExt positions count Unicode scalar values.
         let init = self.call("initialize", json!({
             "processId":std::process::id(),
             "workspaceFolders":[{"uri":root.as_str(),"name":"Pyde"}],
             "initializationOptions":{
                 "logLevel":"error",
-                "configuration":{"analysis":{"return-type-inference":"always"}}
+                "configuration":configuration
             },
             "capabilities":{
                 "general":{"positionEncodings":["utf-32"]},

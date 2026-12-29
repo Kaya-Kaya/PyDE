@@ -92,7 +92,18 @@ else:
 "#
 );
 
-pub async fn run(
+#[cfg(test)]
+async fn run(
+    source: &str,
+    input: Receiver<String>,
+    session: Option<DebugSession>,
+    show: impl FnMut(String, Option<Pause>),
+) -> Result<String> {
+    run_in(None, source, input, session, show).await
+}
+
+pub async fn run_in(
+    environment: Option<&crate::project::Project>,
     source: &str,
     input: Receiver<String>,
     session: Option<DebugSession>,
@@ -115,7 +126,22 @@ pub async fn run(
         (Stdio::from(writer.try_clone()?), None)
     };
     let mut started = Instant::now();
-    let mut child = Command::new("python3")
+    let mut command = match environment {
+        Some(project) => {
+            let mut command = match &project.runtime {
+                crate::project::Runtime::Uv => {
+                    let mut uv = Command::new("uv");
+                    uv.args(["run", "--quiet", "--", "python"]);
+                    uv
+                }
+                crate::project::Runtime::Python(path) => Command::new(path),
+            };
+            command.current_dir(&project.root);
+            command
+        }
+        None => Command::new("python3"),
+    };
+    let mut child = command
         .args(["-u", "-c", RUNNER])
         .arg(source.len().to_string())
         .arg(if debugger.is_some() { "debug" } else { "run" })
@@ -126,7 +152,9 @@ pub async fn run(
         .stderr(stderr)
         .kill_on_drop(true)
         .spawn()
-        .context("Could not start python3")?;
+        .context("Could not start the Python interpreter")?;
+    // Release the parent's copies of the pipe writers so exit delivers EOF.
+    drop(command);
     let mut stdin = child.stdin.take().unwrap();
     stdin.write_all(source.as_bytes()).await?;
 
