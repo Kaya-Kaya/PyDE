@@ -298,6 +298,8 @@ the live ty and Ruff integration tests using the same launch options.
 - `src/workspace/typography.rs` sets the editor, interface, and secondary text
   sizes relative to the theme's base size. `hover_popup.rs` and `signature_popup.rs`
   render Python signatures at the editor size.
+- `src/workspace/scroll.rs` keeps an ongoing scroll gesture on its original
+  pane when the pointer crosses a popup.
 - `src/workspace/tabs.rs` manages open files and the floating vertical tab panel.
 - `src/workspace/tabs/welcome.rs` handles the welcome screen, projects, and recent items.
 - `src/workspace/tabs/new_project.rs` renders project setup; `src/project.rs`

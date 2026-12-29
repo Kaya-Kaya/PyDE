@@ -704,6 +704,7 @@ impl Tabs {
                 .map(|p| p.display().to_string())
                 .unwrap_or_else(|| name.clone());
             let active = i == self.active;
+            let dirty = tab.dirty(cx);
             div()
                 .id(("file-tab", i))
                 .debug_selector(|| format!("file-tab-{i}"))
@@ -737,15 +738,18 @@ impl Tabs {
                     cx,
                 ))
                 .child(div().flex_1().min_w_0().truncate().child(name.clone()))
-                .when(tab.dirty(cx), |row| {
-                    row.child(Icon::Circle.at(7.).text_color(colors.primary))
-                })
                 .child(self.pin_button(i, &name, cx))
                 .child(
                     div()
                         .id("close")
+                        .group("tab-close")
                         .debug_selector(|| format!("close-tab-{i}"))
-                        .aria_label(format!("Close {name}"))
+                        .aria_label(if dirty {
+                            format!("Close {name}, unsaved changes")
+                        } else {
+                            format!("Close {name}")
+                        })
+                        .relative()
                         .flex()
                         .items_center()
                         .justify_center()
@@ -756,7 +760,17 @@ impl Tabs {
                             cx.stop_propagation();
                             this.close(i, window, cx);
                         }))
-                        .child(Icon::Close.at(11.)),
+                        .when(dirty, |button| {
+                            button.child(
+                                Icon::Circle
+                                    .at(7.)
+                                    .absolute()
+                                    .group_hover("tab-close", |s| s.invisible()),
+                            )
+                        })
+                        .child(Icon::Close.at(11.).when(dirty, |icon| {
+                            icon.invisible().group_hover("tab-close", |s| s.visible())
+                        })),
                 )
         };
         let button = |id: &'static str, label: &'static str, icon: Icon, active: bool| {

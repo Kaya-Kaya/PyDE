@@ -225,7 +225,11 @@ impl Workspace {
     }
 
     fn stack_list(&self, cx: &Context<Self>) -> impl IntoElement {
-        let mut list = div().id("stack-list").size_full().overflow_y_scroll();
+        let mut list = div()
+            .id("stack-list")
+            .track_scroll(&self.stack_scroll)
+            .size_full()
+            .overflow_y_scroll();
         if self.stack.frames.is_empty() {
             return list.child(
                 div()

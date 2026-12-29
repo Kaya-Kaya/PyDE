@@ -11,6 +11,7 @@ mod hover_popup;
 mod macos;
 mod output;
 mod problems;
+mod scroll;
 mod search;
 mod signature_popup;
 mod snippets;
@@ -88,6 +89,9 @@ pub(crate) struct Workspace {
     inspector: variables::Inspector,
     variables_split: Entity<ResizableState>,
     output_scroll: ScrollHandle,
+    variables_scroll: ScrollHandle,
+    stack_scroll: ScrollHandle,
+    scroll_gesture: scroll::Gesture,
     sidebar_split: Entity<ResizableState>,
     problems_scroll: ScrollHandle,
     last_problems: Option<DiagnosticSet>,
@@ -197,6 +201,9 @@ impl Workspace {
             inspector: variables::Inspector::new(window, cx),
             variables_split: cx.new(|_| ResizableState::default()),
             output_scroll: ScrollHandle::new(),
+            variables_scroll: ScrollHandle::new(),
+            stack_scroll: ScrollHandle::new(),
+            scroll_gesture: Default::default(),
             sidebar_split: cx.new(|_| ResizableState::default()),
             problems_scroll: ScrollHandle::new(),
             last_problems: None,
@@ -585,6 +592,7 @@ impl Render for Workspace {
         window_frame(cx)
             .on_action(cx.listener(Self::save))
             .child(div().flex_1().min_h_0().pl(sidebar).child(self.panes(cx)))
+            .child(self.scroll_guard(cx))
             .child(
                 status_bar(cx).child(
                     div()

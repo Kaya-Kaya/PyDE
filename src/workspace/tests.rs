@@ -770,6 +770,66 @@ fn drag_workspace_dividers(cx: &mut gpui::TestAppContext) {
 }
 
 #[gpui::test]
+fn scrolling_across_documentation_keeps_the_original_pane(cx: &mut gpui::TestAppContext) {
+    use gpui::{ScrollDelta, ScrollEvent, TouchPhase, point};
+    cx.update(gpui_component::init);
+    let (view, cx) = cx.add_window_view(|window, cx| {
+        let mut w = Workspace::with_document(Document::default(), window, cx);
+        w.output = "output\n".repeat(300).into();
+        w
+    });
+    let editor = view.read_with(cx, |w, _| w.editor.clone());
+    cx.update(|window, cx| {
+        editor.update(cx, |e, cx| {
+            e.set_value("print(42)\n".repeat(300), window, cx)
+        });
+        window.draw(cx).clear(cx);
+        editor.update(cx, |e, cx| {
+            e.present_hover(
+                100..105,
+                lsp_types::Hover {
+                    range: None,
+                    contents: lsp_types::HoverContents::Markup(lsp_types::MarkupContent {
+                        kind: lsp_types::MarkupKind::Markdown,
+                        value: "Long documentation.\n\n".repeat(100),
+                    }),
+                },
+                cx,
+            )
+        });
+    });
+    cx.run_until_parked();
+    let scroll = |cx: &mut gpui::VisualTestContext, position, touch_phase| {
+        cx.simulate_event(ScrollEvent {
+            position,
+            delta: ScrollDelta::Pixels(point(px(0.), px(-18.))),
+            touch_phase,
+            ..Default::default()
+        });
+        cx.run_until_parked();
+    };
+    let offset =
+        |cx: &mut gpui::VisualTestContext| editor.read_with(cx, |e, _| e.scroll_offset().y);
+    let start = editor.read_with(cx, |e, _| e.input_bounds().origin + point(px(40.), px(20.)));
+    scroll(cx, start, TouchPhase::Started);
+    let first = offset(cx);
+    assert!(first < px(0.));
+    let popup = cx.debug_bounds("identifier-hover").unwrap().center();
+    scroll(cx, popup, TouchPhase::Moved);
+    assert!(offset(cx) < first);
+    let second = offset(cx);
+    let popup = cx.debug_bounds("identifier-hover").unwrap().center();
+    scroll(cx, popup, TouchPhase::Started);
+    assert_eq!(offset(cx), second);
+    let output = view.read_with(cx, |w, _| w.output_scroll.clone());
+    scroll(cx, output.bounds().center(), TouchPhase::Started);
+    let previous = output.offset().y;
+    scroll(cx, popup, TouchPhase::Moved);
+    assert!(output.offset().y < previous);
+    assert_eq!(offset(cx), second);
+}
+
+#[gpui::test]
 fn markdown_hover_stays_open_over_docs_and_closes_on_exit(cx: &mut gpui::TestAppContext) {
     cx.update(gpui_component::init);
     let (view, cx) =

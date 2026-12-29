@@ -114,6 +114,7 @@ impl Workspace {
     pub(super) fn variables_pane(&self, cx: &Context<Self>) -> impl IntoElement {
         let mut list = div()
             .id("variables-list")
+            .track_scroll(&self.variables_scroll)
             .debug_selector(|| "variables-list".into())
             .flex_1()
             .min_h_0()
