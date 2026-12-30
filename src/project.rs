@@ -1,4 +1,9 @@
 //! Project scaffolding and interpreter selection, independent of the UI.
+pub(crate) mod environment;
+pub(crate) mod metadata;
+pub(crate) mod runs;
+pub(crate) mod session;
+pub(crate) mod setup;
 use crate::document::Document;
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
@@ -32,53 +37,12 @@ fn venv_python(root: &Path) -> PathBuf {
 impl Project {
     pub fn interpreter(&self) -> Option<PathBuf> {
         match &self.runtime {
-            Runtime::Python(path) => Some(path.clone()),
+            Runtime::Python(path) => path.is_file().then(|| path.clone()),
             Runtime::Uv => {
                 let python = venv_python(&self.root);
                 python.is_file().then_some(python)
             }
         }
-    }
-}
-
-#[derive(Default, Serialize, Deserialize)]
-#[serde(default)]
-pub(crate) struct Projects {
-    pub location: Option<PathBuf>,
-    environments: BTreeMap<PathBuf, Runtime>,
-}
-
-impl Projects {
-    fn path() -> Result<PathBuf> {
-        Ok(dirs::config_dir()
-            .context("No configuration directory")?
-            .join("pyde/projects.json"))
-    }
-    pub fn load() -> Self {
-        Self::path()
-            .ok()
-            .and_then(|p| fs::read(p).ok())
-            .and_then(|v| serde_json::from_slice(&v).ok())
-            .unwrap_or_default()
-    }
-    pub fn remember(&mut self, project: Project) -> Result<()> {
-        self.location = project.root.parent().map(Path::to_owned);
-        self.environments.insert(project.root, project.runtime);
-        let path = Self::path()?;
-        let dir = path.parent().unwrap();
-        fs::create_dir_all(dir)?;
-        let file = tempfile::NamedTempFile::new_in(dir)?;
-        serde_json::to_writer_pretty(&file, self)?;
-        file.persist(path)?;
-        Ok(())
-    }
-    pub fn find(&self, path: &Path) -> Option<Project> {
-        path.ancestors().find_map(|root| {
-            self.environments.get(root).map(|runtime| Project {
-                root: root.to_owned(),
-                runtime: runtime.clone(),
-            })
-        })
     }
 }
 
@@ -103,6 +67,8 @@ pub(crate) enum Setup {
     Python {
         interpreter: PathBuf,
         venv: bool,
+        pin: bool,
+        exact: bool,
     },
 }
 
@@ -154,18 +120,25 @@ impl Options {
         if self.git {
             run(Command::new("git").arg("--version"))?;
         }
+        let mut requirement = None;
+        let mut base = None;
         match &self.setup {
             Setup::Uv { .. } => run(Command::new("uv").arg("--version"))?,
-            Setup::Python { interpreter, .. } => {
+            Setup::Python {
+                interpreter,
+                pin,
+                exact,
+                venv,
+            } => {
                 ensure!(
                     interpreter.is_absolute() && interpreter.is_file(),
                     "Select a Python interpreter."
                 );
-                run(Command::new(interpreter).args([
-                    "-I",
-                    "-c",
-                    "import sys; assert sys.version_info.major == 3",
-                ]))?;
+                let version = smol::block_on(environment::version(interpreter))?;
+                requirement = Some(environment::requirement(&version, *pin, *exact));
+                if *venv {
+                    base = Some(interpreter.clone());
+                }
             }
         }
         fs::create_dir(&path)?;
@@ -185,9 +158,11 @@ impl Options {
                     "--no-workspace",
                     "--vcs",
                     "none",
-                    "--python",
-                    &version,
+                    "--no-python-downloads",
                 ]);
+                if !version.is_empty() {
+                    cmd.args(["--python", &version]);
+                }
                 if kind == KINDS[0] {
                     cmd.args(["--app", "--no-package"]);
                 } else {
@@ -221,11 +196,10 @@ impl Options {
                 };
                 (Runtime::Uv, entry)
             }
-            Setup::Python { interpreter, venv } => {
+            Setup::Python {
+                interpreter, venv, ..
+            } => {
                 let python = if venv {
-                    run(Command::new(interpreter)
-                        .args(["-m", "venv"])
-                        .arg(root.join(".venv")))?;
                     venv_python(&root)
                 } else {
                     interpreter
@@ -242,7 +216,9 @@ impl Options {
                 ".venv/\n__pycache__/\n*.py[cod]\n*.egg-info/\nbuild/\ndist/\n.pytest_cache/\n.ruff_cache/\n",
             )?;
         }
-        Ok((Project { root, runtime }, Document::open(&entry)?))
+        let project = Project { root, runtime };
+        metadata::configure(&project, requirement.as_deref(), base.as_deref())?;
+        Ok((project, Document::open(&entry)?))
     }
 }
 
@@ -250,14 +226,24 @@ impl Options {
 pub(crate) struct PythonChoices {
     pub versions: Vec<String>,
     pub installed: Vec<String>,
+    pub patches: Vec<String>,
+    pub installed_patches: Vec<String>,
     pub interpreters: Vec<String>,
 }
 
 pub(crate) fn discover() -> PythonChoices {
     let mut choices = PythonChoices::default();
     let mut versions = BTreeMap::new();
+    let mut patches = BTreeMap::new();
     if let Ok(out) = Command::new("uv")
-        .args(["python", "list", "--offline", "--output-format", "json"])
+        .args([
+            "python",
+            "list",
+            "--offline",
+            "--all-versions",
+            "--output-format",
+            "json",
+        ])
         .output()
         && let Ok(rows) = serde_json::from_slice::<Vec<serde_json::Value>>(&out.stdout)
     {
@@ -278,16 +264,19 @@ pub(crate) fn discover() -> PythonChoices {
             else {
                 continue;
             };
-            if let [3, minor, _] = parts.as_slice() {
+            if let [3, minor, patch] = parts.as_slice() {
                 let v = format!("3.{minor}");
                 versions.insert(*minor, v.clone());
+                patches.insert((*minor, *patch), version.to_owned());
                 if row["path"].is_string() {
                     choices.installed.push(v);
+                    choices.installed_patches.push(version.to_owned());
                 }
             }
         }
     }
     choices.versions = versions.into_values().rev().collect();
+    choices.patches = patches.into_values().rev().collect();
     if let Some(paths) = std::env::var_os("PATH") {
         for dir in std::env::split_paths(&paths).filter(|d| d.is_absolute()) {
             for name in ["python3", "python"] {
@@ -318,6 +307,8 @@ mod tests {
             setup: Setup::Python {
                 interpreter: PathBuf::new(),
                 venv: false,
+                pin: false,
+                exact: false,
             },
         };
         fs::create_dir(options.destination()?)?;
@@ -333,7 +324,7 @@ mod tests {
     fn uv_is_lazy_and_debug_uses_the_project_environment() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let version = discover()
-            .installed
+            .installed_patches
             .into_iter()
             .next()
             .context("No installed Python")?;
@@ -353,6 +344,12 @@ mod tests {
             }
             .create()?;
             assert!(entry.path.unwrap().is_file());
+            assert_eq!(
+                metadata::load(&project.root)?,
+                Some(project.runtime.clone())
+            );
+            assert!(project.root.join(".pyde/workspace.json").is_file());
+            assert!(project.root.join(".pyde/.gitignore").is_file());
             assert!(!project.root.join(".venv").exists());
             assert!(!project.root.join("uv.lock").exists());
             for path in [".git", ".gitignore", "README.md", ".python-version"] {
@@ -361,6 +358,23 @@ mod tests {
             if index != 0 {
                 continue;
             }
+            for (name, ignored) in [
+                ("workspace.json", true),
+                ("settings.toml", true),
+                ("project.toml", false),
+                (".gitignore", false),
+            ] {
+                let status = Command::new("git")
+                    .current_dir(&project.root)
+                    .args(["check-ignore", "-q"])
+                    .arg(format!(".pyde/{name}"))
+                    .status()?;
+                assert_eq!(status.code(), Some(if ignored { 0 } else { 1 }), "{name}");
+            }
+            assert_eq!(
+                fs::read_to_string(project.root.join(".python-version"))?.trim(),
+                version
+            );
             let (tx, commands) = smol::channel::bounded(1);
             let mut paused = false;
             let mut output = String::new();

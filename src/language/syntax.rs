@@ -1,4 +1,12 @@
-use gpui_component::highlighter::{GrammarConfig, LanguageRegistry};
+use gpui::{Context, HighlightStyle, SharedString, Task, Window};
+use gpui_component::{
+    highlighter::{GrammarConfig, LanguageRegistry, SyntaxHighlighter},
+    input::{
+        EditorState, FoldRange, HighlightStyleResolver, InputEdit, InputHighlighter,
+        InputHighlighterFactory, Rope, RopeExt,
+    },
+};
+use std::{cell::RefCell, ops::Range, rc::Rc, time::Duration};
 
 pub(crate) fn init() {
     let grammar = GrammarConfig::new(
@@ -10,6 +18,132 @@ pub(crate) fn init() {
         "",
     );
     LanguageRegistry::singleton().register("python", &grammar);
+}
+
+pub(crate) fn python_highlighter() -> InputHighlighterFactory {
+    Rc::new(|language| {
+        Some(Box::new(PythonHighlighter {
+            syntax: Rc::new(RefCell::new(SyntaxHighlighter::new(language))),
+            pending: None,
+        }))
+    })
+}
+
+struct PythonHighlighter {
+    syntax: Rc<RefCell<SyntaxHighlighter>>,
+    pending: Option<Task<()>>,
+}
+
+fn tree_edit(edit: InputEdit) -> tree_sitter::InputEdit {
+    let point = |p: gpui_component::input::Point| tree_sitter::Point::new(p.row, p.column);
+    tree_sitter::InputEdit {
+        start_byte: edit.start_byte,
+        old_end_byte: edit.old_end_byte,
+        new_end_byte: edit.new_end_byte,
+        start_position: point(edit.start_position),
+        old_end_position: point(edit.old_end_position),
+        new_end_position: point(edit.new_end_position),
+    }
+}
+
+impl InputHighlighter for PythonHighlighter {
+    fn language(&self) -> SharedString {
+        self.syntax.borrow().language().clone()
+    }
+
+    fn styles(
+        &self,
+        range: &Range<usize>,
+        resolver: &dyn HighlightStyleResolver,
+    ) -> Vec<(Range<usize>, HighlightStyle)> {
+        self.syntax.borrow().styles(range, resolver)
+    }
+
+    fn update(
+        &mut self,
+        edit: Option<InputEdit>,
+        text: &Rope,
+        folding: bool,
+        window: &mut Window,
+        cx: &mut Context<EditorState>,
+    ) {
+        self.pending = None;
+        let first = self.syntax.borrow().is_empty();
+        let budget = Duration::from_millis(if first { 16 } else { 2 });
+        if self
+            .syntax
+            .borrow_mut()
+            .update(edit.map(tree_edit), text, Some(budget))
+        {
+            return;
+        }
+
+        // A timed-out highlighter already holds the new text, so retry on a
+        // fresh parser off the UI thread. Dropping the task cancels delivery.
+        let syntax = self.syntax.clone();
+        let snapshot = text.clone();
+        self.pending = Some(cx.spawn_in(window, async move |editor, cx| {
+            if !first {
+                cx.background_executor()
+                    .timer(Duration::from_millis(150))
+                    .await;
+            }
+            let (parsed, folds) = cx
+                .background_executor()
+                .spawn(async move {
+                    let mut parsed = SyntaxHighlighter::new("python");
+                    parsed.update(None, &snapshot, None);
+                    let folds = parsed
+                        .tree()
+                        .filter(|_| folding)
+                        .map(|tree| super::folding::ranges(tree, &snapshot, 0..=usize::MAX))
+                        .unwrap_or_default();
+                    (parsed, folds)
+                })
+                .await;
+            let _ = editor.update(cx, |editor, cx| {
+                if editor.text() == parsed.text() {
+                    *syntax.borrow_mut() = parsed;
+                    editor.apply_highlighter_fold_candidates(folds, cx);
+                }
+            });
+        }));
+    }
+
+    fn update_batch(
+        &mut self,
+        edits: &[(InputEdit, Rope)],
+        folding: bool,
+        window: &mut Window,
+        cx: &mut Context<EditorState>,
+    ) {
+        if let Some(((last, text), earlier)) = edits.split_last() {
+            for (edit, snapshot) in earlier {
+                self.syntax
+                    .borrow_mut()
+                    .edit_tree(Some(tree_edit(*edit)), snapshot);
+            }
+            self.update(Some(*last), text, folding, window, cx);
+        }
+    }
+
+    fn fold_ranges(&self, text: &Rope) -> Vec<FoldRange> {
+        self.syntax
+            .borrow()
+            .tree()
+            .map(|tree| super::folding::ranges(tree, text, 0..=usize::MAX))
+            .unwrap_or_default()
+    }
+
+    fn fold_ranges_for_edit(&self, range: Range<usize>, text: &Rope) -> Vec<FoldRange> {
+        let rows = text.offset_to_point(range.start).row
+            ..=text.offset_to_point(range.end.min(text.len())).row;
+        self.syntax
+            .borrow()
+            .tree()
+            .map(|tree| super::folding::ranges(tree, text, rows))
+            .unwrap_or_default()
+    }
 }
 
 #[test]

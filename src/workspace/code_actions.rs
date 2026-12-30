@@ -1,4 +1,4 @@
-use super::{Workspace, breakpoints, typography};
+use super::{Workspace, typography};
 use crate::icons::Icon;
 use gpui::{
     AvailableSpace, Context, Entity, InteractiveElement, IntoElement, ParentElement, Pixels,
@@ -11,7 +11,8 @@ use gpui_component::{
     tooltip::Tooltip,
 };
 
-pub(super) const WIDTH: Pixels = px(16.);
+const WIDTH: Pixels = px(12.);
+pub(super) const GUTTER_WIDTH: Pixels = px(16.);
 
 pub(super) struct Menu {
     items: Vec<CodeActionItem>,
@@ -42,23 +43,32 @@ impl Menu {
         for (index, item) in self.items.iter().enumerate() {
             let mut row = div()
                 .id(index)
+                .relative()
                 .px_2()
                 .py_1()
                 .rounded(cx.theme().radius / 2.)
-                .cursor_pointer()
                 .hover(move |row| row.bg(accent))
-                .on_mouse_down(gpui::MouseButton::Left, |_, window, cx| {
-                    window.prevent_default();
-                    cx.stop_propagation();
-                })
-                .on_click(
-                    cx.listener(move |this, _, window, cx| this.choose_action(index, window, cx)),
-                )
                 .child(super::problems::diagnostic_message(
                     ("action", index),
                     &item.action.title,
                     cx,
-                ));
+                ))
+                // Keep the Markdown view from taking focus or swallowing clicks.
+                .child(
+                    div()
+                        .id("choose-action")
+                        .absolute()
+                        .inset_0()
+                        .aria_label(item.action.title.clone())
+                        .cursor_pointer()
+                        .on_mouse_down(gpui::MouseButton::Left, |_, window, cx| {
+                            window.prevent_default();
+                            cx.stop_propagation();
+                        })
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.choose_action(index, window, cx)
+                        })),
+                );
             if index == self.selected {
                 row = row.bg(accent).text_color(cx.theme().accent_foreground);
             }
@@ -180,7 +190,7 @@ impl Workspace {
                     let state = editor.read(cx);
                     let line = state.row_bounds(row)?;
                     let height = state.line_height()?;
-                    let origin = point(line.left() + breakpoints::WIDTH + px(2.), line.top());
+                    let origin = point(line.left(), line.top());
                     if origin.y < state.input_bounds().top()
                         || origin.y + height > state.input_bounds().bottom()
                     {
@@ -199,7 +209,7 @@ impl Workspace {
                         .w(WIDTH)
                         .h(height)
                         .text_color(cx.theme().yellow)
-                        .child(Icon::Lightbulb.at(14.))
+                        .child(Icon::Lightbulb.at(14.).w(WIDTH))
                         .tooltip(|window, cx| Tooltip::new("Code Actions").build(window, cx))
                         .on_mouse_down(gpui::MouseButton::Left, |_, window, cx| {
                             window.prevent_default();

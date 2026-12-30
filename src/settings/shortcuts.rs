@@ -140,7 +140,9 @@ impl Shortcut {
                 return None;
             }
             "pyde::OpenSettings"
+            | "pyde::ToggleTransparency"
             | "pyde::OpenFiles"
+            | "pyde::OpenFolder"
             | "pyde::NewTab"
             | "pyde::CloseTab"
             | "pyde::CloseSettings"
@@ -176,14 +178,27 @@ struct Shortcuts {
 
 impl gpui::Global for Shortcuts {}
 
+fn overrides(values: &toml::Table) -> Overrides {
+    values
+        .get("shortcuts")
+        .cloned()
+        .and_then(|v| v.try_into().ok())
+        .unwrap_or_default()
+}
+
+pub(super) fn reload(values: &toml::Table, cx: &mut App) {
+    let next = overrides(values);
+    if cx
+        .try_global::<Shortcuts>()
+        .is_some_and(|s| s.overrides != next)
+    {
+        cx.global_mut::<Shortcuts>().overrides = next;
+        apply(cx);
+    }
+}
+
 pub(super) fn init(cx: &mut App, path: Option<&Path>) {
-    let mut overrides = path
-        .and_then(|p| std::fs::read(p).ok())
-        .and_then(|data| serde_json::from_slice::<serde_json::Value>(&data).ok())
-        .and_then(|mut json| {
-            serde_json::from_value::<Overrides>(json.get_mut("shortcuts")?.take()).ok()
-        })
-        .unwrap_or_default();
+    let mut overrides = overrides(&super::load(path));
     let mut bindings: Vec<Shortcut> = Vec::new();
     for binding in cx.key_bindings().borrow().bindings() {
         let candidate = Shortcut::new(binding.clone(), cx);
@@ -254,8 +269,8 @@ pub(super) fn init(cx: &mut App, path: Option<&Path>) {
 fn search_navigation_can_be_remapped_independently(cx: &mut gpui::TestAppContext) {
     cx.update(gpui_component::init);
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("settings.json");
-    std::fs::write(&path, r#"{"shortcuts":{"pyde::NextMatch:SearchPanel > Input:enter":"f3","ui::Confirm:PopupMenu:enter":"f4"}}"#).unwrap();
+    let path = dir.path().join("settings.toml");
+    std::fs::write(&path, "[shortcuts]\n'pyde::NextMatch:SearchPanel > Input:enter'='f3'\n'ui::Confirm:PopupMenu:enter'='f4'").unwrap();
     cx.update(|cx| {
         crate::workspace::bind_keys(cx);
         init(cx, Some(&path));
@@ -294,12 +309,8 @@ fn apply(cx: &mut App) {
 fn remapping_cancel_updates_editor_and_menu_bindings(cx: &mut gpui::TestAppContext) {
     cx.update(gpui_component::init);
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("settings.json");
-    std::fs::write(
-        &path,
-        r#"{"shortcuts":{"input::Escape:Input:escape":"ctrl-g"}}"#,
-    )
-    .unwrap();
+    let path = dir.path().join("settings.toml");
+    std::fs::write(&path, "[shortcuts]\n'input::Escape:Input:escape'='ctrl-g'").unwrap();
     cx.update(|cx| {
         init(cx, Some(&path));
         for (context, action) in [
@@ -358,8 +369,23 @@ impl SettingsView {
         cx.notify();
         let map = cx.global::<Shortcuts>();
         let row = &map.bindings[index];
-        let keys = keys.as_deref().unwrap_or(&row.default);
-        if keys == row.keys(&map.overrides) {
+        let reset = keys.is_none();
+        let global = cx
+            .try_global::<super::Layers>()
+            .map(|l| overrides(&l.global));
+        let current = if self.local {
+            &map.overrides
+        } else {
+            global.as_ref().unwrap_or(&map.overrides)
+        };
+        let keys = keys.as_deref().unwrap_or_else(|| {
+            if self.local {
+                row.keys(global.as_ref().unwrap())
+            } else {
+                &row.default
+            }
+        });
+        if !reset && keys == row.keys(current) {
             return;
         }
         if Keystroke::parse_with_os(keys, cx.platform_info().os).is_err() {
@@ -368,7 +394,7 @@ impl SettingsView {
         }
         if let Some(other) = map.bindings.iter().find(|b| {
             b.id != row.id
-                && b.keys(&map.overrides) == keys
+                && b.keys(current) == keys
                 && map.bindings.iter().any(|target| {
                     target.id == row.id
                         && (b.context == target.context
@@ -379,33 +405,40 @@ impl SettingsView {
             self.error = Some(format!("Already assigned to {}.", other.label));
             return;
         }
-        let mut overrides = map.overrides.clone();
-        if keys == row.default {
-            overrides.remove(&row.id);
-        } else {
-            overrides.insert(row.id.clone(), keys.to_owned());
-        }
+        let value = (!reset && (self.local || keys != row.default))
+            .then(|| toml::Value::String(keys.into()));
         let result = self
             .path
             .as_deref()
             .ok_or_else(|| anyhow::anyhow!("No configuration directory"))
             .and_then(|path| {
-                Settings::patch(path, |values| {
-                    values.insert("shortcuts".into(), serde_json::json!(overrides));
-                })
+                super::patch(
+                    path,
+                    vec![(vec!["shortcuts".into(), row.id.clone()], value)],
+                )
             });
         if let Err(err) = result {
             self.error = Some(format!("Could not save shortcut: {err}"));
             return;
         }
-        cx.global_mut::<Shortcuts>().overrides = overrides;
-        apply(cx);
+        if cx.has_global::<super::Layers>() {
+            Settings::refresh(cx.global::<Settings>().clone(), cx);
+        } else {
+            reload(&super::load(self.path.as_deref()), cx);
+        }
     }
 
     pub(super) fn shortcuts(&self, cx: &Context<Self>) -> impl IntoElement {
         let map = cx.global::<Shortcuts>();
         let theme = cx.theme();
         let hover = theme.accent;
+        let layers = cx.try_global::<super::Layers>();
+        let stored = layers.map(|l| overrides(l.layer(self.local)));
+        let current = if self.local {
+            &map.overrides
+        } else {
+            stored.as_ref().unwrap_or(&map.overrides)
+        };
         let mut rows: Vec<_> = map
             .bindings
             .iter()
@@ -434,7 +467,7 @@ impl SettingsView {
                 );
             }
             let recording = self.recording == Some(i);
-            let key = row.keys(&map.overrides);
+            let key = row.keys(current);
             let display = if recording {
                 "Press keys…".to_string()
             } else {
@@ -443,18 +476,21 @@ impl SettingsView {
                     .unwrap_or_else(|_| key.to_string())
             };
             let label = row.label.clone();
-            list =
-                list.child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .py_1()
-                        .when(!first_in_section, |line| {
-                            line.border_t_1().border_color(theme.border)
-                        })
-                        .child(div().flex_1().min_w_0().truncate().child(label))
-                        .when(key != row.default, |line| {
+            list = list.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .py_1()
+                    .when(!first_in_section, |line| {
+                        line.border_t_1().border_color(theme.border)
+                    })
+                    .child(div().flex_1().min_w_0().truncate().child(label))
+                    .when(
+                        stored
+                            .as_ref()
+                            .map_or(key != row.default, |m| m.contains_key(&row.id)),
+                        |line| {
                             line.child(
                                 div()
                                     .id(("reset", i))
@@ -468,34 +504,35 @@ impl SettingsView {
                                     }))
                                     .child("Reset"),
                             )
-                        })
-                        .child(
-                            div()
-                                .id(("shortcut", i))
-                                .debug_selector(|| format!("shortcut-{}", row.id))
-                                .cursor_pointer()
-                                .rounded_md()
-                                .px_2()
-                                .py_1()
-                                .min_w(px(102.))
-                                .text_center()
-                                .bg(theme.secondary)
-                                .border_1()
-                                .border_color(if recording {
-                                    theme.primary
-                                } else {
-                                    theme.border
-                                })
-                                .hover(move |b| b.bg(hover))
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.focus.focus(window, cx);
-                                    this.recording = (!recording).then_some(i);
-                                    this.error = None;
-                                    cx.notify();
-                                }))
-                                .child(display),
-                        ),
-                );
+                        },
+                    )
+                    .child(
+                        div()
+                            .id(("shortcut", i))
+                            .debug_selector(|| format!("shortcut-{}", row.id))
+                            .cursor_pointer()
+                            .rounded_md()
+                            .px_2()
+                            .py_1()
+                            .min_w(px(102.))
+                            .text_center()
+                            .bg(theme.secondary)
+                            .border_1()
+                            .border_color(if recording {
+                                theme.primary
+                            } else {
+                                theme.border
+                            })
+                            .hover(move |b| b.bg(hover))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.focus.focus(window, cx);
+                                this.recording = (!recording).then_some(i);
+                                this.error = None;
+                                cx.notify();
+                            }))
+                            .child(display),
+                    ),
+            );
         }
         list
     }

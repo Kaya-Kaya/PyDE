@@ -192,6 +192,9 @@ fn edge_tabs_preserve_edits_and_do_not_resize_the_editor(cx: &mut gpui::TestAppC
     hover(cx, 400.);
     assert!(cx.debug_bounds("file-tabs").is_none());
     assert!(cx.debug_bounds("empty-workspace").is_some());
+    for counter in ["filter-Error", "filter-Warning", "filter-Info"] {
+        assert!(cx.debug_bounds(counter).is_some());
+    }
     hover(cx, 1.);
     assert!(cx.debug_bounds("file-tabs").is_some());
     assert!(cx.debug_bounds("file-tab-0").is_none());
@@ -358,6 +361,52 @@ fn gutter_and_shortcut_offer_an_undoable_fix(cx: &mut gpui::TestAppContext) {
     });
     cx.run_until_parked();
     assert_eq!(editor.read_with(cx, |e, _| e.text().to_string()), source);
+    cx.update(|_, cx| editor.update(cx, |e, cx| e.set_selected_range(2..2, cx)));
+    cx.run_until_parked();
+    let bulb = cx.debug_bounds("code-actions").unwrap().center();
+    cx.simulate_click(bulb, Default::default());
+    cx.run_until_parked();
+    let action = cx.debug_bounds("action-menu").unwrap().center();
+    cx.simulate_mouse_move(action, None, Default::default());
+    cx.simulate_click(action, Default::default());
+    cx.run_until_parked();
+    assert_eq!(
+        editor.read_with(cx, |e, _| e.text().to_string()),
+        "print('😀')"
+    );
+}
+
+#[gpui::test]
+fn python_folds_stay_on_headers_after_edits(cx: &mut gpui::TestAppContext) {
+    use gpui_component::input::{EditorState, FoldRange};
+    cx.update(gpui_component::init);
+    let source = "def func():\n    a: int = 1\n    return a\n\n\nfor _ in range(num_rules):\n    filename, *depends = input().strip().split()\n    filename = filename[:-1]\n";
+    let (view, cx) = cx.add_window_view(|window, cx| {
+        let mut doc = Document::default();
+        doc.saved = source.into();
+        Workspace::with_document(doc, window, cx)
+    });
+    let editor = view.read_with(cx, |w, _| w.editor.clone());
+    let folds = |e: &EditorState, _: &App| e.fold_candidates().to_vec();
+    cx.run_until_parked();
+    assert_eq!(
+        editor.read_with(cx, folds),
+        [FoldRange::new(0, 3), FoldRange::new(5, 8)]
+    );
+    cx.update(|_, cx| {
+        editor.update(cx, |e, cx| {
+            assert!(e.set_folded(5, true, cx));
+            let start = source.find("return").unwrap();
+            e.set_selected_range(start..start, cx);
+        })
+    });
+    cx.simulate_input("a += 1\n    ");
+    cx.run_until_parked();
+    assert_eq!(
+        editor.read_with(cx, folds),
+        [FoldRange::new(0, 4), FoldRange::new(6, 9)]
+    );
+    cx.update(|_, cx| editor.update(cx, |e, cx| assert!(e.set_folded(6, false, cx))));
 }
 
 #[gpui::test]
@@ -373,7 +422,7 @@ fn gutter_click_toggles_breakpoint_and_tracks_insertions(cx: &mut gpui::TestAppC
         cx.update(|window, cx| window.draw(cx).clear(cx));
         let bounds = editor.read_with(cx, |e, _| e.row_bounds(row).unwrap());
         let pos = point(
-            bounds.left() + super::breakpoints::WIDTH / 2.,
+            bounds.left() + super::code_actions::GUTTER_WIDTH + super::breakpoints::WIDTH / 2.,
             bounds.center().y,
         );
         cx.simulate_mouse_down(pos, Left, Default::default());
@@ -1174,6 +1223,39 @@ fn changed_tab_size_applies_to_an_open_editor(cx: &mut gpui::TestAppContext) {
         view.read_with(cx, |w, cx| w.editor.read(cx).value().to_string()),
         "  "
     );
+}
+
+#[gpui::test]
+fn plain_text_on_open_and_first_save(cx: &mut gpui::TestAppContext) {
+    use gpui::AppContext;
+    cx.update(gpui_component::init);
+    cx.update(bind_keys);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("notes.txt");
+    let (view, cx) =
+        cx.add_window_view(|window, cx| Workspace::with_document(Document::default(), window, cx));
+    cx.simulate_input("x=1\n");
+    cx.simulate_keystrokes("cmd-s");
+    cx.simulate_new_path_selection(|_| Some(path.clone()));
+    cx.run_until_parked();
+    let check = |w: &Workspace, cx: &App| {
+        let editor = w.editor.read(cx);
+        assert_eq!(editor.language_name().as_ref(), "text");
+        assert!(editor.lsp().completion_provider.is_none());
+        assert!(w.client.is_none() && w.format_task.is_none() && w.last_problems.is_none());
+        assert!(w.status.message.is_empty());
+    };
+    view.read_with(cx, check);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "x=1\n");
+    for counter in ["filter-Error", "filter-Warning", "filter-Info"] {
+        assert!(cx.debug_bounds(counter).is_some());
+    }
+    let doc = Document::open(&path).unwrap();
+    cx.update(|window, cx| {
+        let plain = cx.new(|cx| Workspace::with_document(doc, window, cx));
+        plain.update(cx, |w, cx| w.start_services(cx));
+        check(plain.read(cx), cx);
+    });
 }
 
 #[gpui::test]

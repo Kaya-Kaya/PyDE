@@ -43,6 +43,9 @@ impl Workspace {
             editor,
             window,
             |this, editor, event: &InputEditsEvent, window, cx| {
+                if !this.document.is_python() {
+                    return;
+                }
                 if let [(edit, text)] = event.edits() {
                     // GPUI inserts the matching pair and leaves the caret between it.
                     // Only fill that fresh pair, never pasted definitions or existing arguments.

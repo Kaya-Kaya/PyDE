@@ -1,6 +1,8 @@
 //! Window-level document ownership. Each tab retains its editor and undo stack.
+mod environment;
 mod new_project;
 mod pins;
+mod session;
 mod welcome;
 use super::{CloseTab, NewTab, OpenFiles, Workspace, typography};
 use crate::{document::Document, icons::Icon};
@@ -104,10 +106,14 @@ impl Tab {
 #[derive(Default)]
 pub(crate) struct Tabs {
     history: welcome::History,
-    projects: crate::project::Projects,
+    session: Option<crate::project::session::Session>,
+    environment: Option<crate::project::Project>,
+    detection: crate::project::environment::Detection,
     project_window: Option<gpui::AnyWindowHandle>,
     opening_project: bool,
     pub(super) project: Option<PathBuf>,
+    profiles: Option<Entity<crate::project::runs::Profiles>>,
+    home: Option<PathBuf>,
     files: Vec<Tab>,
     // Pinned files occupy a contiguous prefix, in shortcut order.
     pin_count: usize,
@@ -163,25 +169,47 @@ impl Tabs {
     }
 
     pub(crate) fn new(
+        folder: Option<PathBuf>,
         documents: Vec<Document>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         #[cfg(target_os = "macos")]
         super::macos::install_line_shortcuts(window, cx);
+        cx.default_global::<super::problems::Filters>();
+        cx.observe_global::<super::problems::Filters>(|_, cx| cx.notify())
+            .detach();
+        let pinned = cx.global::<crate::settings::Settings>().sidebar_always_open;
         let mut tabs = Self {
+            pinned,
+            visible: pinned,
+            slide: if pinned { 1. } else { 0. },
             history: welcome::History::load(),
-            projects: crate::project::Projects::load(),
+            project: folder,
+            home: dirs::home_dir(),
             ..Self::default()
         };
+        cx.observe_global::<crate::settings::Settings>(|this, cx| {
+            let pinned = cx.global::<crate::settings::Settings>().sidebar_always_open;
+            if pinned != this.pinned {
+                this.pinned = pinned;
+                this.visible = pinned;
+                this.slide = if pinned { 1. } else { 0. };
+                this.last_frame = None;
+                cx.notify();
+            }
+        })
+        .detach();
+        tabs.restore_folder(window, cx);
         tabs.history.files(&documents);
+        let mut first = None;
         for document in documents {
-            tabs.add(document, window, cx);
+            first.get_or_insert(tabs.add(document, window, cx));
         }
         if tabs.files.is_empty() {
             tabs.focus_empty(window, cx);
         } else {
-            tabs.activate(0, window, cx);
+            tabs.activate(first.unwrap_or(0), window, cx);
         }
         cx.observe_window_activation(window, |this, window, cx| {
             if !window.is_window_active() {
@@ -223,6 +251,18 @@ impl Tabs {
         tabs
     }
 
+    fn load_profiles(&mut self, cx: &mut Context<Self>) {
+        self.profiles = self.project.as_deref().and_then(|root| {
+            match crate::project::runs::Profiles::load(root) {
+                Ok(profiles) => Some(cx.new(|_| profiles)),
+                Err(err) => {
+                    eprintln!("{err:#}");
+                    None
+                }
+            }
+        });
+    }
+
     fn add(&mut self, document: Document, window: &mut Window, cx: &mut Context<Self>) -> usize {
         if document.path.is_none() {
             self.untitled_count += 1;
@@ -234,14 +274,16 @@ impl Tabs {
             return i;
         }
         let tabs = cx.weak_entity();
-        let environment = document
-            .path
-            .as_deref()
-            .or(self.project.as_deref())
-            .and_then(|path| self.projects.find(path));
+        let environment = self.environment.clone();
         let workspace = cx.new(|cx| {
             let mut workspace = Workspace::with_document(document, window, cx);
             workspace.environment = environment;
+            workspace.folder = self.project.clone();
+            workspace.load_breakpoints(cx);
+            workspace.profiles = self.profiles.clone();
+            if let Some(profiles) = &workspace.profiles {
+                cx.observe(profiles, |_, _, cx| cx.notify()).detach();
+            }
             if workspace.document.path.is_none() {
                 workspace.untitled_number = self.untitled_count;
             }
@@ -259,6 +301,29 @@ impl Tabs {
             started: false,
         });
         self.files.len() - 1
+    }
+
+    pub(super) fn launch_script(
+        &mut self,
+        mut config: crate::project::runs::Launch,
+        debug: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> anyhow::Result<()> {
+        let path = config.script.as_ref().unwrap().canonicalize()?;
+        let doc = Document::open(&path)?;
+        anyhow::ensure!(doc.is_python(), "Expected a Python script");
+        self.open_tabs(vec![doc], window, cx);
+        config.script = Some(path);
+        let workspace = self.files[self.active].workspace.downgrade();
+        window.defer(cx, move |window, cx| {
+            let _ = workspace.update(cx, |w, cx| {
+                if w.run_task.is_none() {
+                    w.start_run(debug, config, window, cx);
+                }
+            });
+        });
+        Ok(())
     }
 
     fn activate(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -305,9 +370,9 @@ impl Tabs {
 
     pub(super) fn environment_for(
         &self,
-        path: &std::path::Path,
+        _path: &std::path::Path,
     ) -> Option<crate::project::Project> {
-        self.projects.find(path)
+        self.environment.clone()
     }
 
     fn new_tab(&mut self, _: &NewTab, window: &mut Window, cx: &mut Context<Self>) {
@@ -397,10 +462,14 @@ impl Tabs {
     }
 
     fn remove(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        if index < self.pin_count {
+        let pinned = index < self.pin_count;
+        if pinned {
             self.pin_count -= 1;
         }
         self.files.remove(index);
+        if pinned {
+            self.save_pins(cx);
+        }
         if self.files.is_empty() {
             self.untitled_count = 0;
             self.focus_empty(window, cx);
@@ -413,6 +482,20 @@ impl Tabs {
             }
             cx.notify();
         }
+    }
+
+    pub(super) fn status_path(&self, path: &std::path::Path) -> String {
+        if let Some(root) = &self.project
+            && let Ok(relative) = path.strip_prefix(root)
+        {
+            return relative.display().to_string();
+        }
+        if let Some(home) = &self.home
+            && let Ok(relative) = path.strip_prefix(home)
+        {
+            return PathBuf::from("~").join(relative).display().to_string();
+        }
+        path.display().to_string()
     }
 
     pub(super) fn toggle_explorer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -594,6 +677,9 @@ impl Tabs {
             .position(|tab| tab.workspace == active)
             .unwrap();
         self.reveal_tab(to, cx);
+        if from < self.pin_count || to < self.pin_count {
+            self.save_pins(cx);
+        }
         cx.notify();
     }
 
@@ -842,6 +928,11 @@ impl Tabs {
                             button("sidebar-mode", toggle_label, Icon::Sidebar, self.pinned)
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.pinned = !this.pinned;
+                                    if let Err(err) =
+                                        crate::settings::Settings::set_sidebar_mode(this.pinned, cx)
+                                    {
+                                        eprintln!("Could not save sidebar mode: {err}");
+                                    }
                                     this.visible = true;
                                     this.slide = 1.;
                                     this.last_frame = None;
@@ -934,8 +1025,7 @@ impl Tabs {
 impl Render for Tabs {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let width = self.width(window, cx);
-        let bottom =
-            super::status_height(cx, Workspace::window_inset(window), !self.files.is_empty());
+        let bottom = super::status_height(cx, Workspace::window_inset(window));
         let top = if cfg!(target_os = "macos") || self.pin_count > 0 {
             gpui_component::TITLE_BAR_HEIGHT
         } else {
@@ -963,9 +1053,17 @@ impl Render for Tabs {
                         div()
                             .flex()
                             .items_center()
-                            .pl(Workspace::window_inset(window))
+                            .px(Workspace::window_inset(window))
                             .pb(Workspace::window_inset(window))
-                            .child(super::explorer::button(cx.weak_entity(), cx)),
+                            .child(super::explorer::button(cx.weak_entity(), cx))
+                            .child(div().flex_1())
+                            .when(self.detection.python_project, |d| {
+                                d.child(Self::environment_button(
+                                    cx.weak_entity(),
+                                    self.environment_label(),
+                                ))
+                            })
+                            .child(super::problems::counters(&Default::default(), cx)),
                     ),
                 )
                 .into_any_element()
@@ -984,8 +1082,14 @@ impl Render for Tabs {
             .on_action(cx.listener(Self::new_tab))
             .on_action(cx.listener(Self::close_tab))
             .on_action(cx.listener(Self::open))
+            .on_action(
+                cx.listener(|this, _: &super::OpenFolder, window, cx| {
+                    this.choose_folder(window, cx)
+                }),
+            )
             .on_action(cx.listener(Self::switch_pin))
             .child(div().flex_1().min_h_0().child(content))
+            .children(self.environment_notice(cx))
             .when(self.pin_count > 0, |root| {
                 root.child(self.numbers(window, cx))
             })

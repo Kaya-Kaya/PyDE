@@ -1,0 +1,18 @@
+[appearance]
+theme = "default"
+mode = "system"
+editor_font = "Default"
+interface_font = "Default"
+editor_font_size = 13
+interface_font_size = 14
+transparency = false
+transparency_amount = 15
+blur = true
+blur_radius = 20
+
+[editor]
+format_on_save = true
+tab_size = 4
+
+[sidebar]
+always_open = false

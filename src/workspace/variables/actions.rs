@@ -121,6 +121,40 @@ impl Workspace {
             && let Some(sender) = &self.debug_commands
             && sender.try_send(command.clone()).is_ok()
         {
+            if let Some(root) = &self.folder
+                && matches!(
+                    command,
+                    DebugCommand::Watch { .. } | DebugCommand::RemoveWatch { .. }
+                )
+            {
+                let result = crate::project::metadata::update_workspace(root, |state| {
+                    let mut watches = state
+                        .get("watches")
+                        .and_then(|v| v.as_array())
+                        .cloned()
+                        .unwrap_or_default();
+                    match &command {
+                        DebugCommand::Watch { expression } => {
+                            let value = serde_json::json!(expression);
+                            if !watches.contains(&value) {
+                                watches.push(value);
+                            }
+                        }
+                        DebugCommand::RemoveWatch { row } => {
+                            if let Some(var) =
+                                self.variables.as_ref().and_then(|v| v.rows.get(*row))
+                            {
+                                watches.retain(|v| v != &var.name);
+                            }
+                        }
+                        _ => (),
+                    }
+                    state.insert("watches".into(), watches.into());
+                });
+                if let Err(err) = result {
+                    eprintln!("Cannot save watches: {err}");
+                }
+            }
             self.inspector.pending = Some(command);
             cx.notify();
         }

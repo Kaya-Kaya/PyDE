@@ -98,13 +98,16 @@ pub(super) struct FontControls {
 const DEFAULT: &str = "Default";
 
 impl FontControls {
-    pub(super) fn new(window: &mut Window, cx: &mut Context<SettingsView>) -> Self {
+    pub(super) fn new(
+        window: &mut Window,
+        cx: &mut Context<SettingsView>,
+        settings: &Settings,
+    ) -> Self {
         let catalog = FontCatalog::get(cx);
         let editor_default = catalog.editor.clone();
         let interface_default = catalog.interface.clone();
         let mut families = catalog.families.clone();
         families.insert(0, DEFAULT.into());
-        let settings = cx.global::<Settings>().clone();
         let mut picker = |items: Vec<String>,
                           selected: &str,
                           default_family: Option<SharedString>,
@@ -232,7 +235,7 @@ impl FontControls {
 #[gpui::test]
 fn font_changes_survive_palette_changes_and_reload(cx: &mut gpui::TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("settings.json");
+    let path = dir.path().join("settings.toml");
     let file = path.clone();
     cx.update(|cx| {
         gpui_component::init(cx);
@@ -275,9 +278,7 @@ fn font_changes_survive_palette_changes_and_reload(cx: &mut gpui::TestAppContext
                 s.theme = crate::theme::ColorTheme::parse("nord").unwrap()
             })
         });
-        let loaded = Settings::from_preferences(
-            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap(),
-        );
+        let loaded = Settings::from_preferences(super::load(Some(&path)));
         assert!(loaded == *cx.global::<Settings>());
         assert_eq!(cx.theme().mono_font_family.as_ref(), "Test Mono");
         assert_eq!(cx.theme().font_family.as_ref(), "Test Sans");

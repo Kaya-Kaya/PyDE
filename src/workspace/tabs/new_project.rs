@@ -22,6 +22,18 @@ type Picker = Entity<SelectState<SearchableVec<String>>>;
 
 impl Tabs {
     pub(super) fn new_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_form(None, window, cx);
+    }
+    pub(in crate::workspace) fn setup_environment(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(root) = self.project.clone() {
+            self.open_form(Some(root), window, cx);
+        }
+    }
+    fn open_form(&mut self, setup: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
         if self.opening_project {
             return;
         }
@@ -36,8 +48,8 @@ impl Tabs {
         let parent = window.window_handle();
         let tabs = cx.weak_entity();
         let location = self
-            .projects
-            .location
+            .history
+            .last_project_location
             .clone()
             .filter(|p| p.is_dir())
             .or_else(|| dirs::document_dir().filter(|p| p.is_dir()))
@@ -58,8 +70,12 @@ impl Tabs {
             },
             move |window, cx| {
                 crate::theme::follow_system(window, cx);
-                window.set_window_title("New Project");
-                let view = cx.new(|cx| Form::new(tabs, parent, location, window, cx));
+                window.set_window_title(if setup.is_some() {
+                    "Set Up Environment"
+                } else {
+                    "New Project"
+                });
+                let view = cx.new(|cx| Form::new(tabs, parent, location, setup, window, cx));
                 cx.new(|cx| Root::new(view, window, cx))
             },
         );
@@ -78,6 +94,10 @@ impl Tabs {
 }
 
 struct Form {
+    setup: Option<PathBuf>,
+    detected: project::environment::Detection,
+    install: bool,
+    task: Option<gpui::Task<()>>,
     tabs: WeakEntity<Tabs>,
     parent: AnyWindowHandle,
     name: Entity<InputState>,
@@ -92,6 +112,7 @@ struct Form {
     git: bool,
     advanced: bool,
     pin: bool,
+    exact: bool,
     readme: bool,
     venv: bool,
     busy: bool,
@@ -133,6 +154,7 @@ impl Form {
         tabs: WeakEntity<Tabs>,
         parent: AnyWindowHandle,
         location: PathBuf,
+        setup: Option<PathBuf>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -148,34 +170,37 @@ impl Form {
             })
             .detach();
         }
-        name.update(cx, |input, cx| input.focus(window, cx));
+        let detected = setup
+            .as_ref()
+            .and_then(|root| project::environment::detect(root).ok())
+            .unwrap_or_default();
+        if setup.is_none() {
+            name.update(cx, |input, cx| input.focus(window, cx));
+        }
         let handle = cx.weak_entity();
         window.on_window_should_close(cx, move |_, cx| {
             handle.upgrade().is_none_or(|form| !form.read(cx).busy)
         });
         cx.spawn_in(window, async move |this, cx| {
-            let choices = cx
+            let mut choices = cx
                 .background_executor()
                 .spawn(async { project::discover() })
                 .await;
             let _ = this.update_in(cx, |this, window, cx| {
-                let versions = choices
-                    .versions
-                    .iter()
-                    .map(|v| {
-                        format!(
-                            "{v}  ·  {}",
-                            if choices.installed.contains(v) {
-                                "Installed"
-                            } else {
-                                "Download on first use"
-                            }
-                        )
-                    })
-                    .collect();
-                populate(&this.version, versions, window, cx);
+                if let Some(path) = this
+                    .detected
+                    .project
+                    .as_ref()
+                    .and_then(|p| p.interpreter())
+                    .or(this.detected.base.clone())
+                {
+                    let path = path.display().to_string();
+                    choices.interpreters.retain(|s| s != &path);
+                    choices.interpreters.insert(0, path);
+                }
                 populate(&this.interpreter, choices.interpreters.clone(), window, cx);
                 this.choices = Some(choices);
+                this.update_versions(window, cx);
                 cx.notify();
             });
         })
@@ -191,15 +216,63 @@ impl Form {
             backend: picker(&BACKENDS, window, cx),
             interpreter: picker(&["Detecting Python…"], window, cx),
             choices: None,
-            uv: true,
+            uv: setup.is_none() || detected.manager.as_deref() == Some("uv"),
             git: true,
             advanced: false,
             pin: true,
+            exact: false,
             readme: true,
-            venv: true,
+            venv: setup.is_none()
+                || detected
+                    .project
+                    .as_ref()
+                    .and_then(|p| p.interpreter())
+                    .is_none(),
+            setup,
+            detected,
+            install: false,
+            task: None,
             busy: false,
             error: None,
         }
+    }
+
+    fn update_versions(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(choices) = &self.choices else {
+            return;
+        };
+        let current = selected(&self.version, cx);
+        let current = current.split_whitespace().next().unwrap_or_default();
+        let (versions, installed) = if self.pin && self.exact {
+            (&choices.patches, &choices.installed_patches)
+        } else {
+            (&choices.versions, &choices.installed)
+        };
+        // Preserve the minor release, preferring an installed patch over a download.
+        let minor = |v: &str| v.split('.').take(2).collect::<Vec<_>>().join(".");
+        let series = minor(current);
+        let index = versions
+            .iter()
+            .enumerate()
+            .filter(|(_, v)| minor(v) == series)
+            .min_by_key(|(_, v)| (v.as_str() != current, !installed.contains(v)))
+            .map_or(0, |(i, _)| i);
+        let labels: Vec<_> = versions
+            .iter()
+            .map(|v| {
+                let status = if installed.contains(v) {
+                    "Installed"
+                } else {
+                    "Download on first use"
+                };
+                format!("{v}  ·  {status}")
+            })
+            .collect();
+        self.version.update(cx, |picker, cx| {
+            let selected = (!labels.is_empty()).then(|| IndexPath::new(index));
+            picker.set_items(SearchableVec::new(labels), window, cx);
+            picker.set_selected_index(selected, window, cx);
+        });
     }
 
     fn changed(&mut self, cx: &mut Context<Self>) {
@@ -261,6 +334,8 @@ impl Form {
             Setup::Python {
                 interpreter: selected(&self.interpreter, cx).into(),
                 venv: self.venv,
+                pin: self.pin,
+                exact: self.exact,
             }
         };
         Options {
@@ -271,8 +346,75 @@ impl Form {
         }
     }
 
+    fn migration(&self) -> bool {
+        self.setup.is_some() && self.uv && self.detected.manager.as_deref() != Some("uv")
+    }
+
+    fn apply_setup(&mut self, root: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        let uv = self.uv;
+        let migrate = self.migration();
+        let interpreter = PathBuf::from(selected(&self.interpreter, cx));
+        let venv = self.venv;
+        let install = self.install;
+        let repair = self.detected.repair && (uv || venv);
+        let confirm=(migrate || repair).then(||{
+            let mut details=String::new();
+            if repair {details.push_str("Move .venv to .venv-backup-… and create a new environment. ");}
+            if migrate {details.push_str("Update pyproject.toml, generate uv.lock, sync .venv and change .pyde/project.toml. Original manifests and lockfiles will be backed up under .pyde/uv-backup-… . Sync can execute package build scripts.");}
+            let label=if migrate{"Migrate to uv"}else{"Repair Environment"};
+            window.prompt(gpui::PromptLevel::Warning,&format!("{label}?"),Some(&details),&["Cancel",label],cx)
+        });
+        self.busy = true;
+        self.error = None;
+        cx.notify();
+        self.task = Some(cx.spawn_in(window, async move |this, cx| {
+            if let Some(answer) = confirm
+                && answer.await.ok() != Some(1)
+            {
+                let _ = this.update(cx, |s, cx| {
+                    s.busy = false;
+                    cx.notify();
+                });
+                return;
+            }
+            let result = async {
+                if repair {
+                    project::setup::save_broken_environment(&root)?;
+                }
+                if uv {
+                    project::setup::sync(&root, migrate).await
+                } else {
+                    project::setup::select(&root, interpreter, venv, install).await
+                }
+            }
+            .await;
+            let _ = this.update_in(cx, |s, window, cx| {
+                s.busy = false;
+                if let Err(e) = result {
+                    s.error = Some(format!("{e:#}"));
+                    cx.notify();
+                    return;
+                }
+                let _ = s.parent.update(cx, |_, parent, cx| {
+                    let _ = s.tabs.update(cx, |tabs, cx| {
+                        if tabs.project.as_ref() == Some(&root) {
+                            tabs.refresh_setup_files(parent, cx);
+                            tabs.reload_environment(cx);
+                        }
+                    });
+                    parent.activate_window();
+                });
+                window.remove_window();
+            });
+        }));
+    }
+
     fn create(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.busy || self.choices.is_none() {
+            return;
+        }
+        if let Some(root) = self.setup.clone() {
+            self.apply_setup(root, window, cx);
             return;
         }
         let options = self.options(cx);
@@ -327,7 +469,13 @@ impl Render for Form {
         let inset = Workspace::window_inset(window);
         let padding = colors.font_size * 1.25 + inset;
         let options = self.options(cx);
-        let path = options.location.join(&options.name).display().to_string();
+        let setup = self.setup.is_some();
+        let path = self
+            .setup
+            .clone()
+            .unwrap_or_else(|| options.location.join(&options.name))
+            .display()
+            .to_string();
         let switch = |label: &'static str, checked: bool, set: fn(&mut Self, bool)| {
             div()
                 .flex()
@@ -335,8 +483,12 @@ impl Render for Form {
                 .justify_between()
                 .child(label)
                 .child(Switch::new(label).checked(checked).on_change(cx.listener(
-                    move |this, value: &bool, _, cx| {
+                    move |this, value: &bool, window, cx| {
+                        let was_exact = this.pin && this.exact;
                         set(this, *value);
+                        if was_exact != (this.pin && this.exact) {
+                            this.update_versions(window, cx);
+                        }
                         this.changed(cx);
                     },
                 )))
@@ -366,7 +518,10 @@ impl Render for Form {
                     .flex()
                     .flex_col()
                     .gap_3()
-                    .child(row(
+                    .when(setup,|body|body.child(format!("Detected: {}",self.detected.manager.as_deref().unwrap_or("Python")))
+                        .children(self.detected.requirement.as_ref().map(|spec|format!("Requires Python {spec}")))
+                        .when(!self.detected.dependencies.is_empty(),|b|b.child(format!("Dependencies: {}",self.detected.dependencies.join(", ")))))
+                    .when(!setup,|body|body.child(row(
                         "Name",
                         Input::new(&self.name).small().aria_label("Project name"),
                     ))
@@ -383,7 +538,7 @@ impl Render for Form {
                                 ),
                             )
                             .child(browse("browse-location", true)),
-                    ))
+                    )))
                     .child(
                         div()
                             .pt_3()
@@ -391,16 +546,25 @@ impl Render for Form {
                             .border_color(colors.border)
                             .child(switch("Use uv", self.uv, |s, v| s.uv = v)),
                     )
-                    .child(switch("Initialize Git repository", self.git, |s, v| {
+                    .when(self.migration(),|body|body.child("Migration updates pyproject.toml, uv.lock and Pyde settings. Existing requirements files stay intact. Backups are saved in .pyde/uv-backup-… before syncing .venv."))
+                    .when(self.detected.repair && (self.uv || self.venv),|body|body.child("Repair will move the incompatible .venv to a backup before creating a new one."))
+                    .when(setup && self.uv,|body|body.child("uv sync may download Python, install dependencies and run package build scripts."))
+                    .when(!setup,|body|body.child(switch("Initialize Git repository", self.git, |s, v| {
                         s.git = v
-                    }))
-                    .when(self.uv, |body| {
+                    })))
+                    .when(self.uv && !setup, |body| {
                         body.child(row(
                             "Python version",
                             select("Python version", &self.version),
                         ))
                         .child(row("Project type", select("Project type", &self.kind)))
-                        .child(
+                    })
+                    .when(!self.uv,|body|body
+                        .child(row("Interpreter",div().flex().gap_2().child(div().flex_1().min_w_0().child(select("Interpreter",&self.interpreter))).child(browse("browse-interpreter",false))))
+                        .child(switch("Create virtual environment",self.venv,|s,v|s.venv=v)))
+                    .when(setup && !self.uv && self.detected.dependencies.iter().any(|p|matches!(p.as_str(),"requirements.txt"|"requirements-dev.txt")),|body|body.child(switch("Install requirements with pip",self.install,|s,v|s.install=v)))
+                    .when(!setup,|body|body.child(switch("Pin Python version",self.pin,|s,v|s.pin=v)))
+                    .when(!setup && (self.uv || self.pin),|body|body.child(
                             div()
                                 .id("advanced")
                                 .cursor_pointer()
@@ -415,8 +579,12 @@ impl Render for Form {
                                 })),
                         )
                         .when(self.advanced, |body| {
-                            body.child(switch("Pin Python version", self.pin, |s, v| s.pin = v))
-                                .child(switch("Create README", self.readme, |s, v| s.readme = v))
+                            body.when(self.pin, |body| {
+                                    body.child(switch("Pin exact version", self.exact, |s, v| {
+                                        s.exact = v
+                                    }))
+                                })
+                                .when(self.uv,|body|body.child(switch("Create README", self.readme, |s, v| s.readme = v))
                                 .child(row(
                                     "Description",
                                     Input::new(&self.description)
@@ -428,29 +596,9 @@ impl Render for Form {
                                         "Build backend",
                                         select("Build backend", &self.backend),
                                     ))
-                                })
+                                }))
                         })
-                    })
-                    .when(!self.uv, |body| {
-                        body.child(row(
-                            "Interpreter",
-                            div()
-                                .flex()
-                                .gap_2()
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .child(select("Interpreter", &self.interpreter)),
-                                )
-                                .child(browse("browse-interpreter", false)),
-                        ))
-                        .child(switch(
-                            "Create virtual environment",
-                            self.venv,
-                            |s, v| s.venv = v,
-                        ))
-                    }),
+                    ),
             );
         let frame = div()
             .size_full()
@@ -458,7 +606,14 @@ impl Render for Form {
             .flex_col()
             .text_size(typography::interface(cx));
         #[cfg(target_os = "macos")]
-        let frame = frame.child(crate::workspace::title_bar("New Project", cx));
+        let frame = frame.child(crate::workspace::title_bar(
+            if setup {
+                "Set Up Environment"
+            } else {
+                "New Project"
+            },
+            cx,
+        ));
         frame
             .when(!self.busy, |d| d.child(body))
             .when(self.busy, |d| {
@@ -468,7 +623,11 @@ impl Render for Form {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .child("Creating project…"),
+                        .child(if setup {
+                            "Setting up environment…"
+                        } else {
+                            "Creating project…"
+                        }),
                 )
             })
             .child(
@@ -504,14 +663,30 @@ impl Render for Form {
                             .gap_2()
                             .child(
                                 Button::new("cancel-project")
-                                    .label("Cancel")
-                                    .disabled(self.busy)
-                                    .on_click(|_, window, _| window.remove_window()),
+                                    .label(if setup && self.busy { "Stop" } else { "Cancel" })
+                                    .disabled(self.busy && !setup)
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        if this.busy {
+                                            this.task = None;
+                                            this.busy = false;
+                                            cx.notify();
+                                        } else {
+                                            window.remove_window();
+                                        }
+                                    })),
                             )
                             .child(
                                 Button::new("create-project")
                                     .primary()
-                                    .label("Create")
+                                    .label(if !setup {
+                                        "Create"
+                                    } else if self.migration() {
+                                        "Migrate to uv"
+                                    } else if self.uv {
+                                        "Sync Dependencies"
+                                    } else {
+                                        "Select Interpreter"
+                                    })
                                     .disabled(self.busy || self.choices.is_none())
                                     .on_click(
                                         cx.listener(|this, _, window, cx| this.create(window, cx)),

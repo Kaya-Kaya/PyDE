@@ -11,6 +11,7 @@ mod hover_popup;
 mod macos;
 mod output;
 mod problems;
+mod runs;
 mod scroll;
 mod search;
 mod signature_popup;
@@ -32,7 +33,6 @@ use gpui::{
     App, AppContext, Context, Entity, InteractiveElement, IntoElement, KeyBinding, ParentElement,
     Pixels, Render, ScrollHandle, SharedString, Styled, Task, Window, div, px,
 };
-use gpui_component::ActiveTheme;
 use gpui_component::highlighter::DiagnosticSet;
 use gpui_component::input::{
     Backspace, Editor, EditorState, Enter, Escape, GoToDefinition, GutterDecorationCollection,
@@ -42,6 +42,7 @@ use gpui_component::input::{
 use gpui_component::resizable::{
     ResizablePanelGroup, ResizableState, h_resizable, resizable_panel, v_resizable,
 };
+use gpui_component::{ActiveTheme, RopeExt};
 use std::rc::Rc;
 
 gpui::actions!(
@@ -49,6 +50,7 @@ gpui::actions!(
     [
         Save,
         OpenFiles,
+        OpenFolder,
         NewTab,
         CloseTab,
         ToggleComment,
@@ -70,6 +72,7 @@ pub(crate) struct Workspace {
     breakpoints: GutterDecorationCollection,
     execution_row: Option<usize>,
     document: Document,
+    folder: Option<std::path::PathBuf>,
     environment: Option<crate::project::Project>,
     ty_python: Option<std::path::PathBuf>,
     untitled_number: usize,
@@ -81,6 +84,7 @@ pub(crate) struct Workspace {
     stdin_field: Entity<InputState>,
     stdin: Option<smol::channel::Sender<String>>,
     run_status: String,
+    profiles: Option<Entity<crate::project::runs::Profiles>>,
     run_task: Option<Task<()>>,
     debug_commands: Option<smol::channel::Sender<crate::python::DebugCommand>>,
     debug_tab: call_stack::DebugTab,
@@ -95,7 +99,6 @@ pub(crate) struct Workspace {
     sidebar_split: Entity<ResizableState>,
     problems_scroll: ScrollHandle,
     last_problems: Option<DiagnosticSet>,
-    hidden_severities: Vec<gpui_component::highlighter::DiagnosticSeverity>,
     expanded_details: std::collections::BTreeSet<usize>,
     hovered_problem: Option<usize>,
     preview_row: Option<usize>,
@@ -111,26 +114,32 @@ pub(crate) struct Workspace {
 impl Workspace {
     fn with_document(document: Document, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let tab_size = cx.default_global::<crate::settings::Settings>().tab_size();
+        Self::track_filters(cx);
+        let python = document.is_python();
         let editor = cx.new(|cx| {
             EditorState::new(window, cx)
-                .language("python")
+                .language(if python { "python" } else { "text" })
+                .folding(python)
                 .tab_size(gpui_component::input::TabSize {
                     tab_size,
                     hard_tabs: false,
                 })
                 .line_number(true)
                 .scroll_beyond_last_line(Some(0))
-                .gutter_decorations_width(breakpoints::WIDTH + code_actions::WIDTH)
+                .gutter_decorations_width(breakpoints::WIDTH + code_actions::GUTTER_WIDTH)
                 .default_value(document.saved.to_string())
         });
         let method_name = Rc::new(std::cell::Cell::new(None));
         let (problem_highlight, hint_fades, breakpoints) = editor.update(cx, |editor, cx| {
-            editor.lsp_mut().completion_menu.max_width = typography::completion_width(cx);
-            editor.lsp_mut().completion_provider = Some(Rc::new(Completions {
-                client: None,
-                tab: editor.indent_tab_size(),
-                method_name: method_name.clone(),
-            }));
+            if python {
+                editor.set_highlighter_factory(crate::language::python_highlighter(), cx);
+                editor.lsp_mut().completion_menu.max_width = typography::completion_width(cx);
+                editor.lsp_mut().completion_provider = Some(Rc::new(Completions {
+                    client: None,
+                    tab: editor.indent_tab_size(),
+                    method_name: method_name.clone(),
+                }));
+            }
             editor.focus(window, cx);
             (
                 editor.create_range_decorations_collection(Vec::new(), cx),
@@ -138,11 +147,15 @@ impl Workspace {
                 editor.create_gutter_decorations_collection(Vec::new(), cx),
             )
         });
-        Self::track_snippets(&editor, window, cx);
+        if python {
+            Self::track_snippets(&editor, window, cx);
+        }
         cx.observe_global::<crate::settings::Settings>(|this, cx| {
             let width = cx.global::<crate::settings::Settings>().tab_size();
             let menu_width = typography::completion_width(cx);
-            if this.editor.read(cx).lsp().completion_menu.max_width != menu_width {
+            if this.document.is_python()
+                && this.editor.read(cx).lsp().completion_menu.max_width != menu_width
+            {
                 this.editor.update(cx, |editor, cx| {
                     editor.lsp_mut().completion_menu.max_width = menu_width;
                     cx.notify();
@@ -155,6 +168,9 @@ impl Workspace {
                         hard_tabs: false,
                     };
                     editor.set_tab_size(tab, cx);
+                    if !this.document.is_python() {
+                        return;
+                    }
                     editor.lsp_mut().completion_provider = Some(Rc::new(Completions {
                         client: this.client.as_deref().cloned(),
                         tab,
@@ -166,9 +182,11 @@ impl Workspace {
         })
         .detach();
         let search = search::SearchBar::new(&editor, window, cx);
-        Self::track_hover(&editor, cx);
-        Self::track_actions(&editor, cx);
-        Self::track_completions(&editor, cx);
+        if python {
+            Self::track_hover(&editor, cx);
+            Self::track_actions(&editor, cx);
+            Self::track_completions(&editor, cx);
+        }
         Self {
             tabs: None,
             edge_inset: Pixels::ZERO,
@@ -182,6 +200,7 @@ impl Workspace {
             breakpoints,
             execution_row: None,
             document,
+            folder: None,
             environment: None,
             ty_python: None,
             untitled_number: 1,
@@ -193,6 +212,7 @@ impl Workspace {
             stdin_field: Self::new_stdin_field(window, cx),
             stdin: None,
             run_status: String::new(),
+            profiles: None,
             run_task: None,
             debug_commands: None,
             debug_tab: call_stack::DebugTab::Variables,
@@ -207,14 +227,17 @@ impl Workspace {
             sidebar_split: cx.new(|_| ResizableState::default()),
             problems_scroll: ScrollHandle::new(),
             last_problems: None,
-            hidden_severities: Vec::new(),
             expanded_details: Default::default(),
             hovered_problem: None,
             preview_row: None,
             problem_highlight,
             hint_fades,
             status: crate::language::DiagnosticStatus {
-                message: "Starting ty and Ruff…".into(),
+                message: if python {
+                    "Starting ty and Ruff…".into()
+                } else {
+                    String::new()
+                },
                 ..Default::default()
             },
             signature: Signature::default(),
@@ -235,11 +258,48 @@ impl Workspace {
         }
     }
 
+    // First save can turn an untitled Python buffer into plain text. Keep
+    // the editor itself so selections and undo history survive the switch.
+    fn disable_python(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.client = None;
+        self.ty_python = None;
+        self.diagnostics_task = Task::ready(());
+        self.signature_task = Task::ready(());
+        self.signature = Signature::default();
+        self.hover = None;
+        self.completion = None;
+        self.action_menu = None;
+        self.actions = Default::default();
+        self.snippet = None;
+        self.method_name.set(None);
+        self.run_task = None;
+        self.debug_commands = None;
+        self.stdin = None;
+        self.clear_pause(cx);
+        self.status = Default::default();
+        self.set_problems(Vec::new(), cx);
+        self.breakpoints.set(Vec::new(), cx);
+        self.editor.update(cx, |editor, cx| {
+            editor.dismiss_completion_overlay(cx);
+            editor.dismiss_code_action_overlay(cx);
+            editor.dismiss_hover_popover(cx);
+            *editor.lsp_mut() = Default::default();
+            editor.set_folding(false, window, cx);
+            editor.set_highlighter_factory(Rc::new(|_| None), cx);
+            editor.set_highlighter("text", cx);
+        });
+    }
+
     fn connect(&mut self, cx: &mut Context<Self>) {
+        if !self.document.is_python() {
+            return;
+        }
         self.ty_python = self.environment.as_ref().and_then(|p| p.interpreter());
         let Ok(client) = Ty::start(
             self.document.path.as_deref(),
-            self.environment.as_ref().map(|p| p.root.as_path()),
+            self.folder
+                .as_deref()
+                .or_else(|| self.environment.as_ref().map(|p| p.root.as_path())),
             self.ty_python.clone(),
             cx,
         ) else {
@@ -274,7 +334,9 @@ impl Workspace {
                 this.format_task = None;
                 this.dismiss_hover(cx);
                 cx.notify();
-                this.check(cx);
+                if this.document.is_python() {
+                    this.check(cx);
+                }
                 if let Some(client) = this.client.clone() {
                     this.signature_help(&client, cx);
                 }
@@ -338,21 +400,32 @@ impl Workspace {
 
     fn editor_surface(&self, cx: &Context<Self>) -> impl IntoElement {
         let editor = self.editor.clone();
-        div()
+        let surface = div()
             .flex_1()
             .min_h_0()
             .w_full()
             .pl(self.edge_inset)
             .relative()
-            .capture_any_mouse_down(move |event, window, cx| {
-                crate::editor::definition_click(&editor, event, window, cx);
-            })
             .on_action(cx.listener(|this, _: &MoveLinesUp, window, cx| {
                 this.move_lines(Direction::Up, window, cx)
             }))
             .on_action(cx.listener(|this, _: &MoveLinesDown, window, cx| {
                 this.move_lines(Direction::Down, window, cx)
-            }))
+            }));
+        let input = Editor::new(&self.editor)
+            .text_size(typography::editor(cx))
+            .h(gpui::relative(1.))
+            .appearance(false);
+        if !self.document.is_python() {
+            // Match Python's 6px text gap plus GPUI's 18px fold-icon column.
+            let input =
+                input.gutter_style(gpui_component::input::GutterStyle::default().with_gap(px(24.)));
+            return surface.pr(self.edge_inset).child(input);
+        }
+        surface
+            .capture_any_mouse_down(move |event, window, cx| {
+                crate::editor::definition_click(&editor, event, window, cx);
+            })
             .on_action(cx.listener(|this, _: &ToggleComment, window, cx| {
                 this.editor
                     .update(cx, |editor, cx| toggle_comment(editor, window, cx));
@@ -434,12 +507,7 @@ impl Workspace {
                     this.navigate_snippet(false, cx);
                 }
             }))
-            .child(
-                Editor::new(&self.editor)
-                    .text_size(typography::editor(cx))
-                    .h(gpui::relative(1.))
-                    .appearance(false),
-            )
+            .child(input)
             .children(self.execution_highlight(cx))
             .children(self.exception_message())
             .child(self.problem_tracker(cx))
@@ -468,7 +536,10 @@ impl Workspace {
             )
     }
 
-    fn panes(&self, cx: &Context<Self>) -> impl IntoElement {
+    fn panes(&self, output_width: Pixels, cx: &Context<Self>) -> impl IntoElement {
+        if !self.document.is_python() {
+            return self.editor_pane(cx).into_any_element();
+        }
         let debugging = self.debug_commands.is_some();
         let output = if debugging {
             blue_divider(v_resizable("debug-split"))
@@ -515,10 +586,11 @@ impl Workspace {
             )
             .child(
                 resizable_panel()
-                    .size(px(346.))
+                    .size(output_width)
                     .size_range(px(200.)..Pixels::MAX)
                     .child(sidebar),
             )
+            .into_any_element()
     }
 }
 
@@ -558,14 +630,10 @@ fn window_frame(cx: &App) -> gpui::Div {
         .flex_col()
 }
 
-fn status_height(cx: &App, inset: Pixels, diagnostics: bool) -> Pixels {
+fn status_height(cx: &App, inset: Pixels) -> Pixels {
     let line = typography::interface(cx) * 1.5;
-    let content = if diagnostics {
-        // Diagnostic counters include a 15px glyph and py_0p5 on each side.
-        line.max(px(17.)) + cx.theme().font_size * 0.25
-    } else {
-        line
-    };
+    // Diagnostic counters include a 15px glyph and py_0p5 on each side.
+    let content = line.max(px(17.)) + cx.theme().font_size * 0.25;
     content + inset + px(2.) // top border and bottom padding
 }
 
@@ -582,6 +650,24 @@ fn status_bar(cx: &App) -> gpui::Div {
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.edge_inset = Self::window_inset(window);
+        if !self.document.is_python() {
+            // GPUI reserves three digits. Let additional digits use the unused
+            // breakpoint and lightbulb space before widening the gutter.
+            let lines = self.editor.read(cx).text().lines_len();
+            let extra = (lines.max(1).ilog10() + 1).clamp(3, 9) - 3;
+            let mut width = breakpoints::WIDTH + code_actions::GUTTER_WIDTH;
+            if extra > 0 {
+                let fonts = window.text_system();
+                let font = fonts.resolve_font(&gpui::font(cx.theme().mono_font_family.clone()));
+                let digit = ('0'..='9')
+                    .map(|ch| fonts.layout_width(font, typography::editor(cx), ch))
+                    .fold(Pixels::ZERO, Pixels::max);
+                width = (width - digit * extra as f32).max(Pixels::ZERO);
+            }
+            self.editor.update(cx, |editor, cx| {
+                editor.set_gutter_decorations_width(width, cx)
+            });
+        }
         let sidebar = self
             .tabs
             .as_ref()
@@ -589,9 +675,21 @@ impl Render for Workspace {
             .map_or(Pixels::ZERO, |tabs| {
                 tabs.read(cx).reserved_width(window, cx)
             });
+        // With docked tabs, base the initial split on the remaining workspace.
+        let output_width = if sidebar > Pixels::ZERO {
+            ((window.viewport_size().width - sidebar) * 0.36).clamp(px(200.), px(346.))
+        } else {
+            px(346.)
+        };
         window_frame(cx)
             .on_action(cx.listener(Self::save))
-            .child(div().flex_1().min_h_0().pl(sidebar).child(self.panes(cx)))
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .pl(sidebar)
+                    .child(self.panes(output_width, cx)),
+            )
             .child(self.scroll_guard(cx))
             .child(
                 status_bar(cx).child(
@@ -604,8 +702,28 @@ impl Render for Workspace {
                         .justify_between()
                         .children(self.tabs.clone().map(|tabs| explorer::button(tabs, cx)))
                         .child(self.file_status(cx))
-                        .child(div().flex_1())
-                        .child(self.diagnostic_status(cx)),
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .text_right()
+                                .child(self.status.message.clone()),
+                        )
+                        .children(
+                            self.tabs
+                                .clone()
+                                .filter(|_| self.document.is_python() && self.folder.is_some())
+                                .and_then(|tabs| {
+                                    let label = if self.run_status == "Setting Up…" {
+                                        "Setting Up…".into()
+                                    } else {
+                                        tabs.upgrade()?.read(cx).environment_label()
+                                    };
+                                    Some(Tabs::environment_button(tabs, label))
+                                }),
+                        )
+                        .child(problems::counters(&self.status, cx)),
                 ),
             )
     }
@@ -619,6 +737,8 @@ pub(crate) fn bind_keys(cx: &mut App) {
         KeyBinding::new("cmd-w", CloseTab, Some("PydeTabs")),
         KeyBinding::new("ctrl-w", CloseTab, Some("PydeTabs")),
         KeyBinding::new("cmd-o", OpenFiles, Some("PydeTabs")),
+        KeyBinding::new("cmd-shift-o", OpenFolder, Some("PydeTabs")),
+        KeyBinding::new("ctrl-shift-o", OpenFolder, Some("PydeTabs")),
         KeyBinding::new("ctrl-o", OpenFiles, Some("PydeTabs")),
         KeyBinding::new("cmd-s", Save, None),
         KeyBinding::new("ctrl-s", Save, None),

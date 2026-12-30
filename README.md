@@ -2,7 +2,18 @@
 
 Open a UTF-8 Python file with `cargo run -- path/to/script.py` or `pyde path/to/script.py`.
 Run `cargo run` without a path to see the welcome screen. **Open File** and
-**New File** open tabs. **Open Folder** opens a project in the file explorer.
+**New File** open tabs. `pyde` starts without a folder; file-only launches use
+global settings and session-only pins. `pyde .` or `pyde path/to/project` opens
+a folder and restores its pins. `pyde . main.py` also focuses the named file.
+**Open Folder** (**Cmd+Shift+O** / **Ctrl+Shift+O**) and **Recent Projects**
+switch workspaces. Pyde asks before closing unsaved tabs or stopping scripts.
+Use the bottom-left folder button to browse files. The status bar shows paths
+relative to the folder, then relative to `~/` where possible.
+Untitled buffers and `.py`, `.pyw`, `.pyi`, `.pyx`, and `.pxd` files use Python
+tools. Other files open as full-width plain text without Output, Diagnostics,
+or format on save. Error, warning, and info counts stay visible at zero on
+the welcome screen and in plain-text tabs. You can toggle the filters there too;
+your choices apply across tabs for the current session.
 **New Project** opens a setup window. Choose a name and parent directory;
 Pyde previews the destination and remembers the last successful location.
 The destination must be new. Git and uv are enabled by default. Git creates
@@ -10,16 +21,41 @@ a repository and a Python `.gitignore` without making a commit.
 
 - With `uv` on PATH, select a stable Python version (latest by default) and
   Application, Packaged application, or Library. **Advanced options** controls
-  `.python-version`, README, description, and the build backend for packages.
+  README, description, and the build backend for packages.
+  With **Pin Python version** enabled, turn on **Pin exact version** to choose
+  a patch release such as `3.14.7` instead of the default minor pin `3.14`.
   Pyde runs `uv init` and opens `main.py` or the package's `__init__.py`.
   The first Run or Debug uses `uv run` to create `.venv`, resolve dependencies,
   and download Python if necessary. ty picks up the new environment.
-- Without uv, select or browse for a Python 3 executable. Pyde creates a local
-  `.venv` by default; turn that off to use the selected executable directly.
-  The project starts with an empty `main.py`.
+- Without uv, select or browse for a Python 3 executable. The first Run or Debug
+  creates `.venv` by default; turn that off to use the executable directly.
+  The selected version determines `requires-python` in `[environment]`: for
+  example `>=3.14`, `==3.14.*` (default pin), or `==3.14.7` (exact pin).
+  uv projects use `pyproject.toml` and `.python-version` for version selection.
 
-Pyde remembers project interpreters locally in `projects.json` beside the
-settings file. Run and Debug use the project directory as their working directory.
+Click the Python indicator in the status bar to choose an interpreter, create
+a virtual environment, install requirements with pip or **Sync Dependencies**
+with uv. Opening a folder only inspects its metadata. A saved interpreter
+takes precedence; Pyde also checks for `.venv`, `uv.lock` and `[tool.uv]`.
+The setup reminder can be dismissed for the current session. Stop cancels
+preparation. Repair requires confirmation and moves the old `.venv` aside.
+
+For a non-uv project, **Use uv** previews the files involved and requires
+**Migrate to uv** confirmation. Pyde uses `uvx migrate-to-uv==0.12.0` for
+pip, pip-tools, Poetry and Pipenv, then runs `uv sync`. Requirements files
+stay intact; future changes belong in `pyproject.toml`. To recover original
+manifests or locks, copy them from `.pyde/uv-backup-<id>/` to the corresponding
+project paths. For Conda or PDM, select an interpreter or use a custom command.
+
+New projects include `.pyde/project.toml` for the environment manager and shared
+run configurations, and `.pyde/workspace.json` for the workspace ID and personal
+interpreter, base interpreter, breakpoints, watches and active configuration.
+Paths inside the project are relative. `.pyde/.gitignore` excludes
+`workspace.json` and `settings.toml` from Git. Ordered pins live in
+`workspaces/<id>.json` beside the global settings. Copies and renamed folders
+get independent IDs with the previous pin order. The last creation location
+is stored in `recents.json`. Run and Debug use the project directory as their
+working directory.
 The welcome screen remembers the ten most recent files and projects separately
 in `recents.json` beside the settings file.
 
@@ -41,6 +77,7 @@ Press **Cmd+W** / **Ctrl+W** to close the active tab. Drag a tab up or down
 to reorder it. A dot marks
 unsaved edits. Move away to hide the panel, or click the sidebar icon above **+**
 to keep it open alongside the editor. Click it again to restore hover mode.
+Pyde remembers this choice across launches (`sidebar.always_open`, off by default).
 Each file retains its own undo history, breakpoints, and Python session.
 Click a tab's pin to move it above **+**. Click again to unpin it.
 The first nine pinned tabs replace the centered Pyde title with numbered buttons in sidebar order.
@@ -73,43 +110,51 @@ interface size. Choices apply immediately
 and are saved as `editor_font`, `interface_font`, `editor_font_size`, and
 `interface_font_size`. Missing fonts fall back to the platform defaults.
 
-In **Appearance**, scroll past the theme grid and turn on **Transparency**.
+Press **Cmd+U** to toggle transparency, or use **Transparency** below the
+theme grid in **Appearance**.
 The slider runs from 0% (opaque) to 100% (clear) across both windows and all
 themes, including the title bars and line-number gutter. Turning it off restores
 an opaque background without losing your choices. On supported macOS versions,
 enabling blur reveals a **Blur radius** slider. Double-click either slider's
 number to edit it. **Enter** rounds and clamps it to 0–100; **Esc** or
 clicking elsewhere discards the edit. Other systems use GPUI's
-native blur where available. The global settings are `transparency` (off by
-default), `background_opacity` (0–1; 0.85 means 15% transparency), `background_blur`
-and `blur_radius` (0–100).
+native blur where available. The `[appearance]` settings are `transparency`
+(off by default), `transparency_amount` (0–100), `blur` and `blur_radius` (0–100).
 
 In **Shortcuts**, click a key combination and press the new keys. **Esc**
 cancels recording and **Reset** restores a changed shortcut. Bindings are
-saved in `settings.json` under `shortcuts`. **Cancel** applies across the editor,
+saved in `settings.toml` under `[shortcuts]`. **Cancel** applies across the editor,
 menus, and dialogs. **Confirm**, **Next Match**, and **Previous Match** can be
 remapped independently of text editing. Shortcuts below describe
 the defaults for macOS and Windows/Linux.
 
-You can also edit `pyde/settings.json` in your user configuration
+**Global** edits user preferences. **Local** overrides individual preferences
+in `.pyde/settings.toml` for the open folder. Reset removes an override and
+reveals the inherited value. Defaults come from `assets/default-settings.toml`.
+You can also edit `pyde/settings.toml` in your user configuration
 directory (`~/Library/Application Support` on macOS, `$XDG_CONFIG_HOME` or
 `~/.config` on Linux, `%APPDATA%` on Windows) and restart Pyde:
 
-```json
-{ "theme": "default", "appearance": "system", "tab_size": 4, "format_on_save": true }
+```toml
+[appearance]
+theme = "default"
+mode = "system"
+
+[editor]
+tab_size = 4
+format_on_save = true
 ```
 
-All settings are optional. `appearance` accepts `system`, `dark`, or `light`.
+All settings are optional. `appearance.mode` accepts `system`, `dark`, or `light`.
 System follows the OS and previews both palettes. Nord is dark-only; selecting
-it disables System and Light without losing your preferred mode. Older `light`
-and `dark` theme settings still work. Scroll the theme grid to see all families.
+it disables System and Light without losing your preferred mode.
 
 Click a theme card's gear to choose its Dark and Light variants independently.
 In Dark or Light mode, only variants for that mode appear. Themes without a
 matching palette are grayed out and unavailable. System shows both modes.
 The preview updates immediately, even for an inactive theme. System mode uses
 the saved choice for each mode. The first palette listed is the default.
-For example: `"theme_variants": {"gruvbox": {"dark": "Hard", "light": "Soft"}}`.
+For example, under `[appearance.variants.gruvbox]`, set `dark = "Hard"` and `light = "Soft"`.
 
 | `theme` | Dark | Light |
 | --- | --- | --- |
@@ -155,6 +200,9 @@ hide or show that severity in the panel. All three start enabled. Hidden
 categories have gray counters that still show the total. Editor squiggles remain visible.
 
 Tree-sitter highlights Python syntax as you type, even when ty is offline.
+Gutter arrows fold Python suites at their headers, with separate folds for
+each conditional or exception branch. Multiline collections, argument lists,
+strings, and docstrings can also fold. Blank lines after a suite stay visible.
 Pyde colors class definitions, type annotations, and likely constructors as
 types. It recognizes built-in type names and uses capitalization for other
 constructors, so aliases and shadowed built-ins can be misclassified.
@@ -164,7 +212,51 @@ virtual `untitled.py` in the working directory until their first save.
 Drag the vertical divider to resize the editor and sidebar. When Diagnostics is
 visible, drag the horizontal divider to adjust its height below Output.
 
-Click **Run Python** at the top right to execute the current buffer. Outside
+### Run and Debug configurations
+
+Use the dropdown beside Run and Debug in Output to choose **Current File**
+(the default), create a configuration, or edit/delete the selected one.
+Configurations are shared in `.pyde/project.toml`. The selected name is stored
+in `.pyde/workspace.json`, ignored by `.pyde/.gitignore`. Review the project
+file before trusting its configurations for the current session.
+
+```toml
+[[run]]
+name = "Server"
+module = "uvicorn"
+arguments = ["app:app", "--reload"]
+debug_arguments = ["app:app"]
+working_directory = "."
+interpreter_arguments = ["-X", "dev"]
+env_files = [".env"]
+
+[run.environment]
+LOG_LEVEL = "info"
+
+[[run]]
+name = "Main"
+script = "src/main.py"
+
+[[run]]
+name = "Build"
+command = "make build"
+```
+
+Choose one of `script`, `module`, or `command`, or omit all three to use the
+current buffer. Script paths, environment files, and the working directory
+are relative to the open folder. Explicit environment values override files.
+Keep secrets out of the shared TOML. In the editor, separate arguments with
+spaces and quote values containing spaces. **Debug arguments** replaces the
+program arguments only for Debug: leave it blank to inherit, or use `[]` to
+pass none. Interpreter arguments apply to both modes.
+
+Script targets open in their own tab and run its current buffer. Modules load
+from disk, like `python -m`; set breakpoints in the active Python file. Direct
+Python commands such as `poetry run python main.py` and `uv run python -m pytest`
+also support Debug. Other shell commands support Run only; Debug explains why
+it cannot attach. No configuration executes automatically when a folder opens.
+
+Click **Run Python** at the top right to execute the selected target. Outside
 configured projects Pyde uses `python3` in the working directory. Output and
 tracebacks appear in the right pane.
 Click **Stop** to stop. Output is capped at 256 KiB per run.
@@ -304,6 +396,13 @@ the live ty and Ruff integration tests using the same launch options.
 - `src/workspace/tabs/welcome.rs` handles the welcome screen, projects, and recent items.
 - `src/workspace/tabs/new_project.rs` renders project setup; `src/project.rs`
   handles Python discovery, scaffolding, and saved interpreter choices.
+- `src/project/environment.rs` detects and prepares environments. `setup.rs`
+  handles explicit setup and migration. `src/workspace/tabs/environment.rs`
+  renders the indicator and setup reminder.
+- `src/project/metadata.rs` and `src/project/session.rs` store project and
+  workspace state. `src/workspace/tabs/session.rs` switches folders and restores pins.
+- `src/project/runs.rs` handles configuration storage and launch arguments.
+  `src/workspace/runs.rs` and `runs/editor.rs` provide the selector and editor.
 - `src/workspace/explorer.rs` handles folder navigation and file previews.
 - `src/workspace/mod.rs` connects the editor to the UI and defines the layout
   and key bindings. The other files in `workspace/` handle saving, breakpoints, Python
@@ -312,6 +411,7 @@ the live ty and Ruff integration tests using the same launch options.
   beside the list or below it in narrow windows.
 - `src/language/` contains the ty client, Ruff checks, combined diagnostics,
   completion and definition providers, hover documentation, and signature logic.
+  `syntax.rs` shares the editor's Tree-sitter tree with `folding.rs` for Python folds.
   `src/language/docstring.rs` formats Python sections, signatures and doctests
   for hover and signature help.
 - `src/language/completions/` routes Python completions, resolves base classes

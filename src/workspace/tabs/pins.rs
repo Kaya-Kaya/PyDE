@@ -40,6 +40,9 @@ impl Tabs {
             self.pin_count - 1
         };
         self.move_tab(index, destination, cx);
+        if index >= self.pin_count && destination >= self.pin_count {
+            self.save_pins(cx);
+        }
     }
 
     pub(super) fn pin_button(

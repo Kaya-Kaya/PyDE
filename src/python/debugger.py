@@ -91,8 +91,9 @@ class Debugger(pdb.Pdb):
             inspector.release()
 
 
-def run_debugger(code, namespace, commands, breakpoints):
-    debugger = Debugger(commands, code.co_filename, breakpoints)
+def run_debugger(code, namespace, commands, breakpoints, active_file, watches):
+    debugger = Debugger(commands, active_file, breakpoints)
+    debugger.inspector.watches = watches
     try:
         debugger.run(code, namespace)
     except Exception as exc:

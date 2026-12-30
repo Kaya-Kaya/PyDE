@@ -12,14 +12,32 @@ pub struct Document {
 }
 
 impl Document {
-    pub fn from_args() -> Result<Vec<Self>> {
-        std::env::args_os()
-            .skip(1)
-            .map(PathBuf::from)
-            .map(|path| {
-                Self::open(&path).with_context(|| format!("Cannot open {}", path.display()))
-            })
-            .collect()
+    pub fn is_python(&self) -> bool {
+        self.path.as_deref().is_none_or(|path| {
+            path.extension()
+                .and_then(|ext| ext.to_str())
+                .is_some_and(|ext| {
+                    ["py", "pyw", "pyi", "pyx", "pxd"]
+                        .iter()
+                        .any(|kind| ext.eq_ignore_ascii_case(kind))
+                })
+        })
+    }
+
+    pub fn from_args() -> Result<(Option<PathBuf>, Vec<Self>)> {
+        let mut folder = None;
+        let mut files = Vec::new();
+        for path in std::env::args_os().skip(1).map(PathBuf::from) {
+            if path.is_dir() {
+                ensure!(folder.is_none(), "Open one folder at a time");
+                folder = Some(path.canonicalize()?);
+            } else {
+                files.push(
+                    Self::open(&path).with_context(|| format!("Cannot open {}", path.display()))?,
+                );
+            }
+        }
+        Ok((folder, files))
     }
 
     pub fn open(path: &std::path::Path) -> Result<Self> {

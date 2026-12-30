@@ -18,6 +18,7 @@ use std::{
 pub(super) struct History {
     files: Vec<PathBuf>,
     projects: Vec<PathBuf>,
+    pub(super) last_project_location: Option<PathBuf>,
     #[serde(skip)]
     storage: Option<PathBuf>,
 }
@@ -32,6 +33,11 @@ impl History {
             .unwrap_or_default();
         history.storage = storage;
         history
+    }
+
+    pub(super) fn opened(&mut self, path: &Path) {
+        Self::remember(&mut self.projects, path);
+        self.save();
     }
 
     fn remember(list: &mut Vec<PathBuf>, path: &Path) {
@@ -97,7 +103,7 @@ impl Tabs {
         self.history.files(std::slice::from_ref(document));
     }
 
-    fn choose_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn choose_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let prompt = cx.prompt_for_paths(PathPromptOptions {
             files: false,
             directories: true,
@@ -136,18 +142,8 @@ impl Tabs {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.project = Some(project.root.clone());
-        History::remember(&mut self.history.projects, &project.root);
-        if let Err(err) = self.projects.remember(project) {
-            let _ = window.prompt(
-                PromptLevel::Warning,
-                "Could not save interpreter settings",
-                Some(&err.to_string()),
-                &["OK"],
-                cx,
-            );
-        }
-        self.open_tabs(vec![doc], window, cx);
+        self.history.last_project_location = project.root.parent().map(Path::to_owned);
+        self.switch_folder(project.root, Some(doc), window, cx);
     }
 
     fn open_project(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
@@ -162,10 +158,7 @@ impl Tabs {
                 .await;
             let _ = this.update_in(cx, |this, window, cx| match result {
                 Ok(path) => {
-                    History::remember(&mut this.history.projects, &path);
-                    this.project = Some(path);
-                    this.history.save();
-                    this.toggle_explorer(window, cx);
+                    this.switch_folder(path, None, window, cx);
                 }
                 Err(err) => Self::welcome_error(err, window, cx),
             });

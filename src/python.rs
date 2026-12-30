@@ -72,13 +72,23 @@ if debug:
     import json
     breakpoints = json.loads(sys.argv[3])
 source = sys.stdin.buffer.read(int(sys.argv[1])).decode('utf-8')
-filename = '<untitled.py>' if debug else '<stdin>'
-linecache.cache[filename] = (len(source), None, source.splitlines(True), filename)
-sys.argv = [filename if debug else '-']
+script, module, active = sys.argv[4:7]
+filename = script or ('<untitled.py>' if debug else '<stdin>')
+watches = json.loads(sys.argv[7]) if debug else []
+sys.argv = [filename if debug or script else '-', *sys.argv[8:]]
 main = sys.modules['__main__'] = types.ModuleType('__main__')
-main.__file__ = filename
 namespace = vars(main)
-code = compile(source, filename, 'exec')
+if module:
+    import runpy
+    _, spec, code = runpy._get_module_details(module)
+    filename = sys.argv[0] = spec.origin
+    namespace.update(__spec__=spec, __package__=spec.parent, __loader__=spec.loader, __cached__=spec.cached)
+else:
+    if script and not getattr(sys.flags, 'safe_path', sys.flags.isolated):
+        sys.path[0] = os.path.dirname(script)
+    linecache.cache[filename] = (len(source), None, source.splitlines(True), filename)
+    code = compile(source, filename, 'exec')
+main.__file__ = filename
 if debug:
     exec(r'''"#,
     include_str!("python/inspector.py"),
@@ -86,7 +96,7 @@ if debug:
     exec(r'''"#,
     include_str!("python/debugger.py"),
     r#"''')
-    run_debugger(code, namespace, commands, breakpoints)
+    run_debugger(code, namespace, commands, breakpoints, active or filename, watches)
 else:
     exec(code, namespace)
 "#
@@ -102,8 +112,28 @@ async fn run(
     run_in(None, source, input, session, show).await
 }
 
+#[cfg(test)]
 pub async fn run_in(
     environment: Option<&crate::project::Project>,
+    source: &str,
+    input: Receiver<String>,
+    session: Option<DebugSession>,
+    show: impl FnMut(String, Option<Pause>),
+) -> Result<String> {
+    launch(
+        environment,
+        Default::default(),
+        source,
+        input,
+        session,
+        show,
+    )
+    .await
+}
+
+pub(crate) async fn launch(
+    environment: Option<&crate::project::Project>,
+    config: crate::project::runs::Launch,
     source: &str,
     input: Receiver<String>,
     session: Option<DebugSession>,
@@ -126,37 +156,100 @@ pub async fn run_in(
         (Stdio::from(writer.try_clone()?), None)
     };
     let mut started = Instant::now();
-    let mut command = match environment {
-        Some(project) => {
-            let mut command = match &project.runtime {
-                crate::project::Runtime::Uv => {
-                    let mut uv = Command::new("uv");
-                    uv.args(["run", "--quiet", "--", "python"]);
-                    uv
-                }
-                crate::project::Runtime::Python(path) => Command::new(path),
+    let mut command = if let Some(shell) = &config.shell {
+        anyhow::ensure!(debugger.is_none(), "Cannot debug a shell command");
+        #[cfg(unix)]
+        let mut command = {
+            let mut cmd = Command::new("/bin/sh");
+            let script = if config.arguments.is_empty() {
+                shell.clone()
+            } else {
+                format!("{shell} \"$@\"")
             };
-            command.current_dir(&project.root);
-            command
-        }
-        None => Command::new("python3"),
+            cmd.arg("-c").arg(script).arg("pyde");
+            cmd
+        };
+        #[cfg(windows)]
+        let mut command = {
+            let mut cmd = Command::new("cmd.exe");
+            cmd.args(["/D", "/C", shell]);
+            cmd
+        };
+        command.args(&config.arguments);
+        command
+    } else {
+        let mut command = if let Some((program, args)) = config.launcher.split_first() {
+            let mut cmd = Command::new(program);
+            cmd.args(args);
+            cmd
+        } else {
+            match environment {
+                Some(project) => {
+                    let mut command = match &project.runtime {
+                        crate::project::Runtime::Uv => {
+                            let mut uv = Command::new("uv");
+                            uv.args(["run", "--quiet", "--project"])
+                                .arg(&project.root)
+                                .args(["--", "python"]);
+                            uv
+                        }
+                        crate::project::Runtime::Python(path) => Command::new(path),
+                    };
+                    command.current_dir(&project.root);
+                    command
+                }
+                None => Command::new("python3"),
+            }
+        };
+        command
+            .args(&config.interpreter_arguments)
+            .args(["-u", "-c", RUNNER])
+            .arg(source.len().to_string())
+            .arg(if debugger.is_some() { "debug" } else { "run" })
+            .arg(breakpoints)
+            .arg(
+                config
+                    .script
+                    .as_deref()
+                    .unwrap_or_else(|| std::path::Path::new("")),
+            )
+            .arg(config.module.as_deref().unwrap_or_default())
+            .arg(
+                config
+                    .active_file
+                    .as_deref()
+                    .unwrap_or_else(|| std::path::Path::new("")),
+            )
+            .arg(serde_json::to_string(&config.watches)?)
+            .args(&config.arguments)
+            .env("PYTHONIOENCODING", "utf-8");
+        command
     };
+    if let Some(dir) = &config.directory {
+        command.current_dir(dir);
+    }
+    for file in &config.env_files {
+        for pair in dotenvy::from_path_iter(file)
+            .with_context(|| format!("Cannot read {}", file.display()))?
+        {
+            let (key, value) = pair?;
+            command.env(key, value);
+        }
+    }
     let mut child = command
-        .args(["-u", "-c", RUNNER])
-        .arg(source.len().to_string())
-        .arg(if debugger.is_some() { "debug" } else { "run" })
-        .arg(breakpoints)
-        .env("PYTHONIOENCODING", "utf-8")
+        .envs(&config.environment)
         .stdin(Stdio::piped())
         .stdout(writer)
         .stderr(stderr)
         .kill_on_drop(true)
         .spawn()
-        .context("Could not start the Python interpreter")?;
+        .context("Could not start the configured process")?;
     // Release the parent's copies of the pipe writers so exit delivers EOF.
     drop(command);
     let mut stdin = child.stdin.take().unwrap();
-    stdin.write_all(source.as_bytes()).await?;
+    if config.shell.is_none() && config.module.is_none() {
+        stdin.write_all(source.as_bytes()).await?;
+    }
 
     // Both futures run on the same task. Echo submitted lines in the same
     // transcript as the prompts, without feeding them to the debugger.
@@ -240,6 +333,91 @@ pub async fn run_in(
         })
     };
     future::or(read_output, send_input).await
+}
+
+#[test]
+#[cfg(unix)]
+fn custom_command_preserves_arguments_and_working_directory() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path().canonicalize()?;
+    let profile = crate::project::runs::Profile {
+        command: Some("printf '%s\\n' \"$PWD\"".into()),
+        arguments: vec!["two words".into(), "$HOME".into()],
+        ..Default::default()
+    };
+    let mut output = String::new();
+    let launch = launch(
+        None,
+        profile.launch(&root, false)?,
+        "",
+        smol::channel::bounded(1).1,
+        None,
+        |text, _| output = text,
+    );
+    smol::block_on(launch)?;
+    assert_eq!(output, format!("{}\ntwo words\n$HOME\n", root.display()));
+    Ok(())
+}
+
+#[test]
+fn configured_module_runs_and_debugs_with_different_arguments() -> Result<()> {
+    use crate::project::runs::Profile;
+    let dir = tempfile::tempdir()?;
+    let root = dir.path().canonicalize()?;
+    let script = root.join("example.py");
+    std::fs::write(
+        &script,
+        "import os,sys\nprint(sys.argv[1:], os.environ['FROM_FILE'],os.environ['EXPLICIT'])\n",
+    )?;
+    std::fs::write(root.join(".env"), "FROM_FILE=loaded\nEXPLICIT=old\n")?;
+    let profile = Profile {
+        module: Some("example".into()),
+        arguments: vec!["run value".into()],
+        debug_arguments: Some(vec!["debug".into()]),
+        env_files: vec![".env".into()],
+        environment: std::collections::BTreeMap::from([("EXPLICIT".into(), "new".into())]),
+        ..Default::default()
+    };
+    for debug in [false, true] {
+        let mut config = profile.launch(&root, debug)?;
+        config.active_file = Some(script.clone());
+        let (tx, commands) = smol::channel::bounded(1);
+        let mut output = String::new();
+        let mut stops = vec![];
+        let session = debug.then_some(DebugSession {
+            commands,
+            breakpoints: vec![2],
+        });
+        let task = launch(
+            None,
+            config,
+            "",
+            smol::channel::bounded(1).1,
+            session,
+            |text, pause| {
+                output = text;
+                if let Some(p) = pause {
+                    stops.push(p.line);
+                    tx.try_send(DebugCommand::resume("continue", vec![]))
+                        .unwrap();
+                }
+            },
+        );
+        smol::block_on(future::race(task, async {
+            smol::Timer::after(std::time::Duration::from_secs(8)).await;
+            anyhow::bail!("launch timed out")
+        }))?;
+        assert_eq!(
+            output.trim(),
+            if debug {
+                "['debug'] loaded new"
+            } else {
+                "['run value'] loaded new"
+            }
+        );
+        assert_eq!(stops, if debug { vec![Some(2)] } else { vec![] });
+    }
+    Ok(())
 }
 
 #[test]

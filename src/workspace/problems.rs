@@ -12,6 +12,11 @@ use gpui_component::{
 };
 use std::{collections::BTreeSet, time::Duration};
 
+#[derive(Default)]
+pub(super) struct Filters(Vec<Severity>);
+
+impl gpui::Global for Filters {}
+
 // ty embeds supplementary notes in the message, including continuation lines.
 fn message_parts(message: &str) -> (&str, Vec<String>) {
     let mut parts = message.split("\ninfo: ");
@@ -160,7 +165,7 @@ impl Workspace {
                 let row = report
                     .iter()
                     .take(index)
-                    .filter(|entry| !self.hidden_severities.contains(&entry.severity))
+                    .filter(|entry| !cx.global::<Filters>().0.contains(&entry.severity))
                     .count();
                 self.problems_scroll.scroll_to_item(row);
             }
@@ -173,7 +178,7 @@ impl Workspace {
         let editor = self.editor.clone();
         let hovered = self.hovered_problem;
         let report = self.last_problems.clone();
-        let hidden = self.hidden_severities.clone();
+        let hidden = cx.global::<Filters>().0.clone();
         gpui::canvas(
             |bounds, window, _| window.insert_hitbox(bounds, gpui::HitboxBehavior::Normal),
             move |_, hitbox, window, cx| {
@@ -239,7 +244,7 @@ impl Workspace {
                 .as_ref()?
                 .iter()
                 .nth(i)
-                .filter(|e| !self.hidden_severities.contains(&e.severity))
+                .filter(|e| !cx.global::<Filters>().0.contains(&e.severity))
         });
         let Some(entry) = entry else {
             self.preview_row = None;
@@ -254,67 +259,74 @@ impl Workspace {
         self.problem_highlight.set(vec![highlight], cx);
     }
 
-    pub(super) fn diagnostic_status(&self, cx: &Context<Self>) -> impl IntoElement {
-        let status = &self.status;
-        let counts = [
-            (Severity::Error, status.errors),
-            (Severity::Warning, status.warnings),
-            (Severity::Info, status.info),
-        ];
-        div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .when(!status.message.is_empty(), |row| {
-                row.child(status.message.clone())
-            })
-            .children(counts.into_iter().map(|(severity, count)| {
-                let (label, icon, color) = severity_style(severity, cx);
-                let hidden = self.hidden_severities.contains(&severity);
-                let action = if hidden { "Show" } else { "Hide" };
-                let tooltip = format!(
-                    "{action} {}",
-                    match severity {
-                        Severity::Error => "errors",
-                        Severity::Warning => "warnings",
-                        _ => "information",
-                    }
-                );
-                let theme = cx.theme();
-                let hover = theme.secondary;
-                div()
-                    .id(label)
-                    .debug_selector(move || format!("filter-{label}"))
-                    .cursor_pointer()
-                    .rounded_sm()
-                    .px_1()
-                    .py_0p5()
-                    .when(hidden, |button| {
-                        button.text_color(theme.muted_foreground.opacity(0.75))
-                    })
-                    .hover(move |style| style.bg(hover))
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .aria_label(format!("{tooltip} ({count})"))
-                    .tooltip(move |window, cx| {
-                        gpui_component::tooltip::Tooltip::new(tooltip.clone()).build(window, cx)
-                    })
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        if hidden {
-                            this.hidden_severities.retain(|s| *s != severity);
-                        } else {
-                            this.hidden_severities.push(severity);
-                        }
-                        this.preview_problem(None, cx);
-                        this.hovered_problem = None;
-                        cx.notify();
-                    }))
-                    .child(icon.at(15.).when(!hidden, |icon| icon.text_color(color)))
-                    .child(count.to_string())
-            }))
+    pub(super) fn track_filters(cx: &mut Context<Self>) {
+        cx.default_global::<Filters>();
+        cx.observe_global::<Filters>(|this, cx| {
+            this.preview_problem(None, cx);
+            this.hovered_problem = None;
+            cx.notify();
+        })
+        .detach();
     }
+}
 
+pub(super) fn counters(status: &crate::language::DiagnosticStatus, cx: &gpui::App) -> gpui::Div {
+    let counts = [
+        (Severity::Error, status.errors),
+        (Severity::Warning, status.warnings),
+        (Severity::Info, status.info),
+    ];
+    div()
+        .flex()
+        .flex_shrink_0()
+        .items_center()
+        .gap_2()
+        .children(counts.into_iter().map(|(severity, count)| {
+            let (label, icon, color) = severity_style(severity, cx);
+            let hidden = cx.global::<Filters>().0.contains(&severity);
+            let action = if hidden { "Show" } else { "Hide" };
+            let tooltip = format!(
+                "{action} {}",
+                match severity {
+                    Severity::Error => "errors",
+                    Severity::Warning => "warnings",
+                    _ => "information",
+                }
+            );
+            let theme = cx.theme();
+            let hover = theme.secondary;
+            div()
+                .id(label)
+                .debug_selector(move || format!("filter-{label}"))
+                .rounded_sm()
+                .px_1()
+                .py_0p5()
+                .when(hidden, |button| {
+                    button.text_color(theme.muted_foreground.opacity(0.75))
+                })
+                .flex()
+                .items_center()
+                .gap_1()
+                .aria_label(format!("{label} ({count})"))
+                .cursor_pointer()
+                .hover(move |style| style.bg(hover))
+                .tooltip(move |window, cx| {
+                    gpui_component::tooltip::Tooltip::new(tooltip.clone()).build(window, cx)
+                })
+                .on_click(move |_, _, cx| {
+                    let hidden = &mut cx.global_mut::<Filters>().0;
+                    if hidden.contains(&severity) {
+                        hidden.retain(|s| *s != severity);
+                    } else {
+                        hidden.push(severity);
+                    }
+                })
+                .child(icon.at(15.).when(!hidden, |icon| icon.text_color(color)))
+                .child(count.to_string())
+        }))
+}
+
+impl Workspace {
     pub(super) fn problems_pane(&self, cx: &Context<Self>) -> Option<impl IntoElement> {
         // GPUI clears the editor's diagnostics on each keystroke. Keep the
         // last completed report visible while a replacement is pending.
@@ -323,7 +335,7 @@ impl Workspace {
         let mut visible = diagnostics
             .iter()
             .enumerate()
-            .filter(|(_, entry)| !self.hidden_severities.contains(&entry.severity))
+            .filter(|(_, entry)| !cx.global::<Filters>().0.contains(&entry.severity))
             .peekable();
         visible.peek()?;
         let rows = visible.map(|(index, entry)| {

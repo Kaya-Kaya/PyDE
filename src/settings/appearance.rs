@@ -228,10 +228,11 @@ impl SettingsView {
     pub(super) fn background_slider(
         window: &gpui::Window,
         cx: &mut Context<Self>,
+        settings: &Settings,
         get: fn(&Settings) -> f32,
         set: fn(&mut Settings, f32),
     ) -> Entity<SliderState> {
-        let initial = get(cx.global::<Settings>());
+        let initial = get(settings);
         let slider = cx.new(|_| {
             SliderState::new()
                 .min(0.)
@@ -343,7 +344,7 @@ impl SettingsView {
     }
 
     pub(super) fn appearance(&self, cx: &Context<Self>) -> impl IntoElement {
-        let settings = cx.global::<Settings>();
+        let settings = Self::values(self.local, cx);
         let selected = settings.theme;
         let active = selected.appearance(settings.appearance);
         let colors = cx.theme();
@@ -440,16 +441,83 @@ impl SettingsView {
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
-            .child(div().mb_2().child("Mode"))
+            .child(
+                div()
+                    .flex()
+                    .justify_between()
+                    .mb_2()
+                    .child("Mode")
+                    .children(self.reset("appearance.mode", cx)),
+            )
             .child(controls)
-            .child(div().mt_3().mb_2().child("Theme"))
+            .child(
+                div()
+                    .flex()
+                    .justify_between()
+                    .mt_3()
+                    .mb_2()
+                    .child("Theme")
+                    .children(self.reset("appearance.theme", cx)),
+            )
             .child(cards)
             .child(self.fonts.render(cx))
             .child(self.background_controls(cx))
+            .when(self.local, |panel| {
+                let mut overrides = Vec::new();
+                for (label, key) in [
+                    ("Editor font", "appearance.editor_font"),
+                    ("Editor size", "appearance.editor_font_size"),
+                    ("Interface font", "appearance.interface_font"),
+                    ("Interface size", "appearance.interface_font_size"),
+                    ("Transparency", "appearance.transparency"),
+                    ("Amount", "appearance.transparency_amount"),
+                    ("Blur", "appearance.blur"),
+                    ("Radius", "appearance.blur_radius"),
+                ] {
+                    if let Some(reset) = self.reset(key, cx) {
+                        overrides.push(div().flex().gap_2().child(label).child(reset));
+                    }
+                }
+                if let Some(variants) = super::get(
+                    &cx.global::<super::Layers>().local,
+                    &["appearance", "variants"],
+                )
+                .and_then(toml::Value::as_table)
+                {
+                    for (theme, modes) in variants {
+                        if let Some(modes) = modes.as_table() {
+                            for mode in modes.keys() {
+                                let key = format!("appearance.variants.{theme}.{mode}");
+                                overrides.push(
+                                    div().flex().gap_2().child(format!("{theme} {mode}")).child(
+                                        div()
+                                            .id(gpui::SharedString::from(key.clone()))
+                                            .text_color(colors.blue)
+                                            .cursor_pointer()
+                                            .child("Reset")
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                this.reset_key(&key, cx)
+                                            })),
+                                    ),
+                                );
+                            }
+                        }
+                    }
+                }
+                panel.child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap_3()
+                        .mt_2()
+                        .text_size(typography::secondary(cx))
+                        .children(overrides),
+                )
+            })
     }
 
     fn background_controls(&self, cx: &Context<Self>) -> impl IntoElement {
-        let settings = cx.global::<Settings>();
+        let settings = Self::values(self.local, cx);
         let slider = |label: &'static str, state: &Entity<SliderState>, unit: &str| {
             div()
                 .flex()

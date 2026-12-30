@@ -76,7 +76,42 @@ impl Workspace {
             self.close_stdin(window, cx);
             return;
         }
-        let source = self.editor.read(cx).value();
+        self.launch_selected(debug, window, cx);
+    }
+
+    pub(super) fn start_run(
+        &mut self,
+        debug: bool,
+        mut config: crate::project::runs::Launch,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let managed = config.shell.is_none() && config.launcher.is_empty();
+        if managed
+            && let Some(tabs) = self.tabs.as_ref().and_then(|t| t.upgrade())
+            && tabs.read(cx).needs_setup()
+        {
+            tabs.update(cx, |tabs, cx| tabs.setup_environment(window, cx));
+            return;
+        }
+        if config.module.is_some() {
+            config.active_file = self.document.path.clone();
+        }
+        if debug
+            && let Some(root) = &self.folder
+            && let Ok(state) = crate::project::metadata::workspace(root)
+        {
+            config.watches = state
+                .get("watches")
+                .cloned()
+                .and_then(|v| serde_json::from_value(v).ok())
+                .unwrap_or_default();
+        }
+        let source = if config.module.is_some() || config.shell.is_some() {
+            SharedString::default()
+        } else {
+            self.editor.read(cx).value()
+        };
         self.output = SharedString::default();
         let (sender, input) = smol::channel::bounded(32);
         self.stdin = Some(sender);
@@ -95,29 +130,61 @@ impl Workspace {
             }
         });
         self.run_status = if debug { "Debugging…" } else { "Running…" }.into();
-        let environment = self.environment.clone();
+        let mut environment = self.environment.clone();
+        let preparing = managed
+            && environment
+                .as_ref()
+                .is_some_and(|p| p.interpreter().is_none());
+        if managed && environment.is_some() {
+            self.run_status = "Setting Up…".into();
+        }
         self.run_task = Some(cx.spawn_in(window, async move |this, cx| {
-            let result = python::run_in(
-                environment.as_ref(),
-                &source,
-                input,
-                session,
-                |output, pause| {
-                    let _ = this.update_in(cx, |this, window, cx| {
-                        this.refresh_interpreter(cx);
-                        this.output = output.into();
-                        if this.variables.is_none() {
-                            this.output_scroll.scroll_to_bottom();
-                        }
-                        if let Some(pause) = pause {
-                            this.receive_pause(pause, window, cx);
-                        }
+            let result = async {
+                if managed && let Some(project) = &environment {
+                    let ready = crate::project::environment::prepare(project).await?;
+                    this.update(cx, |w, cx| {
+                        w.environment = Some(ready.clone());
+                        w.run_status = if debug { "Debugging…" } else { "Running…" }.into();
+                        w.refresh_interpreter(cx);
                         cx.notify();
-                    });
-                },
-            )
+                    })?;
+                    environment = Some(ready);
+                }
+                python::launch(
+                    environment.as_ref(),
+                    config,
+                    &source,
+                    input,
+                    session,
+                    |output, pause| {
+                        let _ = this.update_in(cx, |this, window, cx| {
+                            this.refresh_interpreter(cx);
+                            this.output = output.into();
+                            if this.variables.is_none() {
+                                this.output_scroll.scroll_to_bottom();
+                            }
+                            if let Some(pause) = pause {
+                                this.receive_pause(pause, window, cx);
+                            }
+                            cx.notify();
+                        });
+                    },
+                )
+                .await
+            }
             .await;
             let _ = this.update_in(cx, |this, window, cx| {
+                if preparing
+                    && this
+                        .environment
+                        .as_ref()
+                        .is_some_and(|p| p.interpreter().is_some())
+                    && let Some(tabs) = this.tabs.clone()
+                {
+                    cx.defer(move |cx| {
+                        let _ = tabs.update(cx, |tabs, cx| tabs.reload_environment(cx));
+                    });
+                }
                 this.refresh_interpreter(cx);
                 this.close_stdin(window, cx);
                 this.run_task = None;
@@ -245,6 +312,12 @@ impl Workspace {
                                     .text_color(cx.theme().muted_foreground)
                                     .child(self.run_status.clone()),
                             ),
+                    )
+                    .children(
+                        self.profiles
+                            .as_ref()
+                            .filter(|_| !running)
+                            .map(|profiles| super::runs::selector(profiles, cx)),
                     )
                     .children((!running).then(|| {
                         action(

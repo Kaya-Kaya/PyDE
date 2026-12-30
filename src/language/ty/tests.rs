@@ -17,9 +17,13 @@ fn selected_interpreter_supplies_run_and_ty_imports() -> Result<()> {
         setup: Setup::Python {
             interpreter: String::from_utf8(output.stdout)?.trim().into(),
             venv: true,
+            pin: true,
+            exact: false,
         },
     }
     .create()?;
+    assert!(!project.root.join(".venv").exists());
+    let project = smol::block_on(crate::project::environment::prepare(&project))?;
     let python = project.interpreter().unwrap();
     let output = std::process::Command::new(&python)
         .args([

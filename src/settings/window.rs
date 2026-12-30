@@ -7,7 +7,7 @@ use gpui::{
 };
 use gpui_component::{ActiveTheme, Root, StyledExt, input::InputState};
 
-gpui::actions!(pyde, [OpenSettings, CloseSettings]);
+gpui::actions!(pyde, [OpenSettings, CloseSettings, ToggleTransparency]);
 
 #[derive(Default)]
 struct SettingsWindow {
@@ -21,9 +21,21 @@ pub(crate) fn init(cx: &mut App) {
     cx.set_global(SettingsWindow::default());
     cx.bind_keys([
         KeyBinding::new("cmd-,", OpenSettings, None),
+        KeyBinding::new("cmd-u", ToggleTransparency, None),
         KeyBinding::new("cmd-w", CloseSettings, Some("PydeSettings")),
     ]);
     cx.on_action(|_: &OpenSettings, cx| cx.defer(open));
+    cx.on_action(|_: &ToggleTransparency, cx| {
+        let result = Settings::quick_change(
+            &["appearance", "transparency"],
+            |s| s.transparency = !s.transparency,
+            cx,
+        );
+        if let Err(err) = result {
+            eprintln!("Could not save transparency setting: {err}");
+            return;
+        }
+    });
     super::shortcuts::init(cx, Settings::path().as_deref());
 }
 
@@ -81,6 +93,7 @@ enum Page {
 }
 
 pub(super) struct SettingsView {
+    pub(super) local: bool,
     page: Page,
     pub(super) focus: FocusHandle,
     pub(super) recording: Option<usize>,
@@ -95,27 +108,98 @@ pub(super) struct SettingsView {
 }
 
 impl SettingsView {
+    pub(super) fn values(local: bool, cx: &App) -> Settings {
+        if !local && let Some(layers) = cx.try_global::<super::Layers>() {
+            return Settings::from_preferences(layers.global.clone());
+        }
+        cx.global::<Settings>().clone()
+    }
+
+    fn scope(&mut self, local: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let path = cx
+            .try_global::<super::Layers>()
+            .and_then(|l| l.path.clone());
+        self.local = local && path.is_some();
+        self.path = if self.local { path } else { Settings::path() };
+        self.editing_slider = None;
+        self.recording = None;
+        let settings = Self::values(self.local, cx);
+        let width = settings.tab_size().to_string();
+        if self.width.read(cx).value().as_ref() != width {
+            self.width
+                .update(cx, |s, cx| s.set_value(width, window, cx));
+        }
+        self.transparency.update(cx, |s, cx| {
+            s.set_value((1. - settings.background_opacity) * 100., window, cx)
+        });
+        self.radius.update(cx, |s, cx| {
+            s.set_value(settings.blur_radius as f32, window, cx)
+        });
+        self.fonts = super::fonts::FontControls::new(window, cx, &settings);
+        cx.notify();
+    }
+
+    pub(super) fn reset(&self, key: &'static str, cx: &Context<Self>) -> Option<impl IntoElement> {
+        let keys: Vec<_> = key.split('.').collect();
+        if !self.local || super::get(&cx.global::<super::Layers>().local, &keys).is_none() {
+            return None;
+        }
+        Some(
+            div()
+                .id(key)
+                .text_size(typography::secondary(cx))
+                .text_color(cx.theme().blue)
+                .cursor_pointer()
+                .hover(|s| s.underline())
+                .child("Reset")
+                .on_click(cx.listener(move |this, _, _, cx| this.reset_key(key, cx))),
+        )
+    }
+
+    pub(super) fn reset_key(&mut self, key: &str, cx: &mut Context<Self>) {
+        if let Some(path) = &self.path {
+            match super::patch(
+                path,
+                vec![(key.split('.').map(str::to_owned).collect(), None)],
+            ) {
+                Ok(()) => {
+                    self.error = None;
+                    Settings::refresh(cx.global::<Settings>().clone(), cx);
+                }
+                Err(err) => self.error = Some(err.to_string()),
+            }
+        }
+        cx.notify();
+    }
     pub(super) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let focus = cx.focus_handle();
         focus.focus(window, cx);
         Self::listen_for_shortcut(window, cx);
+        cx.observe_global_in::<super::Layers>(window, |this, window, cx| {
+            this.scope(this.local, window, cx);
+        })
+        .detach();
+        let initial = Self::values(false, cx);
         Self {
+            local: false,
             recording: None,
             page: Page::Appearance,
             focus,
-            width: Self::width_input(window, cx),
-            fonts: super::fonts::FontControls::new(window, cx),
+            width: Self::width_input(window, cx, &initial),
+            fonts: super::fonts::FontControls::new(window, cx, &initial),
             slider_input: Self::new_slider_input(window, cx),
             editing_slider: None,
             transparency: Self::background_slider(
                 window,
                 cx,
+                &initial,
                 |s| (1. - s.background_opacity) * 100.,
                 |s, value| s.background_opacity = (100. - value) / 100.,
             ),
             radius: Self::background_slider(
                 window,
                 cx,
+                &initial,
                 |s| s.blur_radius as f32,
                 |s, value| s.blur_radius = value as u8,
             ),
@@ -125,7 +209,7 @@ impl SettingsView {
     }
 
     pub(super) fn change(&mut self, cx: &mut Context<Self>, edit: impl FnOnce(&mut Settings)) {
-        let previous = cx.global::<Settings>().clone();
+        let previous = Self::values(self.local, cx);
         let mut next = previous.clone();
         edit(&mut next);
         if next == previous {
@@ -139,24 +223,7 @@ impl SettingsView {
         match result {
             Ok(()) => {
                 self.error = None;
-                cx.set_global(next.clone());
-                if next.theme != previous.theme
-                    || next.theme_variants.get(next.theme.key())
-                        != previous.theme_variants.get(next.theme.key())
-                    || next.appearance != previous.appearance
-                    || next.editor_font != previous.editor_font
-                    || next.interface_font != previous.interface_font
-                    || next.editor_font_size != previous.editor_font_size
-                    || next.interface_font_size != previous.interface_font_size
-                {
-                    next.theme.apply(next.appearance, cx);
-                } else if next.background_opacity != previous.background_opacity
-                    || next.background_blur != previous.background_blur
-                    || next.transparency != previous.transparency
-                    || next.blur_radius != previous.blur_radius
-                {
-                    crate::theme::set_background(next, cx);
-                }
+                Settings::refresh(next, cx);
             }
             Err(error) => self.error = Some(format!("Could not save settings: {error}")),
         }
@@ -175,7 +242,7 @@ fn inline_slider_commit_and_cancel(cx: &mut gpui::TestAppContext) {
         })
     });
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("settings.json");
+    let path = dir.path().join("settings.toml");
     let (view, cx) = cx.add_window_view(move |window, cx| {
         let mut view = SettingsView::new(window, cx);
         view.path = Some(path);
@@ -249,7 +316,7 @@ fn background_preferences_survive_theme_switches(cx: &mut gpui::TestAppContext) 
         })
     });
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("settings.json");
+    let path = dir.path().join("settings.toml");
     let file = path.clone();
     let (view, cx) = cx.add_window_view(move |window, cx| {
         let mut view = SettingsView::new(window, cx);
@@ -292,9 +359,7 @@ fn background_preferences_survive_theme_switches(cx: &mut gpui::TestAppContext) 
         );
         assert_eq!(theme.background.a, 1.0);
         assert_eq!(theme.popover.a, 1.0);
-        let saved = Settings::from_preferences(
-            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap(),
-        );
+        let saved = Settings::from_preferences(super::load(Some(&path)));
         assert_eq!(saved.background_opacity, 0.85);
         assert_eq!(saved.blur_radius, 36);
         assert!(saved.transparency);
@@ -307,7 +372,7 @@ fn variant_gear_updates_preview_without_selecting_theme(cx: &mut gpui::TestAppCo
     use crate::theme::{Appearance, ColorTheme};
     use gpui_component::ThemeMode;
     let dir = tempfile::tempdir().unwrap();
-    let file = dir.path().join("settings.json");
+    let file = dir.path().join("settings.toml");
     let path = file.clone();
     cx.update(gpui_component::init);
     cx.update(|cx| cx.set_global(Settings::default()));
@@ -360,9 +425,7 @@ fn variant_gear_updates_preview_without_selecting_theme(cx: &mut gpui::TestAppCo
                 .editor_background
                 .unwrap()
         );
-        let saved = Settings::from_preferences(
-            serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap(),
-        );
+        let saved = Settings::from_preferences(super::load(Some(&file)));
         assert_eq!(saved.theme_variants["gruvbox"]["dark"], "Hard");
         assert_eq!(saved.theme_variants["gruvbox"]["light"], "Soft");
     });
@@ -381,7 +444,7 @@ fn single_palette_disables_unavailable_modes_without_losing_preference(
         })
     });
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("settings.json");
+    let path = dir.path().join("settings.toml");
     let (view, cx) = cx.add_window_view(move |window, cx| {
         let mut view = SettingsView::new(window, cx);
         view.path = Some(path);
@@ -426,7 +489,7 @@ fn shortcuts_record_cancel_conflict_and_reset(cx: &mut gpui::TestAppContext) {
         super::shortcuts::init(cx, None);
     });
     let dir = tempfile::tempdir().unwrap();
-    let file = dir.path().join("settings.json");
+    let file = dir.path().join("settings.toml");
     let path = file.clone();
     let (view, cx) = cx.add_window_view(move |window, cx| {
         let mut view = SettingsView::new(window, cx);
@@ -453,10 +516,10 @@ fn shortcuts_record_cancel_conflict_and_reset(cx: &mut gpui::TestAppContext) {
     click(cx, id);
     cx.simulate_keystrokes("ctrl-shift-u");
     cx.run_until_parked();
-    let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    let saved = super::load(Some(&file));
     assert_eq!(
-        saved["shortcuts"]["pyde::MoveLinesUp:Input:alt-up"],
-        "ctrl-shift-u"
+        saved["shortcuts"]["pyde::MoveLinesUp:Input:alt-up"].as_str(),
+        Some("ctrl-shift-u")
     );
     let mapped = |cx: &mut gpui::VisualTestContext, key| {
         cx.update(|_, cx| {
@@ -476,7 +539,7 @@ fn editor_controls_save_changes(cx: &mut gpui::TestAppContext) {
     cx.update(gpui_component::init);
     cx.update(|cx| cx.set_global(Settings::default()));
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("settings.json");
+    let path = dir.path().join("settings.toml");
     let file = path.clone();
     let (view, cx) = cx.add_window_view(move |window, cx| {
         let mut view = SettingsView::new(window, cx);
@@ -498,57 +561,79 @@ fn editor_controls_save_changes(cx: &mut gpui::TestAppContext) {
     let toggle = cx.debug_bounds("format-on-save").unwrap().center();
     cx.simulate_click(toggle, Default::default());
     cx.run_until_parked();
-    let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
-    assert_eq!(
-        saved,
-        serde_json::json!({"tab_size":2,"format_on_save":false})
-    );
+    let saved = super::load(Some(&path));
+    assert_eq!(saved["editor"]["tab_size"].as_integer(), Some(2));
+    assert_eq!(saved["editor"]["format_on_save"].as_bool(), Some(false));
 }
 
 impl Render for SettingsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
         let inset = crate::workspace::Workspace::window_inset(window);
-        let sidebar = div()
-            .w(px(148.))
-            .flex_shrink_0()
-            .h_full()
-            .bg(crate::theme::panel_background(cx, theme.muted))
-            .border_r_1()
-            .border_color(theme.border)
-            .p_2()
-            .pl(theme.font_size * 0.5 + inset)
-            .children(
-                [
-                    (Page::Appearance, "Appearance"),
-                    (Page::Editor, "Editor"),
-                    (Page::Shortcuts, "Shortcuts"),
-                ]
-                .into_iter()
-                .map(|(page, title)| {
-                    let hover = theme.secondary;
-                    div()
-                        .id(title)
-                        .debug_selector(move || title.into())
-                        .cursor_pointer()
-                        .rounded_md()
-                        .px_2()
-                        .py_1p5()
-                        .mb_1()
-                        .hover(move |s| s.bg(hover))
-                        .when(page == self.page, |row| {
-                            row.bg(theme.accent).font_semibold()
-                        })
-                        .child(title)
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.focus.focus(window, cx);
-                            this.recording = None;
-                            this.error = None;
-                            this.page = page;
-                            cx.notify();
-                        }))
-                }),
-            );
+        let sidebar =
+            div()
+                .w(px(148.))
+                .flex_shrink_0()
+                .h_full()
+                .bg(crate::theme::panel_background(cx, theme.muted))
+                .border_r_1()
+                .border_color(theme.border)
+                .p_2()
+                .pl(theme.font_size * 0.5 + inset)
+                .child(div().flex().gap_1().mb_3().children(
+                    [("Global", false), ("Local", true)].map(|(title, local)| {
+                        let enabled = !local
+                            || cx
+                                .try_global::<super::Layers>()
+                                .is_some_and(|l| l.path.is_some());
+                        div()
+                            .id(title)
+                            .flex_1()
+                            .text_center()
+                            .py_1()
+                            .rounded_md()
+                            .text_size(typography::secondary(cx))
+                            .when(self.local == local, |d| d.bg(theme.accent).font_semibold())
+                            .when(!enabled, |d| d.opacity(0.45))
+                            .when(enabled, |d| {
+                                d.cursor_pointer().on_click(cx.listener(
+                                    move |this, _, window, cx| this.scope(local, window, cx),
+                                ))
+                            })
+                            .child(title)
+                    }),
+                ))
+                .children(
+                    [
+                        (Page::Appearance, "Appearance"),
+                        (Page::Editor, "Editor"),
+                        (Page::Shortcuts, "Shortcuts"),
+                    ]
+                    .into_iter()
+                    .map(|(page, title)| {
+                        let hover = theme.secondary;
+                        div()
+                            .id(title)
+                            .debug_selector(move || title.into())
+                            .cursor_pointer()
+                            .rounded_md()
+                            .px_2()
+                            .py_1p5()
+                            .mb_1()
+                            .hover(move |s| s.bg(hover))
+                            .when(page == self.page, |row| {
+                                row.bg(theme.accent).font_semibold()
+                            })
+                            .child(title)
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.focus.focus(window, cx);
+                                this.recording = None;
+                                this.error = None;
+                                this.page = page;
+                                cx.notify();
+                            }))
+                    }),
+                );
         let (heading, content) = match self.page {
             Page::Appearance => ("Appearance", self.appearance(cx).into_any_element()),
             Page::Editor => ("Editor", self.editor(cx).into_any_element()),

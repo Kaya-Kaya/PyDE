@@ -85,6 +85,14 @@ impl Workspace {
                 self.save_error = None;
                 if first_save {
                     if let Some(tabs) = &self.tabs {
+                        let owner = tabs.clone();
+                        cx.defer(move |cx| {
+                            let _ = owner.update(cx, |tabs, cx| {
+                                if tabs.has_pins() {
+                                    tabs.save_pins(cx);
+                                }
+                            });
+                        });
                         self.environment = tabs
                             .update(cx, |tabs, _| {
                                 tabs.record_save(&self.document);
@@ -93,9 +101,17 @@ impl Workspace {
                             .ok()
                             .flatten();
                     }
-                    self.connect(cx);
+                    if self.document.is_python() {
+                        self.connect(cx);
+                    } else {
+                        self.disable_python(window, cx);
+                    }
                 }
-                if cx.global::<Settings>().format_on_save && self.editor.read(cx).is_editable() {
+                self.store_breakpoints(cx);
+                if self.document.is_python()
+                    && cx.global::<Settings>().format_on_save
+                    && self.editor.read(cx).is_editable()
+                {
                     let width = cx.global::<Settings>().tab_size_override;
                     self.format_task = Some(cx.spawn_in(window, async move |this, cx| {
                         let source = snapshot.to_string();
@@ -173,6 +189,7 @@ impl Workspace {
             e.set_scroll_offset(scroll, cx);
         });
         self.restore_breakpoints(lines, cx);
+        self.store_breakpoints(cx);
         cx.notify();
     }
 
@@ -189,16 +206,24 @@ impl Workspace {
     }
 
     pub(super) fn file_status(&self, cx: &App) -> impl IntoElement {
-        let name = self.file_name();
+        let name = match (
+            &self.document.path,
+            self.tabs.as_ref().and_then(|tabs| tabs.upgrade()),
+        ) {
+            (Some(path), Some(tabs)) => tabs.read(cx).status_path(path),
+            _ => self.file_name(),
+        };
         div()
             .flex()
+            .min_w_0()
+            .overflow_hidden()
             .items_center()
             .gap_2()
             .child(crate::icons::Icon::for_file(
                 self.document.path.as_deref(),
                 cx,
             ))
-            .child(name)
+            .child(div().min_w_0().truncate().child(name))
             .children(
                 self.document
                     .is_dirty(self.editor.read(cx).text())
