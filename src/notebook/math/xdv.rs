@@ -1,4 +1,4 @@
-//! The fixed preamble uses classic TeX fonts. Decode only DVI's single-page
+//! The fixed preamble uses classic TeX fonts. Decode only DVI's
 //! positioning, glyph and rule commands; reject other XeTeX extensions.
 use super::{Mark, font::Font, pixels};
 use anyhow::{Context, Result, bail, ensure};
@@ -34,7 +34,7 @@ struct Position {
     step: [i32; 4],
 }
 
-pub(super) fn draw(data: &[u8]) -> Result<(Vec<Mark>, i32)> {
+pub(super) fn draw(data: &[u8]) -> Result<Vec<super::Equation>> {
     let mut reader = Reader(data);
     ensure!(reader.byte()? == 247, "missing XDV preamble");
     reader.take(13)?;
@@ -52,6 +52,7 @@ pub(super) fn draw(data: &[u8]) -> Result<(Vec<Mark>, i32)> {
     let mut fonts = HashMap::<i32, Font>::new();
     let mut current = -1;
     let mut marks = Vec::new();
+    let mut pages = Vec::new();
     let mut pos = Position::default();
     let mut stack = Vec::new();
     let mut baseline = None;
@@ -98,8 +99,18 @@ pub(super) fn draw(data: &[u8]) -> Result<(Vec<Mark>, i32)> {
             138 => (),
             139 => {
                 reader.take(44)?;
+                pos = Position::default();
+                current = -1;
+                bytes = 0;
             }
-            140 => break,
+            140 => {
+                ensure!(stack.is_empty(), "unbalanced XDV stack");
+                pages.push(super::rasterize(
+                    std::mem::take(&mut marks),
+                    baseline.take().context("missing baseline")?,
+                )?);
+            }
+            248 => break,
             141 => stack.push(pos),
             142 => pos = stack.pop().context("XDV stack")?,
             143..=146 => pos.x += reader.distance(op - 142)?,
@@ -147,5 +158,5 @@ pub(super) fn draw(data: &[u8]) -> Result<(Vec<Mark>, i32)> {
             _ => bail!("unsupported XDV instruction {op}"),
         }
     }
-    Ok((marks, baseline.context("missing baseline")?))
+    Ok(pages)
 }

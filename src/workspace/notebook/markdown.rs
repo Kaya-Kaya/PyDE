@@ -114,29 +114,39 @@ fn picture(node: &MarkdownNode, window: &Window, cx: &mut App) -> Option<Picture
     // format download from occupying all of GPUI's background threads.
     if cache.queue.len() == 1 {
         cx.spawn(async move |cx| {
-            while let Some(formula) = cx.update(|cx| {
-                cx.global::<Cache>()
-                    .queue
-                    .front()
-                    .map(|r| r.formula.clone())
-            }) {
-                let result = cx
+            loop {
+                let batch: Vec<_> = cx.update(|cx| {
+                    cx.global::<Cache>()
+                        .queue
+                        .iter()
+                        .take(16)
+                        .map(|r| r.formula.clone())
+                        .collect()
+                });
+                if batch.is_empty() {
+                    break;
+                }
+                let results = cx
                     .background_executor()
                     .spawn(async move {
-                        std::panic::catch_unwind(|| math::render(&formula.tex, formula.display))
-                            .ok()
-                            .and_then(Result::ok)
+                        let inputs: Vec<_> =
+                            batch.iter().map(|f| (f.tex.as_ref(), f.display)).collect();
+                        math::render(&inputs)
                     })
                     .await;
-                cx.update(|cx| {
+                let drained = cx.update(|cx| {
                     let cache = cx.global_mut::<Cache>();
-                    let request = cache.queue.pop_front().unwrap();
-                    cache.bytes += result.as_ref().map_or(0, |eq| eq.alpha.len());
-                    cache.ready.push_back(Entry {
-                        formula: request.formula,
-                        equation: result,
-                        tinted: None,
-                    });
+                    let mut views = HashSet::new();
+                    for result in results {
+                        let request = cache.queue.pop_front().unwrap();
+                        views.extend(request.views);
+                        cache.bytes += result.as_ref().map_or(0, |eq| eq.alpha.len());
+                        cache.ready.push_back(Entry {
+                            formula: request.formula,
+                            equation: result,
+                            tinted: None,
+                        });
+                    }
                     let mut stale = vec![];
                     while cache.ready.len() > 256 || cache.bytes > 12 * 1024 * 1024 {
                         let old = cache.ready.pop_front().unwrap();
@@ -145,13 +155,19 @@ fn picture(node: &MarkdownNode, window: &Window, cx: &mut App) -> Option<Picture
                             stale.push(pic.image);
                         }
                     }
+                    let drained = cache.queue.is_empty();
                     for image in stale {
                         cx.drop_image(image, None);
                     }
-                    for view in request.views {
+                    for view in views {
                         cx.notify(view);
                     }
+                    drained
                 });
+                // A redraw after draining starts a new worker for new requests.
+                if drained {
+                    break;
+                }
             }
         })
         .detach();

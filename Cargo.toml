@@ -59,3 +59,7 @@ gpui = { version = "0.3.0", features = ["test-support"] }
 [patch.crates-io]
 # Same system Fontconfig, separate Cargo links keys for GPUI and Tectonic.
 yeslogic-fontconfig-sys = { path = "vendor/yeslogic-fontconfig-sys" }
+
+# Parsing Tectonic's support-file index dominates debug equation rendering.
+[profile.dev.package.tectonic_bundles]
+opt-level = 3
