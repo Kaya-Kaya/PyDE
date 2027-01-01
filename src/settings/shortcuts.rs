@@ -75,6 +75,8 @@ impl Shortcut {
             .into();
         } else if name == "input::Escape" {
             label = "Cancel".into();
+        } else if name == "pyde::FuzzyFind" {
+            label = "Search Files".into();
         } else if name == "pyde::SwitchPinnedTab" {
             label = format!(
                 "Switch to Pinned Tab {}",

@@ -74,8 +74,8 @@ on the right. Its folder appears on the left. Use the back arrow to return.
 Double-click a file, press **Enter**, or click **Open** to open it in a tab.
 Press **Esc** or click outside to dismiss the explorer.
 
-Press **Cmd+P** / **Ctrl+P** or click the file search icon in the middle of the
-status bar to fuzzy-find files by relative path. Without a project, search starts
+Press **Cmd+P** / **Ctrl+P** or click **Search Files** in the middle of the
+status bar to search by relative path. Without a project, search starts
 in the active file's folder or Pyde's launch directory. The best
 match appears directly above the input. A scrollable preview above the results
 shows the selected file's first 64 KiB. Use **↑** and **↓** to move through

@@ -69,8 +69,8 @@ impl Tabs {
     ) -> impl IntoElement {
         super::super::status_button("fuzzy-find", cx)
             .debug_selector(|| "fuzzy-find".into())
-            .aria_label("Fuzzy Find")
-            .tooltip(|window, cx| Tooltip::new("Fuzzy Find").build(window, cx))
+            .aria_label("Search Files")
+            .tooltip(|window, cx| Tooltip::new("Search Files").build(window, cx))
             .on_mouse_down(gpui::MouseButton::Left, |_, window, _| {
                 window.prevent_default()
             })
@@ -125,7 +125,7 @@ impl Finder {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Find files"));
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Search Files"));
         input.focus_handle(cx).focus(window, cx);
         // Coalesce worker notifications instead of scheduling a redraw per file.
         let (wake, updates) = smol::channel::bounded(1);
@@ -494,7 +494,7 @@ impl Render for Finder {
                                 div().flex_1().min_w_0().child(
                                     Input::new(&self.input)
                                         .appearance(false)
-                                        .aria_label("Find files"),
+                                        .aria_label("Search Files"),
                                 ),
                             )
                             .child(
