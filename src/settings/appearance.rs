@@ -480,6 +480,7 @@ impl SettingsView {
             .child(cards)
             .child(self.fonts.render(cx))
             .child(self.background_controls(cx))
+            .child(self.new_tab_controls(&settings, cx))
             .when(self.local, |panel| {
                 let mut overrides = Vec::new();
                 for (label, key) in [

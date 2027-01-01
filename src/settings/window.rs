@@ -94,6 +94,8 @@ enum Page {
 }
 
 pub(super) struct SettingsView {
+    pub(super) collapsed_new_tab_groups: std::collections::BTreeSet<&'static str>,
+    pub(super) new_tab_drag: Option<gpui::WeakEntity<super::new_tab::RowDrag>>,
     pub(super) local: bool,
     scope_motion: Option<(std::time::Instant, f32)>,
     page: Page,
@@ -190,6 +192,8 @@ impl SettingsView {
         .detach();
         let initial = Self::values(false, cx);
         Self {
+            collapsed_new_tab_groups: Default::default(),
+            new_tab_drag: Default::default(),
             local: false,
             scope_motion: None,
             recording: None,

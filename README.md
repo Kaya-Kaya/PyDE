@@ -92,11 +92,19 @@ Closing the last project returns to the standalone workspace.
 Click the magnifying glass to filter
 open tabs by filename. **Enter** switches to the first match and **Esc** clears
 the search. Click **+** or press **Cmd+N** / **Ctrl+N** to open **New Tab**.
-Under **New…**, choose **Python File** (`.py`), **Jupyter Notebook** (`.ipynb`),
-or **Text File** (`.txt`). Notebooks start with one empty Python code cell and
+Under **New…**, choose **Python** (`.py`), **Jupyter** (`.ipynb`),
+or **Text** (`.txt`). Notebooks start with one empty Python code cell and
 open as editable notebook JSON.
 
-**New…** also lists detected shells, with the default shell first. Click a shell
+In **Settings → Appearance → New Tab**, check or uncheck groups, individual
+file types, shells, actions and recent lists.
+Arrows collapse groups without changing which items appear on New Tab.
+Drag the three-line handles to reorder siblings within their group, or drag top-level groups to
+reorder sections. Global and Local orders are saved under `[appearance.new_tab.order]`.
+Only the default shell is visible initially. These choices support Global and
+Local scopes under `[appearance.new_tab]`, for example `shell_bash = true`.
+
+**New…** lists enabled shells, with the default shell first. Click a shell
 to open an independent interactive terminal tab in the project folder, or in
 your home directory when no project is open. Shells are discovered from the
 default shell, PATH, standard installation locations and `/etc/shells` on Unix.
@@ -175,6 +183,11 @@ number to edit it. **Enter** rounds and clamps it to 0–100; **Esc** or
 clicking elsewhere discards the edit. Other systems use GPUI's
 native blur where available. The `[appearance]` settings are `transparency`
 (off by default), `transparency_amount` (0–100), `blur` and `blur_radius` (0–100).
+
+**Future work:** Explore native macOS APIs or GPUI backdrop filtering for live
+blur behind the floating sidebar. Keep sidebar text and icons sharp and respect
+the configured blur radius. Avoid snapshots: they stalled the UI and went
+stale as the editor changed.
 
 In **Shortcuts**, click a key combination and press the new keys. **Esc**
 cancels recording and **Reset** restores a changed shortcut. Bindings are
@@ -462,6 +475,7 @@ the live ty and Ruff integration tests using the same launch options.
 
 - `src/main.rs` starts the app and opens the window.
 - `src/settings/` loads and saves preferences and renders the Settings window.
+  `new_tab.rs` defines New Tab visibility and its Appearance controls.
 - `src/workspace/search.rs` renders search and replace controls and tracks the
   active match using GPUI's search session.
 - `src/icons.rs` loads the bundled icon subset. `src/icons/files.rs` maps file
@@ -472,7 +486,7 @@ the live ty and Ruff integration tests using the same launch options.
   by Ryan L McIntyre, using [Font Awesome Free](https://fontawesome.com/)
   glyphs by Fonticons, Inc. and [Codicons](https://github.com/microsoft/vscode-codicons)
   by Microsoft ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
-  The Jupyter glyph comes from [Devicon](https://github.com/devicons/devicon) (MIT).
+  The Jupyter and Zsh glyphs come from [Devicon](https://github.com/devicons/devicon) (MIT).
   The Python and file tree glyphs come from [Material Design Icons](https://pictogrammers.com/library/mdi/)
   by Pictogrammers (Apache 2.0). The font includes attribution and license text.
 - `src/workspace/typography.rs` sets the editor, interface, and secondary text

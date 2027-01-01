@@ -12,6 +12,7 @@ use gpui::{
 };
 use gpui_component::ActiveTheme;
 use session::{Event, Session};
+pub(crate) use shells::Shells;
 pub(super) use shells::{Shell, discover};
 use std::path::Path;
 
@@ -28,6 +29,7 @@ impl gpui::EventEmitter<Renamed> for Terminal {}
 
 pub(super) struct Terminal {
     pub name: String,
+    pub icon: crate::icons::Icon,
     focus: FocusHandle,
     session: Option<Session>,
     parser: vt100::Parser,
@@ -113,6 +115,7 @@ impl Terminal {
             .detach();
             Self {
                 name,
+                icon: shell.icon(),
                 focus: cx.focus_handle(),
                 session: Some(session),
                 blink_timer: None,

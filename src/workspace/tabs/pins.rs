@@ -56,6 +56,8 @@ impl Tabs {
         let colors = cx.theme();
         div()
             .id("pin-tab")
+            .invisible()
+            .group_hover("file-tab", |button| button.visible())
             .debug_selector(|| format!("pin-tab-{index}"))
             .aria_label(format!("{label}: {name}"))
             .tooltip(move |window, cx| Tooltip::new(label).build(window, cx))

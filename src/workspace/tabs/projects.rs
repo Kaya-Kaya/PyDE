@@ -15,7 +15,6 @@ use std::{cell::RefCell, collections::VecDeque, path::PathBuf, rc::Rc};
 
 pub(crate) struct Projects {
     groups: Vec<Entity<Tabs>>,
-    pub(super) shells: Vec<crate::workspace::terminal::Shell>,
     pub(super) split: Entity<crate::workspace::ResizableState>,
     active: usize,
     history: Rc<RefCell<History>>,
@@ -289,14 +288,13 @@ impl Projects {
                 .spawn(async { crate::workspace::terminal::discover() })
                 .await;
             let _ = this.update(cx, |projects, cx| {
-                projects.shells = shells;
+                cx.set_global(crate::workspace::Shells(shells));
                 projects.groups[projects.active].update(cx, |_, cx| cx.notify());
             });
         })
         .detach();
         Self {
             groups: vec![first],
-            shells: Vec::new(),
             split: cx.new(|_| Default::default()),
             active: 0,
             history,

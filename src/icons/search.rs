@@ -18,6 +18,7 @@ impl SearchAssets {
             (IconName::ChevronLeft, Icon::PreviousMatch),
             (IconName::ChevronDown, Icon::Down),
             (IconName::Check, Icon::Check),
+            (IconName::Minus, Icon::Minus),
             (IconName::ChevronRight, Icon::NextMatch),
             (IconName::Close, Icon::Close),
         ];

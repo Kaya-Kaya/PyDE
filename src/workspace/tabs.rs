@@ -871,6 +871,7 @@ impl Tabs {
             let dirty = tab.dirty(cx);
             div()
                 .id(("file-tab", i))
+                .group("file-tab")
                 .debug_selector(|| format!("file-tab-{i}"))
                 .aria_label(path.clone())
                 .cursor_pointer()

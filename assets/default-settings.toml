@@ -10,6 +10,16 @@ transparency_amount = 15
 blur = true
 blur_radius = 20
 
+[appearance.new_tab]
+python = true
+notebook = true
+text = true
+open_file = true
+open_folder = true
+new_project = true
+recent_files = true
+recent_projects = true
+
 [editor]
 format_on_save = true
 new_tab_on_last_close = true

@@ -17,7 +17,19 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const NEW_ITEMS_PER_ROW: u16 = 4;
+const NEW_ITEMS_PER_ROW: u16 = 5;
+
+fn new_button_style<T: Styled>(button: T) -> T {
+    // Keep the intrinsic icon + label width. With gaps, one more than the
+    // row limit cannot fit even when all labels are short.
+    button
+        .flex_grow(1.)
+        .flex_shrink_0()
+        .min_w(gpui::relative(1. / f32::from(NEW_ITEMS_PER_ROW + 1)))
+        .px_0p5()
+        .py_2()
+        .whitespace_nowrap()
+}
 
 #[derive(Default, Deserialize, Serialize)]
 #[serde(default)]
@@ -360,128 +372,156 @@ impl Tabs {
         let colors = cx.theme();
         let hover = colors.accent;
         let available = (room - colors.font_size * 2.).min(font * 48.);
-        let projects = self.projects.as_ref().and_then(|owner| owner.upgrade());
-        let shells = projects
-            .as_ref()
-            .map(|owner| owner.read(cx).shells.as_slice())
-            .unwrap_or_default();
-        let columns = (3 + shells.len()).min(usize::from(NEW_ITEMS_PER_ROW)) as u16;
-        let compact = available < font * (12. * f32::from(columns));
-        let tight = available < font * (4. * f32::from(columns));
-        let buttons = |items: [(&'static str, Icon, Option<FileKind>); 3]| {
-            let creating = items[0].2.is_some();
-            div()
-                .id(if creating { "new-items" } else { "open-items" })
-                .when(creating, |d| {
-                    d.grid()
-                        .grid_cols(columns)
-                        .w_full()
-                        .gap_1()
-                        .when(tight, |d| d.gap_0p5())
-                        .overflow_x_scroll()
-                })
-                .when(!creating, |d| {
-                    d.grid()
-                        .grid_cols(if room > font * 35. { 3 } else { 1 })
-                        .gap_2()
-                })
-                .children(items.into_iter().map(|(label, icon, kind)| {
-                    div()
-                        .id(label)
-                        .debug_selector(move || label.into())
-                        .aria_label(label)
-                        .cursor_pointer()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .gap_2()
-                        .when(!creating, |d| d.py_3())
-                        .when(creating, |d| {
-                            d.flex_grow_1()
-                                .flex_shrink_0()
-                                .px_1()
-                                .when(tight, |d| d.px_0())
-                                .py_2()
-                                .whitespace_nowrap()
-                        })
-                        .rounded_lg()
-                        .border_1()
-                        .border_color(colors.border)
-                        .bg(colors.muted)
-                        .hover(move |b| b.bg(hover))
-                        .child(icon.at(15.).text_color(colors.primary))
-                        .when(creating && compact, |d| {
-                            d.tooltip(move |window, cx| Tooltip::new(label).build(window, cx))
-                        })
-                        .when(!creating || !compact, |d| d.child(label))
-                        .on_click(cx.listener(move |this, _, window, cx| match kind {
-                            Some(kind) => this.open_from_page(
-                                this.active_page(cx),
-                                vec![Document::untitled(kind)],
-                                window,
-                                cx,
-                            ),
-                            None if label == "Open File" => this.open(&OpenFiles, window, cx),
-                            None if label == "New Project" => this.new_project(window, cx),
-                            None => this.choose_folder(window, cx),
-                        }))
-                }))
+        let visibility = &cx.global::<crate::settings::Settings>().new_tab;
+        let mut files = [
+            ("python", "Python", Icon::Python, Some(FileKind::Python)),
+            (
+                "notebook",
+                "Jupyter",
+                Icon::Notebook,
+                Some(FileKind::Notebook),
+            ),
+            ("text", "Text", Icon::Text, Some(FileKind::Text)),
+        ]
+        .into_iter()
+        .filter(|(key, ..)| visibility.shows(key))
+        .collect::<Vec<_>>();
+        let mut shells = crate::workspace::Shells::available(cx)
+            .iter()
+            .enumerate()
+            .filter(|(index, shell)| visibility.shell(&shell.key, *index))
+            .map(|(_, shell)| shell.clone())
+            .collect::<Vec<_>>();
+        let mut actions = [
+            ("open_file", "Open File", Icon::OpenFolder, None),
+            ("open_folder", "Open Folder", Icon::Folder, None),
+            ("new_project", "New Project", Icon::Code, None),
+        ]
+        .into_iter()
+        .filter(|(key, ..)| visibility.shows(key))
+        .collect::<Vec<_>>();
+        files.sort_by_key(|(key, ..)| visibility.rank("files", key));
+        shells.sort_by_key(|shell| visibility.rank("shells", &shell.key));
+        actions.sort_by_key(|(key, ..)| visibility.rank("actions", key));
+        let buttons = |items: Vec<(&'static str, &'static str, Icon, Option<FileKind>)>,
+                       creating: bool| {
+            items.into_iter().map(move |(key, label, icon, kind)| {
+                div()
+                    .id(label)
+                    .debug_selector(move || label.into())
+                    .aria_label(label)
+                    .cursor_pointer()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .gap_2()
+                    .when(!creating, |d| d.py_3())
+                    .when(creating, new_button_style)
+                    .rounded_lg()
+                    .border_1()
+                    .border_color(colors.border)
+                    .hover(move |b| b.bg(hover))
+                    .when(creating, |d| {
+                        d.tooltip(move |window, cx| Tooltip::new(label).build(window, cx))
+                    })
+                    .child(icon.at(15.).text_color(colors.primary))
+                    .child(label)
+                    .on_click(cx.listener(move |this, _, window, cx| match kind {
+                        Some(kind) => this.open_from_page(
+                            this.active_page(cx),
+                            vec![Document::untitled(kind)],
+                            window,
+                            cx,
+                        ),
+                        None if key == "open_file" => this.open(&OpenFiles, window, cx),
+                        None if key == "new_project" => this.new_project(window, cx),
+                        None => this.choose_folder(window, cx),
+                    }))
+            })
         };
-        let actions = div()
-            .child(div().px_2().pb_2().font_semibold().child("New…"))
-            .child(
-                buttons([
-                    ("Python File", Icon::Python, Some(FileKind::Python)),
-                    ("Jupyter Notebook", Icon::Notebook, Some(FileKind::Notebook)),
-                    ("Text File", Icon::Text, Some(FileKind::Text)),
-                ])
-                .children(shells.iter().cloned().enumerate().map(
-                    |(index, shell)| {
-                        let path = shell.path.display().to_string();
-                        div()
-                            .id(("shell", index))
-                            .debug_selector(move || format!("shell-{index}"))
-                            .aria_label(format!("Open {} terminal", shell.name))
-                            .tooltip(move |window, cx| Tooltip::new(path.clone()).build(window, cx))
-                            .cursor_pointer()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .gap_1()
-                            .flex_grow_1()
-                            .flex_shrink_0()
-                            .whitespace_nowrap()
-                            .px_1()
-                            .when(tight, |d| d.px_0())
-                            .py_2()
-                            .rounded_lg()
-                            .border_1()
-                            .border_color(colors.border)
-                            .bg(colors.muted)
-                            .hover(move |b| b.bg(hover))
-                            .when(!compact, |d| {
-                                d.child(Icon::Terminal.at(15.).text_color(colors.primary))
-                            })
-                            .when(compact, |d| d.text_size(typography::secondary(cx)))
-                            .child(shell.name.clone())
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.open_terminal(&shell, window, cx)
-                            }))
-                    },
-                )),
-            )
-            .child(div().mt_6().child(buttons([
-                ("Open File", Icon::OpenFolder, None),
-                ("Open Folder", Icon::Folder, None),
-                ("New Project", Icon::Code, None),
-            ])));
-        let lists = div()
-            .grid()
-            .grid_cols(if room > font * 32. { 2 } else { 1 })
-            .gap_4()
-            .mt_6()
-            .child(self.recent_list(false, cx))
-            .child(self.recent_list(true, cx));
+        let mut sections = Vec::new();
+        let heading = |label: &'static str| div().px_2().pb_2().font_semibold().child(label);
+        if !files.is_empty() || !shells.is_empty() {
+            let file_buttons = buttons(files, true);
+            let shell_buttons = shells.into_iter().enumerate().map(|(index, shell)| {
+                let path = shell.path.display().to_string();
+                new_button_style(div())
+                    .id(("shell", index))
+                    .debug_selector(move || format!("shell-{index}"))
+                    .aria_label(format!("Open {} terminal", shell.name))
+                    .tooltip(move |window, cx| Tooltip::new(path.clone()).build(window, cx))
+                    .cursor_pointer()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .gap_1()
+                    .rounded_lg()
+                    .border_1()
+                    .border_color(colors.border)
+                    .hover(move |b| b.bg(hover))
+                    .child(shell.icon().at(15.).text_color(colors.primary))
+                    .child(shell.name.clone())
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.open_terminal(&shell, window, cx)
+                    }))
+            });
+            let grid = div()
+                .id("new-items")
+                .flex()
+                .flex_wrap()
+                .w_full()
+                .gap_1()
+                .overflow_x_scroll();
+            let grid = if visibility.rank("new", "shells") < visibility.rank("new", "files") {
+                grid.children(shell_buttons).children(file_buttons)
+            } else {
+                grid.children(file_buttons).children(shell_buttons)
+            };
+            sections.push(("new", div().child(heading("New…")).child(grid)));
+        }
+        if !actions.is_empty() {
+            let count = actions.len() as u16;
+            let grid = div()
+                .id("open-items")
+                .grid()
+                .grid_cols(if available > font * (10. * f32::from(count)) {
+                    count
+                } else {
+                    1
+                })
+                .gap_2()
+                .children(buttons(actions, false));
+            sections.push(("actions", div().child(heading("Actions")).child(grid)));
+        }
+        let mut recents = ["recent_files", "recent_projects"];
+        recents.sort_by_key(|key| visibility.rank("recents", key));
+        let mut visible = recents
+            .into_iter()
+            .filter(|key| visibility.shows(key))
+            .peekable();
+        if visible.peek().is_some() {
+            let columns = if recents.iter().all(|key| visibility.shows(key)) && room > font * 32. {
+                2
+            } else {
+                1
+            };
+            sections.push((
+                "recents",
+                div()
+                    .grid()
+                    .grid_cols(columns)
+                    .gap_4()
+                    .children(visible.map(|key| self.recent_list(key == "recent_projects", cx))),
+            ));
+        }
+        sections.sort_by_key(|(key, _)| visibility.rank("sections", key));
+        let sections = div()
+            .w_full()
+            .max_w(font * 48.)
+            .flex()
+            .flex_col()
+            .gap_6()
+            .children(sections.into_iter().map(|(_, section)| section));
         div()
             .id("new-tab-page")
             .debug_selector(|| "new-tab-page".into())
@@ -496,7 +536,7 @@ impl Tabs {
                     .px_4()
                     .pt((window.viewport_size().height * 0.15).min(font * 10.))
                     .pb_4()
-                    .child(div().w_full().max_w(font * 48.).child(actions).child(lists)),
+                    .child(sections),
             )
     }
 }

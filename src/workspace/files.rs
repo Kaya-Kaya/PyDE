@@ -199,8 +199,8 @@ impl Workspace {
 
     pub(super) fn file_icon(&self, cx: &App) -> gpui::Div {
         use crate::{document::FileKind, icons::Icon};
-        if self.terminal.is_some() {
-            return Icon::Terminal.at(14.).text_color(cx.theme().green);
+        if let Some(terminal) = &self.terminal {
+            return terminal.read(cx).icon.at(14.).text_color(cx.theme().green);
         }
         if self.welcome {
             return Icon::Plus.at(14.);

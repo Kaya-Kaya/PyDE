@@ -1,6 +1,7 @@
 mod appearance;
 mod editor;
 mod fonts;
+mod new_tab;
 mod shortcuts;
 mod window;
 
@@ -34,6 +35,7 @@ pub(crate) struct Settings {
     pub interface_font_size: u8,
     pub theme: ColorTheme,
     pub theme_variants: ThemeVariants,
+    pub new_tab: new_tab::Visibility,
     pub appearance: Appearance,
     pub sidebar_always_open: bool,
     pub warn_on_early_exit: bool,
@@ -141,6 +143,13 @@ fn patch(path: &Path, changes: Vec<(Vec<String>, Option<Value>)>) -> Result<()> 
                 Value::String(v) => toml_edit::Value::from(v),
                 Value::Boolean(v) => v.into(),
                 Value::Integer(v) => v.into(),
+                Value::Array(items) => {
+                    let mut array = toml_edit::Array::new();
+                    for item in items {
+                        array.push(item.as_str().context("Expected an item name")?);
+                    }
+                    toml_edit::Value::Array(array)
+                }
                 _ => anyhow::bail!("Invalid setting value"),
             };
             if let Some(old) = table.get_mut(key).and_then(|i| i.as_value_mut()) {
@@ -190,6 +199,7 @@ impl Settings {
                 .map(str::to_owned)
         };
         Self {
+            new_tab: new_tab::Visibility::read(&user),
             theme: appearance("theme")
                 .as_str()
                 .and_then(ColorTheme::parse)
@@ -320,6 +330,25 @@ impl Settings {
             "tab_size",
             self.tab_size() as i64
         );
+        for (key, value) in self.new_tab.changes(&old.new_tab) {
+            changes.push((
+                vec!["appearance".into(), "new_tab".into(), key],
+                Some(value.into()),
+            ));
+        }
+        for (group, order) in &self.new_tab.order {
+            if old.new_tab.order.get(group) != Some(order) {
+                changes.push((
+                    vec![
+                        "appearance".into(),
+                        "new_tab".into(),
+                        "order".into(),
+                        group.clone(),
+                    ],
+                    Some(Value::try_from(order)?),
+                ));
+            }
+        }
         for (family, modes) in &self.theme_variants {
             for (mode, choice) in modes {
                 if old.theme_variants.get(family).and_then(|m| m.get(mode)) != Some(choice) {

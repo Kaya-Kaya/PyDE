@@ -27,6 +27,9 @@ anything outside that scope, including substituting a different design change.
 
 - Keep narration out of the UI. If users need a warning or instructions,
   raise the issue with the project owner in conversation before adding any UI.
+- For drag-and-drop reordering, center the insertion line on the shared edge
+  or midpoint of the gap between items. Use the same slot for drawing and
+  dropping. Verify the line stays fixed when crossing that edge both ways.
 - Use predefined colors from `cx.theme()` throughout the UI. Use the font
   sizes from `src/workspace/typography.rs` (`editor`, `interface`, or
   `secondary`) for all text, including menus and popups. Avoid hardcoded

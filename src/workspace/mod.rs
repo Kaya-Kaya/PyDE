@@ -21,6 +21,7 @@ mod tabs;
 mod terminal;
 pub(crate) use tabs::Projects;
 pub(crate) use tabs::Tabs;
+pub(crate) use terminal::Shells;
 #[cfg(test)]
 mod tests;
 pub(crate) mod typography;

@@ -7,9 +7,36 @@ use std::{
 };
 
 #[derive(Clone, Debug)]
-pub(in crate::workspace) struct Shell {
+pub(crate) struct Shell {
+    pub key: String,
     pub name: String,
     pub path: PathBuf,
+}
+
+impl Shell {
+    pub(in crate::workspace) fn icon(&self) -> crate::icons::Icon {
+        use crate::icons::Icon;
+        match self.key.as_str() {
+            "shell_zsh" => Icon::Zsh,
+            "shell_bash" if self.name == "Git Bash" => Icon::GitBash,
+            "shell_bash" => Icon::Bash,
+            "shell_fish" => Icon::Fish,
+            "shell_pwsh" | "shell_powershell" => Icon::PowerShell,
+            "shell_cmd" => Icon::CommandPrompt,
+            "shell_wsl" => Icon::LinuxTerminal,
+            _ => Icon::Terminal,
+        }
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct Shells(pub Vec<Shell>);
+impl gpui::Global for Shells {}
+
+impl Shells {
+    pub fn available(cx: &gpui::App) -> &[Shell] {
+        cx.try_global::<Self>().map_or(&[], |shells| &shells.0)
+    }
 }
 
 fn executable(path: &Path) -> bool {
@@ -71,8 +98,12 @@ pub(in crate::workspace) fn discover() -> Vec<Shell> {
             _ => stem,
         }
         .to_owned();
-        seen.insert(key);
-        shells.push(Shell { name, path });
+        seen.insert(key.clone());
+        shells.push(Shell {
+            key: format!("shell_{key}"),
+            name,
+            path,
+        });
     };
     if let Some(default) = env::var_os(if cfg!(windows) { "COMSPEC" } else { "SHELL" }) {
         add(default.into());
