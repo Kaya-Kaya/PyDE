@@ -327,6 +327,42 @@ fn notebook_tab_completes_in_focused_cell_and_saves_local_edits(cx: &mut gpui::T
 }
 
 #[gpui::test]
+fn markdown_preview_covers_partially_scrolled_rows(cx: &mut gpui::TestAppContext) {
+    cx.update(gpui_component::init);
+    let mut doc = Document::untitled(crate::document::FileKind::Markdown);
+    doc.saved = "**text** [link](https://example.com)\n".repeat(200).into();
+    let (view, cx) = cx.add_window_view(move |w, cx| Workspace::with_document(doc, w, cx));
+    cx.run_until_parked();
+    let editor = view.read_with(cx, |w, _| w.editor.clone());
+    cx.update(|_, cx| {
+        editor.update(cx, |e, cx| {
+            let height = e.line_height().unwrap();
+            e.set_scroll_offset(gpui::point(px(0.), -height * 5.5), cx);
+        });
+    });
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        window.draw(cx).clear(cx);
+        let state = editor.read(cx);
+        let input = state.input_bounds().scale(window.scale_factor());
+        let left = (state.text_bounds().unwrap().left() + state.text_origin_offset().unwrap())
+            .scale(window.scale_factor())
+            .round();
+        let quads = window.painted_quads();
+        let covers = |y| {
+            quads.iter().any(|q| {
+                q.bounds.left() == left
+                    && q.bounds.right() == input.right()
+                    && q.bounds.top() < y
+                    && q.bounds.bottom() > y
+            })
+        };
+        assert!(covers(input.top()));
+        assert!(covers(input.bottom()));
+    });
+}
+
+#[gpui::test]
 fn markdown_heading_source_tracks_size_and_clicks(cx: &mut gpui::TestAppContext) {
     cx.update(gpui_component::init);
     cx.update(bind_keys);

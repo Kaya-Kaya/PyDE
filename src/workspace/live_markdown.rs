@@ -128,9 +128,12 @@ impl Preview {
         let state = editor.read(cx);
         let visible = state.visible_row_range()?;
         let height = state.line_height()?;
-        let room = state.input_bounds().intersect(&bounds);
         let left = state.text_bounds()?.left() + state.text_origin_offset()?;
-        let width = room.right() - left;
+        // GPUI paints partially scrolled lines into the vertical padding.
+        // Cover that whole surface while preserving the gutter and scrollbar.
+        let right = state.input_bounds().right().min(bounds.right());
+        let room = Bounds::from_corners(point(left, bounds.top()), point(right, bounds.bottom()));
+        let width = right - left;
         if visible.is_empty() || width <= px(0.) || height <= px(0.) {
             return None;
         }
