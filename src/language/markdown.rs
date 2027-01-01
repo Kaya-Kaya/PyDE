@@ -152,12 +152,12 @@ fn visit(
     visible: &Range<usize>,
     emit: &mut impl FnMut(Range<usize>),
 ) {
-    // Seek past offscreen siblings even in documents with many sections or list items.
+    // A point in a blank gap can land in a hidden grammar node with no
+    // remaining visible children. Tree-sitter then reports no match even
+    // though later siblings exist. Walk from the start in that case.
     let mut cursor = parent.walk();
-    if cursor
-        .goto_first_child_for_point(Point::new(visible.start, 0))
-        .is_none()
-    {
+    let top = Point::new(visible.start, 0);
+    if cursor.goto_first_child_for_point(top).is_none() && !cursor.goto_first_child() {
         return;
     }
     loop {
@@ -166,8 +166,8 @@ fn visit(
         if start >= visible.end {
             break;
         }
-        if node.is_named() && !node.is_error() && !node.byte_range().is_empty() {
-            let end = node.end_position();
+        let end = node.end_position();
+        if end > top && node.is_named() && !node.is_error() && !node.byte_range().is_empty() {
             // Block nodes normally include their terminating newline.
             let mut stop = (end.row + usize::from(end.column != 0)).min(text.lines_len());
             match node.kind() {
@@ -295,6 +295,24 @@ mod tests {
         assert_eq!(level(2), Some(1));
         assert_eq!(level(3), None);
         assert_eq!(level(6), None);
+    }
+
+    #[test]
+    fn blank_viewport_start_keeps_following_paragraphs_visible() {
+        let source = format!(
+            "# Title\n\n{}### Subheading\n\nMore\n",
+            "first\nsecond\n\n".repeat(16)
+        );
+        let text = Rope::from(source.as_str());
+        let mut syntax = SyntaxHighlighter::new("markdown");
+        assert!(syntax.update(None, &text, None));
+        for row in (1..48).step_by(3) {
+            assert_eq!(
+                preview_blocks(syntax.tree().unwrap(), &text, row..row + 4, &[]),
+                [row + 1..row + 2, row + 2..row + 3],
+                "viewport starts at {row}"
+            );
+        }
     }
 
     #[test]
