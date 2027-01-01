@@ -195,7 +195,7 @@ impl Preview {
                     range,
                     count,
                     area,
-                    text.slice(bytes.clone()).to_string(),
+                    language::preview_source(tree, &text, bytes.clone()),
                     bytes,
                 ));
             }

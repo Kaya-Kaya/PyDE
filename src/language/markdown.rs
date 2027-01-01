@@ -34,6 +34,46 @@ pub(crate) fn heading_level(tree: &Tree, row: usize, bytes: Range<usize>) -> Opt
     }
 }
 
+/// Give list prose explicit Markdown line breaks in the preview only. Keeping
+/// the item together lets the renderer align continuations under one marker.
+pub(crate) fn preview_source(tree: &Tree, text: &Rope, bytes: Range<usize>) -> String {
+    let source = text.slice(bytes.clone()).to_string();
+    if !source.contains('\n') {
+        return source;
+    }
+    let mut result = String::new();
+    let mut start = 0;
+    for (i, _) in source.match_indices('\n') {
+        let before = source[..i].strip_suffix('\r').unwrap_or(&source[..i]);
+        if before.ends_with("  ") || before.ends_with('\\') {
+            continue;
+        }
+        let offset = bytes.start + i;
+        let mut node = tree
+            .root_node()
+            .named_descendant_for_byte_range(offset, offset + 1);
+        let mut prose = false;
+        while let Some(n) = node {
+            match n.kind() {
+                "inline" => prose = true,
+                "list_item" if prose => {
+                    result.push_str(&source[start..before.len()]);
+                    result.push_str("  ");
+                    start = before.len();
+                    break;
+                }
+                _ => {}
+            }
+            node = n.parent();
+        }
+    }
+    if start == 0 {
+        return source;
+    }
+    result.push_str(&source[start..]);
+    result
+}
+
 pub(crate) fn preview_blocks(
     tree: &Tree,
     text: &Rope,
@@ -207,6 +247,19 @@ mod tests {
         assert_eq!(
             blocks(source, 0..8, &[2..=2]),
             [0..1, 4..5, 5..6, 6..7, 7..8]
+        );
+    }
+
+    #[test]
+    fn list_preview_preserves_prose_lines_and_nested_code() {
+        let source =
+            "- first\n  second\n  third\n  1. nested\n     more\n\n  ```py\n  x = 1\n  ```";
+        let text = Rope::from(source);
+        let mut syntax = SyntaxHighlighter::new("markdown");
+        assert!(syntax.update(None, &text, None));
+        assert_eq!(
+            preview_source(syntax.tree().unwrap(), &text, 0..source.len()),
+            "- first  \n  second  \n  third\n  1. nested  \n     more\n\n  ```py\n  x = 1\n  ```"
         );
     }
 

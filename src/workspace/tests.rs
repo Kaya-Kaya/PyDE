@@ -327,6 +327,21 @@ fn notebook_tab_completes_in_focused_cell_and_saves_local_edits(cx: &mut gpui::T
 }
 
 #[gpui::test]
+fn markdown_list_continuations_keep_their_own_lines(cx: &mut gpui::TestAppContext) {
+    cx.update(gpui_component::init);
+    let mut doc = Document::untitled(crate::document::FileKind::Markdown);
+    doc.saved = "Intro\n\n- first\n  second\n  third\n- last".into();
+    let (_view, cx) = cx.add_window_view(move |w, cx| Workspace::with_document(doc, w, cx));
+    cx.run_until_parked();
+    let item = cx.debug_bounds("markdown-preview-2").unwrap();
+    let last = cx.debug_bounds("markdown-preview-5").unwrap();
+    assert!(
+        item.size.height >= last.size.height * 3.,
+        "{item:?} {last:?}"
+    );
+}
+
+#[gpui::test]
 fn markdown_preview_covers_partially_scrolled_rows(cx: &mut gpui::TestAppContext) {
     cx.update(gpui_component::init);
     let mut doc = Document::untitled(crate::document::FileKind::Markdown);
