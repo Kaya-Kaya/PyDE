@@ -27,6 +27,7 @@ shlex = "2"
 similar = "2.7"
 smol = "2"
 tectonic = { version = "=0.17.0", features = ["external-harfbuzz"] }
+tectonic_bundles = "=0.4.2"
 tempfile = "3"
 toml_edit = { version = "0.22", features = ["serde"] }
 toml = "0.8"
@@ -62,4 +63,7 @@ yeslogic-fontconfig-sys = { path = "vendor/yeslogic-fontconfig-sys" }
 
 # Parsing Tectonic's support-file index dominates debug equation rendering.
 [profile.dev.package.tectonic_bundles]
+opt-level = 3
+
+[profile.dev.package.tectonic_engine_xetex]
 opt-level = 3

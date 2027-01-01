@@ -8,9 +8,12 @@ use lsp_types::{Diagnostic, DiagnosticSeverity};
 fn notebook_markdown_equations(cx: &mut gpui::TestAppContext) {
     cx.update(gpui_component::init);
     let mut doc = Document::untitled(crate::document::FileKind::Notebook);
+    let equations = (0..36)
+        .map(|i| format!("$x_{{{i}}}+y=2$ "))
+        .collect::<String>();
     doc.saved = serde_json::json!({
         "nbformat":4,"nbformat_minor":5,"metadata":{},"cells":[
-            {"id":"md","cell_type":"markdown","metadata":{},"source":"Energy $E=mc^2$."},
+            {"id":"md","cell_type":"markdown","metadata":{},"source":equations},
             {"id":"result","cell_type":"code","metadata":{},"source":"","execution_count":1,
                 "outputs":[{"output_type":"display_data","metadata":{},"data":{"text/markdown":"$$\n\\sqrt{x}\n$$"}}]}
         ]

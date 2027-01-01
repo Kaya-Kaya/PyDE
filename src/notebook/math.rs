@@ -2,11 +2,47 @@
 mod font;
 mod xdv;
 use anyhow::{Context, Result, ensure};
+use std::{cell::RefCell, rc::Rc};
 use tectonic::{
     config::PersistentConfig,
     driver::{OutputFormat, PassSetting, ProcessingSessionBuilder},
-    status::NoopStatusBackend,
+    io::{DigestData, InputHandle, IoProvider, OpenResult},
+    status::{NoopStatusBackend, StatusBackend},
 };
+use tectonic_bundles::Bundle;
+
+// Each session takes ownership of its bundle. Keep the parsed index on the
+// equation worker and share it with both XeTeX and the font reader.
+#[derive(Clone)]
+struct Resources(Rc<RefCell<Box<dyn Bundle>>>);
+
+impl Resources {
+    fn open() -> Result<Self> {
+        Ok(Self(Rc::new(RefCell::new(
+            PersistentConfig::default().default_bundle(false)?,
+        ))))
+    }
+}
+
+impl IoProvider for Resources {
+    fn input_open_name(
+        &mut self,
+        name: &str,
+        status: &mut dyn StatusBackend,
+    ) -> OpenResult<InputHandle> {
+        self.0.borrow_mut().input_open_name(name, status)
+    }
+}
+
+impl Bundle for Resources {
+    fn get_digest(&mut self) -> Result<DigestData> {
+        self.0.borrow_mut().get_digest()
+    }
+
+    fn all_files(&self) -> Vec<String> {
+        self.0.borrow().all_files()
+    }
+}
 
 pub(crate) const EM: f32 = 48.;
 fn pixels(sp: i32) -> f32 {
@@ -28,13 +64,69 @@ pub(crate) struct Equation {
     pub alpha: Vec<u8>,
 }
 
-pub(crate) fn render(formulas: &[(&str, bool)]) -> Vec<Option<Equation>> {
+type Job = (
+    Vec<(String, bool)>,
+    smol::channel::Sender<Vec<Option<Equation>>>,
+);
+
+// The bundle isn't Send, so keep it on one thread across notebook redraws.
+#[derive(Clone)]
+pub(crate) struct Worker(smol::channel::Sender<Job>);
+
+impl Default for Worker {
+    fn default() -> Self {
+        let (tx, rx) = smol::channel::bounded::<Job>(1);
+        std::thread::spawn(move || {
+            // Load the index while GPUI is still discovering visible cells.
+            let mut resources = std::panic::catch_unwind(|| {
+                let mut bundle = Resources::open()?;
+                bundle
+                    .input_open_name("article.cls", &mut NoopStatusBackend::default())
+                    .must_exist()?;
+                Ok::<_, anyhow::Error>(bundle)
+            })
+            .ok()
+            .and_then(Result::ok);
+            while let Ok((batch, reply)) = rx.recv_blocking() {
+                let inputs: Vec<_> = batch
+                    .iter()
+                    .map(|(tex, display)| (tex.as_str(), *display))
+                    .collect();
+                if resources.is_none() {
+                    resources = std::panic::catch_unwind(Resources::open)
+                        .ok()
+                        .and_then(Result::ok);
+                }
+                if let Some(bundle) = &resources {
+                    let _ = reply.try_send(render(bundle, &inputs));
+                }
+            }
+        });
+        Self(tx)
+    }
+}
+
+impl Worker {
+    pub async fn render(&self, batch: Vec<(String, bool)>) -> Vec<Option<Equation>> {
+        let count = batch.len();
+        let (tx, rx) = smol::channel::bounded(1);
+        let _ = self.0.send((batch, tx)).await;
+        // GPUI's deterministic test scheduler disallows cross-thread wakes.
+        #[cfg(test)]
+        let result = rx.recv_blocking();
+        #[cfg(not(test))]
+        let result = rx.recv().await;
+        result.unwrap_or_else(|_| (0..count).map(|_| None).collect())
+    }
+}
+
+fn render(resources: &Resources, formulas: &[(&str, bool)]) -> Vec<Option<Equation>> {
     if formulas.is_empty() {
         return Vec::new();
     }
-    let Ok(result) =
-        std::panic::catch_unwind(|| layout(formulas).and_then(|data| xdv::draw(&data)))
-    else {
+    let Ok(result) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        layout(resources, formulas).and_then(|data| xdv::draw(resources.clone(), &data))
+    })) else {
         return formulas.iter().map(|_| None).collect();
     };
     if let Ok(pages) = result
@@ -47,8 +139,8 @@ pub(crate) fn render(formulas: &[(&str, bool)]) -> Vec<Option<Equation>> {
         return vec![None];
     }
     let (left, right) = formulas.split_at(formulas.len() / 2);
-    let mut pages = render(left);
-    pages.extend(render(right));
+    let mut pages = render(resources, left);
+    pages.extend(render(resources, right));
     pages
 }
 
@@ -186,7 +278,7 @@ pub(crate) fn supported(mut tex: &str) -> bool {
     groups == 0 && environments.is_empty()
 }
 
-fn layout(formulas: &[(&str, bool)]) -> Result<Vec<u8>> {
+fn layout(resources: &Resources, formulas: &[(&str, bool)]) -> Result<Vec<u8>> {
     use std::fmt::Write;
     let mut source = String::from(
         r"\documentclass{article}
@@ -215,7 +307,7 @@ fn layout(formulas: &[(&str, bool)]) -> Result<Vec<u8>> {
     let mut status = NoopStatusBackend::default();
     let mut builder = ProcessingSessionBuilder::default();
     builder
-        .bundle(config.default_bundle(false)?)
+        .bundle(Box::new(resources.clone()))
         .format_cache_path(config.format_cache_path()?)
         .format_name("latex")
         .primary_input_buffer(source.as_bytes())
@@ -265,26 +357,27 @@ fn markdown_math_restricts_tex_input() {
 #[test]
 #[ignore = "downloads the Tectonic format and AMS files on first use"]
 fn equation_layout() {
+    let resources = Resources::open().unwrap();
     let inputs = [
         (r"\frac{\alpha}{\mathbb{R}}+\sum_{i=1}^n i", true),
         ("E=mc^2", false),
         (r"\begin{aligned}a&=b\\c&=d\end{aligned}", true),
     ];
-    let pages = xdv::draw(&layout(&inputs).unwrap()).unwrap();
+    let pages = xdv::draw(resources.clone(), &layout(&resources, &inputs).unwrap()).unwrap();
     assert_eq!(pages.len(), inputs.len());
     let eq = &pages[0];
     assert!(eq.alpha.contains(&255));
     assert!(eq.baseline > 0 && eq.baseline < eq.height as i32);
     assert!(eq.height > pages[1].height);
     for (page, input) in pages.iter().zip(inputs) {
-        let single = render(&[input]).pop().unwrap().unwrap();
+        let single = render(&resources, &[input]).pop().unwrap().unwrap();
         assert_eq!(
             (page.width, page.height, page.baseline),
             (single.width, single.height, single.baseline)
         );
         assert!(page.alpha == single.alpha);
     }
-    let mixed = render(&[inputs[0], (r"\frac{1}", false), inputs[1]]);
+    let mixed = render(&resources, &[inputs[0], (r"\frac{1}", false), inputs[1]]);
     assert_eq!(
         mixed.iter().map(Option::is_some).collect::<Vec<_>>(),
         [true, false, true]

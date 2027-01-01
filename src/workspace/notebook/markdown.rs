@@ -38,6 +38,7 @@ struct Picture {
 
 #[derive(Default)]
 struct Cache {
+    worker: math::Worker,
     queue: VecDeque<Request>,
     ready: VecDeque<Entry>,
     bytes: usize,
@@ -110,30 +111,23 @@ fn picture(node: &MarkdownNode, window: &Window, cx: &mut App) -> Option<Picture
         formula: formula.clone(),
         views: HashSet::from([view]),
     });
-    // XeTeX serializes engine calls. A single queue also keeps a cold
-    // format download from occupying all of GPUI's background threads.
+    // Collect requests from the same redraw before paying for a XeTeX pass.
     if cache.queue.len() == 1 {
+        let worker = cache.worker.clone();
         cx.spawn(async move |cx| {
             loop {
                 let batch: Vec<_> = cx.update(|cx| {
                     cx.global::<Cache>()
                         .queue
                         .iter()
-                        .take(16)
-                        .map(|r| r.formula.clone())
+                        .take(64)
+                        .map(|r| (r.formula.tex.to_string(), r.formula.display))
                         .collect()
                 });
                 if batch.is_empty() {
                     break;
                 }
-                let results = cx
-                    .background_executor()
-                    .spawn(async move {
-                        let inputs: Vec<_> =
-                            batch.iter().map(|f| (f.tex.as_ref(), f.display)).collect();
-                        math::render(&inputs)
-                    })
-                    .await;
+                let results = worker.render(batch).await;
                 let drained = cx.update(|cx| {
                     let cache = cx.global_mut::<Cache>();
                     let mut views = HashSet::new();
@@ -164,7 +158,6 @@ fn picture(node: &MarkdownNode, window: &Window, cx: &mut App) -> Option<Picture
                     }
                     drained
                 });
-                // A redraw after draining starts a new worker for new requests.
                 if drained {
                     break;
                 }

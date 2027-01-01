@@ -3,7 +3,7 @@
 use super::{Mark, font::Font, pixels};
 use anyhow::{Context, Result, bail, ensure};
 use std::{collections::HashMap, io::Read};
-use tectonic::{config::PersistentConfig, status::NoopStatusBackend};
+use tectonic::{io::IoProvider, status::NoopStatusBackend};
 
 struct Reader<'a>(&'a [u8]);
 impl<'a> Reader<'a> {
@@ -34,13 +34,12 @@ struct Position {
     step: [i32; 4],
 }
 
-pub(super) fn draw(data: &[u8]) -> Result<Vec<super::Equation>> {
+pub(super) fn draw(mut bundle: super::Resources, data: &[u8]) -> Result<Vec<super::Equation>> {
     let mut reader = Reader(data);
     ensure!(reader.byte()? == 247, "missing XDV preamble");
     reader.take(13)?;
     let comment = reader.byte()?;
     reader.take(comment.into())?;
-    let mut bundle = PersistentConfig::default().default_bundle(false)?;
     let mut resource = |name: &str| -> Result<Vec<u8>> {
         let mut buf = vec![];
         bundle
