@@ -1,8 +1,5 @@
-use super::{Notebook, typography};
-use crate::{
-    notebook::multiline,
-    workspace::{hover_popup::markdown_view, terminal},
-};
+use super::{Notebook, markdown::markdown_view, typography};
+use crate::{notebook::multiline, workspace::terminal};
 use gpui::{App, AppContext, Context, IntoElement, ParentElement, SharedString, Styled, div, px};
 use gpui::{InteractiveElement, StyledImage};
 use gpui_component::ActiveTheme;

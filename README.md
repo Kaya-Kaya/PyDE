@@ -127,6 +127,14 @@ to insert one, and drag the handle on the left to reorder. **Cmd+S** / **Ctrl+S*
 saves the cells, execution counts, outputs and metadata. Files that cannot be
 read as version 4 notebooks open in the text editor.
 
+Markdown cells and Markdown outputs render LaTeX math offline. Write `$E=mc^2$`
+inline or put `$$\frac{a}{b}$$` in its own paragraph for a centered equation.
+For multiline equations, put each `$$` delimiter on a separate line. Unsupported
+expressions remain visible as source. No TeX installation or kernel is needed.
+The renderer uses [mathra](https://crates.io/crates/mathra) with an embedded
+[STIX Two Math font](assets/OFL-STIXTwoMath.txt). Include the font license when
+redistributing PyDE.
+
 **Find** (**Cmd+F** / **Ctrl+F**) and **Replace** (**Cmd+Shift+F** / **Ctrl+H**)
 share a floating bar at the bottom of the notebook. They search code, Markdown and raw cell
 sources in notebook order. Outputs and metadata are excluded.
@@ -170,7 +178,7 @@ cell-local fixes. Markdown, raw cells and saved outputs are excluded from analys
 Inline results support
 text, ANSI colors, tracebacks, Markdown, PNG and JPEG, including Matplotlib
 plots. Outputs can be collapsed or cleared. New output is limited to 16 MiB per
-execution. HTML, LaTeX and widgets use text fallbacks where available; original
+execution. HTML, standalone `text/latex` and widgets use text fallbacks where available; original
 MIME data is preserved when saving. Only Python kernels are supported.
 
 In **Settings → Appearance → New Tab**, check or uncheck groups, individual
@@ -620,6 +628,7 @@ the live ty and Ruff integration tests using the same launch options.
 - `src/notebook/` handles nbformat data and the local Jupyter kernel bridge.
 - `src/language/notebook.rs` maps code cells to Python language-service positions and edits.
 - `src/workspace/notebook/` implements notebook cells, commands, execution and inline outputs.
+  `markdown.rs` renders inline and display equations in notebook Markdown.
 - `src/editor.rs` handles indentation and pointer-to-text hit testing.
 - `src/python.rs` runs Python and manages debugger commands. `src/python/debugger.py`
   handles stepping, tracebacks and frame selection. `src/workspace/call_stack.rs`

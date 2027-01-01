@@ -1,6 +1,7 @@
 mod actions;
 mod execution;
 mod language;
+mod markdown;
 mod output;
 mod search;
 mod view;

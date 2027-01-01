@@ -1809,7 +1809,7 @@ version = "0.5.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "371ed091fc542446597d799cc6fe2839f763edd49b89208b4cad2973674452dd"
 dependencies = [
- "roxmltree",
+ "roxmltree 0.21.3",
 ]
 
 [[package]]
@@ -3765,6 +3765,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "mathra"
+version = "1.12.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e9f5a8b5eebb4e4072178c603e9c4706deec733741dcdc5d933c37960acb7bb5"
+dependencies = [
+ "roxmltree 0.20.0",
+ "serde",
+ "serde_json",
+ "ttf-parser",
+]
+
+[[package]]
 name = "maybe-rayon"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5124,12 +5136,14 @@ dependencies = [
  "keyring",
  "libc",
  "lsp-types",
+ "mathra",
  "nucleo",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
  "pep440_rs",
  "portable-pty",
  "raw-window-handle",
+ "roxmltree 0.20.0",
  "serde",
  "serde_json",
  "shlex",
@@ -5528,6 +5542,12 @@ checksum = "4045a00dc327d084a2bbf126976e14125b54f23bd30511d45b842eba76c52d74"
 dependencies = [
  "str_indices",
 ]
+
+[[package]]
+name = "roxmltree"
+version = "0.20.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6c20b6793b5c2fa6553b250154b78d6d0db37e72700ae35fad9387a46f487c97"
 
 [[package]]
 name = "roxmltree"
@@ -6810,7 +6830,7 @@ dependencies = [
  "kurbo",
  "log",
  "pico-args",
- "roxmltree",
+ "roxmltree 0.21.3",
  "simplecss",
  "siphasher",
  "skrifa 0.44.0",
