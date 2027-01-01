@@ -9,6 +9,37 @@ from pathlib import Path
 from fontTools import subset
 from fontTools.ttLib import TTFont
 
+# Representative full-size glyph widths in the pinned Nerd Fonts release:
+# fa-gear (height), cod-info, md-language_python and dev-zsh. Keep each
+# pack's internal proportions, including small marks such as carets.
+PACK_SIZE = {'fa': 1890, 'cod': 1788, 'md': 1704, 'dev': 1638}
+OPTICAL_SCALE = {
+    'fa-terminal': 0.85,  # Wide prompt beside the narrower file-search icon.
+}
+
+
+def normalize(font, glyphs):
+    em = font['head'].unitsPerEm
+    metrics = font['hhea']
+    center_y = (metrics.ascent + metrics.descent) / 2
+    outlines = font['glyf']
+    for name in glyphs:
+        glyph = outlines[name]
+        if glyph.isComposite():
+            raise ValueError(f'Check composite icon before scaling: {name}')
+        scale = em * 0.875 / PACK_SIZE[name.split('-', 1)[0]]
+        scale *= OPTICAL_SCALE.get(name, 1.)
+        # Keep unusually wide or tall symbols inside the shared em square.
+        scale = min(scale, em / max(glyph.xMax - glyph.xMin, glyph.yMax - glyph.yMin))
+        glyph.coordinates.translate((-(glyph.xMin + glyph.xMax) / 2,
+                                     -(glyph.yMin + glyph.yMax) / 2))
+        glyph.coordinates.scale((scale, scale))
+        glyph.coordinates.translate((em / 2, center_y))
+        glyph.coordinates.toInt()
+        glyph.recalcBounds(outlines)
+        font['hmtx'][name] = (em, glyph.xMin)
+
+
 assets = Path(__file__).resolve().parent
 source = (assets.parent / 'src/icons.rs').read_text()
 points = {int(hexcode, 16) for hexcode in re.findall(r'\\u\{([a-f0-9]+)\}', source)}
@@ -26,6 +57,7 @@ for point in sorted(points):
         raise ValueError(f'Check licensing before adding {glyph}')
     print(hex(point), glyph)
 options = subset.Options()
+options.hinting = False  # Original grid-fitting instructions use the old coordinates.
 options.drop_tables.append('PfEd')
 options.name_IDs = ['*']
 options.glyph_names = True
@@ -36,6 +68,7 @@ for table in font['cmap'].tables:
         table.cmap.setdefault(ord('m'), table.cmap[0xf111])
 subsetter.populate(unicodes=points | {ord('m')})
 subsetter.subset(font)
+normalize(font, {font.getBestCmap()[point] for point in points})
 names = font['name']
 for record in list(names.names):
     if record.nameID in (1, 3, 4, 6, 16):
@@ -51,5 +84,5 @@ names.setName(license_text, 13, 3, 1, 1033)
 names.setName('Font Awesome Free by Fonticons, Inc. (https://fontawesome.com/), '
               'Codicons by Microsoft (https://github.com/microsoft/vscode-codicons), '
               'CC BY 4.0 https://creativecommons.org/licenses/by/4.0/; '
-              'subset of Symbols Nerd Font v3.5.1 for Pyde.', 10, 3, 1, 1033)
+              'rescaled and centered subset of Symbols Nerd Font v3.5.1 for Pyde.', 10, 3, 1, 1033)
 font.save(assets / 'pyde-icons.ttf')
