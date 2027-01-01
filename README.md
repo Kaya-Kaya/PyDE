@@ -13,7 +13,7 @@ Untitled Python buffers and `.py`, `.pyw`, `.pyi`, `.pyx`, and `.pxd` files use 
 tools. Other files use plain text without Python diagnostics or format on save.
 With a folder open, the right panel stays visible so you can run project
 configurations from any tab or the empty workspace, even after closing the last
-file. Standalone text files use the full editor width.
+file. Standalone plain-text files use the full editor width.
 Error, warning, and info counts stay visible at zero on
 New Tab, the empty workspace and plain-text tabs. You can toggle the filters there too;
 your choices apply across tabs for the current session.
@@ -129,6 +129,10 @@ cells keep their separate edit and preview modes.
 
 In Markdown files and editable Markdown cells, **Ctrl+B** toggles bold and
 **Ctrl+I** toggles italics on the selection or the word at the caret.
+
+Markdown files show an **Outline** in the right panel. It highlights the
+section containing the caret and updates as you edit. Click a heading to
+jump to it. With a project open, run controls and output remain below the outline.
 
 Tree-sitter highlights Markdown source while editing. It recognizes headings, emphasis,
 links, inline code, and Python syntax inside fenced `python` blocks.
@@ -644,7 +648,8 @@ the live ty and Ruff integration tests using the same launch options.
 - `src/notebook/` handles nbformat data and the local Jupyter kernel bridge.
   `math.rs` renders equations with RaTeX for `src/workspace/markdown.rs`.
 - `src/workspace/live_markdown.rs` renders inactive lines in standalone files using
-  the Tree-sitter block ranges in `src/language/markdown.rs`.
+  the Tree-sitter block ranges in `src/language/markdown.rs`. The same parse
+  supplies the heading hierarchy for `src/workspace/outline.rs`.
   [The Tectonic archive](archive/tectonic/README.md) preserves the previous
   renderer and its build configuration.
 - `src/language/notebook.rs` maps code cells to Python language-service positions and edits.

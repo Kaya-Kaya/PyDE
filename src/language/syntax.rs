@@ -1,4 +1,5 @@
-use gpui::{Context, HighlightStyle, SharedString, Task, Window};
+use super::markdown::{Heading, outline};
+use gpui::{Context, Entity, HighlightStyle, SharedString, Task, Window};
 use gpui_component::{
     highlighter::{GrammarConfig, LanguageRegistry, SyntaxHighlighter},
     input::{
@@ -27,6 +28,7 @@ pub(crate) fn highlighter() -> InputHighlighterFactory {
         }
         Some(Box::new(EditorHighlighter {
             syntax: Rc::new(RefCell::new(SyntaxHighlighter::new(language))),
+            headings: None,
             pending: None,
         }))
     })
@@ -36,10 +38,12 @@ pub(crate) fn highlighter() -> InputHighlighterFactory {
 // rows. Notebook cells continue to use the ordinary highlighter.
 pub(crate) fn markdown_highlighter(
     syntax: Rc<RefCell<SyntaxHighlighter>>,
+    headings: Entity<Rc<Vec<Heading>>>,
 ) -> InputHighlighterFactory {
     Rc::new(move |_| {
         Some(Box::new(EditorHighlighter {
             syntax: syntax.clone(),
+            headings: Some(headings.clone()),
             pending: None,
         }))
     })
@@ -47,6 +51,7 @@ pub(crate) fn markdown_highlighter(
 
 struct EditorHighlighter {
     syntax: Rc<RefCell<SyntaxHighlighter>>,
+    headings: Option<Entity<Rc<Vec<Heading>>>>,
     pending: Option<Task<()>>,
 }
 
@@ -91,6 +96,14 @@ impl InputHighlighter for EditorHighlighter {
             .borrow_mut()
             .update(edit.map(tree_edit), text, Some(budget))
         {
+            if let Some(headings) = &self.headings
+                && let Some(tree) = self.syntax.borrow().tree()
+            {
+                headings.update(cx, |current, cx| {
+                    *current = Rc::new(outline(tree, text));
+                    cx.notify();
+                });
+            }
             return;
         }
 
@@ -99,13 +112,15 @@ impl InputHighlighter for EditorHighlighter {
         let syntax = self.syntax.clone();
         let language = self.language();
         let snapshot = text.clone();
+        let headings = self.headings.clone();
+        let needs_outline = headings.is_some();
         self.pending = Some(cx.spawn_in(window, async move |editor, cx| {
             if !first {
                 cx.background_executor()
                     .timer(Duration::from_millis(150))
                     .await;
             }
-            let (parsed, folds) = cx
+            let (parsed, folds, sections) = cx
                 .background_executor()
                 .spawn(async move {
                     let mut parsed = SyntaxHighlighter::new(&language);
@@ -115,12 +130,22 @@ impl InputHighlighter for EditorHighlighter {
                         .filter(|_| folding && language == "python")
                         .map(|tree| super::folding::ranges(tree, &snapshot, 0..=usize::MAX))
                         .unwrap_or_default();
-                    (parsed, folds)
+                    let sections = parsed
+                        .tree()
+                        .filter(|_| needs_outline)
+                        .map(|tree| outline(tree, &snapshot));
+                    (parsed, folds, sections)
                 })
                 .await;
             let _ = editor.update(cx, |editor, cx| {
                 if editor.text() == parsed.text() {
                     *syntax.borrow_mut() = parsed;
+                    if let (Some(headings), Some(sections)) = (headings, sections) {
+                        headings.update(cx, |current, cx| {
+                            *current = Rc::new(sections);
+                            cx.notify();
+                        });
+                    }
                     editor.apply_highlighter_fold_candidates(folds, cx);
                 }
             });

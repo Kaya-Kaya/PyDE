@@ -15,6 +15,7 @@ use std::{
 enum Pane {
     Editor,
     Notebook,
+    Outline,
     Output,
     Diagnostics,
     Variables,
@@ -90,6 +91,12 @@ impl Workspace {
         }
         if !self.problem_rows.is_empty() {
             lists.push((Pane::Diagnostics, self.problems_scroll.clone(), view));
+        }
+        if let Some(preview) = &self.markdown {
+            panes.push((
+                Pane::Outline,
+                preview.outline_scroll.0.borrow().base_handle.clone(),
+            ));
         }
         if self.debug_commands.is_some() {
             panes.push(match self.debug_tab {

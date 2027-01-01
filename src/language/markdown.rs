@@ -1,4 +1,4 @@
-//! Buffer rows that can be replaced by independent Markdown previews.
+//! Markdown heading structure and independent preview blocks.
 use gpui_component::input::{Rope, RopeExt};
 use std::ops::{Range, RangeInclusive};
 use tree_sitter::{Node, Point, Tree};
@@ -57,29 +57,92 @@ pub(crate) fn heading_level(tree: &Tree, row: usize, bytes: Range<usize>) -> Opt
     let mut node = tree
         .root_node()
         .named_descendant_for_byte_range(bytes.start, bytes.end)?;
-    loop {
-        match node.kind() {
-            "atx_heading" => {
-                return node
-                    .named_child(0)?
-                    .kind()
-                    .strip_prefix("atx_h")?
-                    .strip_suffix("_marker")?
-                    .parse()
-                    .ok();
-            }
-            "setext_heading" => {
-                let underline = node.named_child(1)?;
-                return (row < underline.start_position().row).then_some(
-                    if underline.kind() == "setext_h1_underline" {
-                        1
-                    } else {
-                        2
-                    },
-                );
-            }
-            _ => node = node.parent()?,
+    while !matches!(node.kind(), "atx_heading" | "setext_heading") {
+        node = node.parent()?;
+    }
+    node_level(node, row)
+}
+
+fn node_level(node: Node<'_>, row: usize) -> Option<u8> {
+    match node.kind() {
+        "atx_heading" => node
+            .named_child(0)?
+            .kind()
+            .strip_prefix("atx_h")?
+            .strip_suffix("_marker")?
+            .parse()
+            .ok(),
+        "setext_heading" => {
+            let underline = node.named_child(1)?;
+            (row < underline.start_position().row).then_some(
+                if underline.kind() == "setext_h1_underline" {
+                    1
+                } else {
+                    2
+                },
+            )
         }
+        _ => None,
+    }
+}
+
+pub(crate) struct Heading {
+    pub row: usize,
+    pub depth: usize,
+    pub title: String,
+}
+
+pub(crate) fn outline(tree: &Tree, text: &Rope) -> Vec<Heading> {
+    let mut headings = Vec::new();
+    let mut levels = Vec::with_capacity(6);
+    collect_headings(tree.root_node(), text, &mut levels, &mut headings);
+    headings
+}
+
+fn collect_headings(
+    parent: Node<'_>,
+    text: &Rope,
+    levels: &mut Vec<u8>,
+    headings: &mut Vec<Heading>,
+) {
+    let mut cursor = parent.walk();
+    for node in parent.named_children(&mut cursor) {
+        if node.kind() == "section" {
+            collect_headings(node, text, levels, headings);
+            continue;
+        }
+        let row = node.start_position().row;
+        let Some(level) = node_level(node, row) else {
+            continue;
+        };
+        let Some(content) = node.child_by_field_name("heading_content") else {
+            continue;
+        };
+        let source = text.slice(content.byte_range()).to_string();
+        let mut title = source.trim();
+        if node.kind() == "atx_heading" {
+            let prefix = title.trim_end_matches('#');
+            if prefix.is_empty() || prefix.ends_with([' ', '\t']) {
+                title = prefix.trim_end();
+            }
+        }
+        if title.is_empty() {
+            continue;
+        }
+        // Only ATX headings create grammar sections. Track both styles together.
+        while levels.last().is_some_and(|&parent| parent >= level) {
+            levels.pop();
+        }
+        headings.push(Heading {
+            row,
+            depth: levels.len(),
+            title: if title.contains('\n') {
+                title.lines().map(str::trim).collect::<Vec<_>>().join(" ")
+            } else {
+                title.to_owned()
+            },
+        });
+        levels.push(level);
     }
 }
 
@@ -318,6 +381,43 @@ mod tests {
         assert_eq!(level(2), Some(1));
         assert_eq!(level(3), None);
         assert_eq!(level(6), None);
+    }
+
+    #[test]
+    fn outline_counts_actual_ancestors_across_heading_styles() {
+        let text = Rope::from(
+            "### First\n###### Deep\n#### Peer\nRoot\n====\nPart\nTwo\n---\n##### Child\n# End",
+        );
+        let mut syntax = SyntaxHighlighter::new("markdown");
+        assert!(syntax.update(None, &text, None));
+        let headings = outline(syntax.tree().unwrap(), &text);
+        assert_eq!(
+            headings
+                .iter()
+                .map(|h| (h.row, h.depth, h.title.as_str()))
+                .collect::<Vec<_>>(),
+            [
+                (0, 0, "First"),
+                (1, 1, "Deep"),
+                (2, 1, "Peer"),
+                (3, 0, "Root"),
+                (5, 1, "Part Two"),
+                (8, 2, "Child"),
+                (9, 0, "End"),
+            ]
+        );
+    }
+
+    #[test]
+    fn outline_ignores_fences_and_trims_only_closing_markers() {
+        let text = Rope::from("  ## Résumé ###\n```\n# code\nText\n===\n```\n#### C#");
+        let mut syntax = SyntaxHighlighter::new("markdown");
+        assert!(syntax.update(None, &text, None));
+        let headings = outline(syntax.tree().unwrap(), &text);
+        assert_eq!(headings.len(), 2);
+        assert_eq!(headings[0].title, "Résumé");
+        assert_eq!(headings[1].title, "C#");
+        assert_eq!(headings[1].depth, 1);
     }
 
     #[test]

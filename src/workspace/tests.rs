@@ -4,6 +4,52 @@ use gpui::{App, px};
 use lsp_types::{Diagnostic, DiagnosticSeverity};
 
 #[gpui::test]
+fn markdown_outline_navigates_and_tracks_edits(cx: &mut gpui::TestAppContext) {
+    cx.update(gpui_component::init);
+    cx.update(bind_keys);
+    let mut doc = Document::untitled(crate::document::FileKind::Markdown);
+    doc.saved = format!("# Title\n\n{}## Section\n\nText", "body\n".repeat(150)).into();
+    let (view, cx) = cx.add_window_view(move |w, cx| Workspace::with_document(doc, w, cx));
+    cx.run_until_parked();
+    let editor = view.read_with(cx, |w, _| w.editor.clone());
+    let first = cx.debug_bounds("markdown-heading-0").unwrap();
+    let section = cx.debug_bounds("markdown-heading-152").unwrap();
+    assert!(first.left() >= editor.read_with(cx, |e, _| e.input_bounds().right()));
+    cx.simulate_click(section.center(), Default::default());
+    cx.run_until_parked();
+    editor.read_with(cx, |e, _| {
+        assert_eq!(e.cursor_position().line, 152);
+        assert!(e.visible_row_range().unwrap().contains(&152));
+    });
+    cx.simulate_input("plain ");
+    cx.run_until_parked();
+    // Allow a timed-out incremental parse to complete on the background executor.
+    cx.update(|_, cx| cx.background_executor().clone())
+        .advance_clock(std::time::Duration::from_millis(160));
+    cx.run_until_parked();
+    view.read_with(cx, |w, cx| {
+        let e = w.editor.read(cx);
+        assert!(
+            e.value().ends_with("plain ## Section\n\nText"),
+            "{:?} {:?}",
+            e.cursor_position(),
+            e.value()
+        );
+        assert_eq!(w.markdown.as_ref().unwrap().headings.read(cx).len(), 1);
+    });
+    assert!(cx.debug_bounds("markdown-heading-152").is_none());
+    assert!(cx.debug_bounds("markdown-heading-0").is_some());
+    view.update_in(cx, |w, _, cx| {
+        w.folder = Some(std::env::current_dir().unwrap());
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let heading = cx.debug_bounds("markdown-heading-0").unwrap();
+    let output = view.read_with(cx, |w, _| w.output_scroll.bounds());
+    assert!(output.top() > heading.bottom() && output.size.height > px(0.));
+}
+
+#[gpui::test]
 fn markdown_emphasis_shortcuts(cx: &mut gpui::TestAppContext) {
     cx.update(gpui_component::init);
     cx.update(bind_keys);

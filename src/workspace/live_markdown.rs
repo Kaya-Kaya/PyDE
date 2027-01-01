@@ -3,9 +3,9 @@
 use super::{markdown, typography};
 use crate::language;
 use gpui::{
-    AnyElement, App, AvailableSpace, Bounds, ContentMask, Entity, Focusable, InteractiveElement,
-    IntoElement, MouseButton, ParentElement, Pixels, Styled, StyledText, TextLayout, Window,
-    canvas, div, fill, point, px, size,
+    AnyElement, App, AppContext, AvailableSpace, Bounds, ContentMask, Entity, Focusable,
+    InteractiveElement, IntoElement, MouseButton, ParentElement, Pixels, Styled, StyledText,
+    TextLayout, Window, canvas, div, fill, point, px, size,
 };
 use gpui_component::{
     ActiveTheme,
@@ -30,6 +30,8 @@ impl SpacerProvider for ExtraRows {
 #[derive(Clone)]
 pub(super) struct Preview {
     syntax: Rc<RefCell<SyntaxHighlighter>>,
+    pub(super) headings: Entity<Rc<Vec<language::Heading>>>,
+    pub(super) outline_scroll: gpui::UniformListScrollHandle,
     extra: Rc<ExtraRows>,
 }
 
@@ -40,15 +42,38 @@ struct Block {
 }
 
 impl Preview {
-    pub(super) fn attach(editor: &Entity<EditorState>, window: &mut Window, cx: &mut App) -> Self {
+    pub(super) fn attach(
+        editor: &Entity<EditorState>,
+        window: &mut Window,
+        cx: &mut gpui::Context<super::Workspace>,
+    ) -> Self {
         let syntax = Rc::new(RefCell::new(SyntaxHighlighter::new("markdown")));
+        let headings = cx.new(|_| Rc::new(Vec::new()));
+        cx.observe(&headings, |_, _, cx| cx.notify()).detach();
+        let mut line = editor.read(cx).cursor_position().line;
+        cx.observe(editor, move |this, editor, cx| {
+            let next = editor.read(cx).cursor_position().line;
+            if this.markdown.is_some() && next != line {
+                line = next;
+                cx.notify();
+            }
+        })
+        .detach();
         let extra = Rc::new(ExtraRows::default());
         editor.update(cx, |state, cx| {
             state.set_soft_wrap(true, window, cx);
-            state.set_highlighter_factory(language::markdown_highlighter(syntax.clone()), cx);
+            state.set_highlighter_factory(
+                language::markdown_highlighter(syntax.clone(), headings.clone()),
+                cx,
+            );
             state.set_spacer_provider(Some(extra.clone()), cx);
         });
-        Self { syntax, extra }
+        Self {
+            syntax,
+            extra,
+            headings,
+            outline_scroll: Default::default(),
+        }
     }
 
     pub(super) fn layer(

@@ -13,6 +13,7 @@ mod live_markdown;
 mod macos;
 mod markdown;
 mod notebook;
+mod outline;
 mod output;
 mod problems;
 mod python_editor;
@@ -491,7 +492,11 @@ impl Workspace {
         window: &mut Window,
         cx: &Context<Self>,
     ) -> impl IntoElement {
-        if self.notebook.is_none() && self.folder.is_none() && !self.document.is_python() {
+        if self.notebook.is_none()
+            && self.markdown.is_none()
+            && self.folder.is_none()
+            && !self.document.is_python()
+        {
             return self.editor_pane(window, cx).into_any_element();
         }
         let split = self
@@ -509,6 +514,15 @@ impl Workspace {
     }
 
     fn right_panel(&self, cx: &Context<Self>) -> gpui::AnyElement {
+        let outline = self
+            .markdown
+            .as_ref()
+            .map(|preview| self.outline_pane(preview, cx));
+        if self.folder.is_none()
+            && let Some(outline) = outline
+        {
+            return outline;
+        }
         let debugging = self.debug_commands.is_some();
         let output = if self.notebook.is_some() {
             self.debugger_pane(cx).into_any_element()
@@ -530,7 +544,23 @@ impl Workspace {
         } else {
             self.output_pane(cx).into_any_element()
         };
-        if let Some(problems) = self.problems_pane(cx) {
+        if let Some(outline) = outline {
+            // Project tabs retain their run controls and output below the outline.
+            blue_divider(v_resizable("outline-split"))
+                .with_state(&self.sidebar_split)
+                .child(
+                    resizable_panel()
+                        .size_range(px(90.)..Pixels::MAX)
+                        .child(outline),
+                )
+                .child(
+                    resizable_panel()
+                        .size(px(220.))
+                        .size_range(px(if debugging { 210. } else { 120. })..Pixels::MAX)
+                        .child(output),
+                )
+                .into_any_element()
+        } else if let Some(problems) = self.problems_pane(cx) {
             blue_divider(v_resizable("sidebar-split"))
                 .with_state(&self.sidebar_split)
                 .child(
