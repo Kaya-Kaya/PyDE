@@ -21,5 +21,5 @@ pub(crate) use docstring::documentation_markdown;
 pub(crate) use hover::IdentifierHover;
 pub(crate) use ruff::format as format_python;
 pub(crate) use signature::Signature;
-pub(crate) use syntax::{init as init_syntax, python_highlighter};
+pub(crate) use syntax::{highlighter, init as init_syntax};
 pub(crate) use ty::Ty;

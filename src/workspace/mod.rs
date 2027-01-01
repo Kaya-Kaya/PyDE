@@ -133,7 +133,11 @@ impl Workspace {
         let notebook = notebook::Notebook::open(&document, window, cx);
         let editor = cx.new(|cx| {
             EditorState::new(window, cx)
-                .language(if python { "python" } else { "text" })
+                .language(if welcome {
+                    "text"
+                } else {
+                    document.editor_language()
+                })
                 .folding(python)
                 .tab_size(gpui_component::input::TabSize {
                     tab_size,
@@ -150,8 +154,8 @@ impl Workspace {
         });
         let python_editor = python.then(|| PythonEditor::new(&editor, None, window, cx));
         let (problem_highlight, hint_fades, breakpoints) = editor.update(cx, |editor, cx| {
+            editor.set_highlighter_factory(crate::language::highlighter(), cx);
             if let Some(controls) = &python_editor {
-                editor.set_highlighter_factory(crate::language::python_highlighter(), cx);
                 editor.lsp_mut().completion_menu.max_width = typography::completion_width(cx);
                 editor.lsp_mut().completion_provider = Some(Rc::new(Completions {
                     client: None,
@@ -273,7 +277,7 @@ impl Workspace {
         }
     }
 
-    // First save can turn an untitled Python buffer into plain text. Keep
+    // First save can turn an untitled buffer into Markdown or plain text. Keep
     // the editor itself so selections and undo history survive the switch.
     fn disable_python(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.client = None;
@@ -293,8 +297,7 @@ impl Workspace {
             editor.dismiss_hover_popover(cx);
             *editor.lsp_mut() = Default::default();
             editor.set_folding(false, window, cx);
-            editor.set_highlighter_factory(Rc::new(|_| None), cx);
-            editor.set_highlighter("text", cx);
+            editor.set_highlighter(self.document.editor_language(), cx);
         });
     }
 

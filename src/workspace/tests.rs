@@ -327,6 +327,25 @@ fn notebook_tab_completes_in_focused_cell_and_saves_local_edits(cx: &mut gpui::T
 }
 
 #[gpui::test]
+fn markdown_documents_use_markdown_syntax(cx: &mut gpui::TestAppContext) {
+    cx.update(gpui_component::init);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Notes.MD");
+    std::fs::write(&path, "# Heading\n\nSome **bold** text.").unwrap();
+    for doc in [
+        Document::untitled(crate::document::FileKind::Markdown),
+        Document::open(&path).unwrap(),
+    ] {
+        let (view, cx) = cx.add_window_view(move |w, cx| Workspace::with_document(doc, w, cx));
+        cx.run_until_parked();
+        view.read_with(cx, |w, cx| {
+            assert_eq!(w.editor.read(cx).language_name().as_ref(), "markdown");
+            assert!(w.python_editor.is_none());
+        });
+    }
+}
+
+#[gpui::test]
 fn notebook_edits_round_trip_without_starting_a_kernel(cx: &mut gpui::TestAppContext) {
     cx.update(gpui_component::init);
     cx.update(bind_keys);
@@ -346,6 +365,10 @@ fn notebook_edits_round_trip_without_starting_a_kernel(cx: &mut gpui::TestAppCon
     cx.simulate_input("# Notes");
     cx.simulate_keystrokes("escape m");
     cx.run_until_parked();
+    let editor = view.read_with(cx, |w, cx| {
+        w.notebook.as_ref().unwrap().read(cx).cell_editor(1)
+    });
+    assert_eq!(editor.read_with(cx, |e, _| e.language_name()), "markdown");
     assert!(view.read_with(cx, |w, cx| w.is_dirty(cx) && !w.running(cx)));
     cx.dispatch_action(super::Save);
     cx.run_until_parked();

@@ -64,6 +64,23 @@ impl Document {
         )
     }
 
+    pub(crate) fn editor_language(&self) -> &'static str {
+        if self.is_python() {
+            return "python";
+        }
+        let markdown =
+            self.path
+                .as_ref()
+                .map_or(matches!(self.untitled_kind, FileKind::Markdown), |path| {
+                    path.extension().is_some_and(|ext| {
+                        ["md", "markdown", "mdx"]
+                            .iter()
+                            .any(|suffix| ext.eq_ignore_ascii_case(suffix))
+                    })
+                });
+        if markdown { "markdown" } else { "text" }
+    }
+
     pub(crate) fn is_python_path(path: &std::path::Path) -> bool {
         path.extension()
             .and_then(|ext| ext.to_str())

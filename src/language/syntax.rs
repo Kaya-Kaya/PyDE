@@ -20,16 +20,19 @@ pub(crate) fn init() {
     LanguageRegistry::singleton().register("python", &grammar);
 }
 
-pub(crate) fn python_highlighter() -> InputHighlighterFactory {
+pub(crate) fn highlighter() -> InputHighlighterFactory {
     Rc::new(|language| {
-        Some(Box::new(PythonHighlighter {
+        if !matches!(language, "python" | "markdown") {
+            return None;
+        }
+        Some(Box::new(EditorHighlighter {
             syntax: Rc::new(RefCell::new(SyntaxHighlighter::new(language))),
             pending: None,
         }))
     })
 }
 
-struct PythonHighlighter {
+struct EditorHighlighter {
     syntax: Rc<RefCell<SyntaxHighlighter>>,
     pending: Option<Task<()>>,
 }
@@ -46,7 +49,7 @@ fn tree_edit(edit: InputEdit) -> tree_sitter::InputEdit {
     }
 }
 
-impl InputHighlighter for PythonHighlighter {
+impl InputHighlighter for EditorHighlighter {
     fn language(&self) -> SharedString {
         self.syntax.borrow().language().clone()
     }
@@ -81,6 +84,7 @@ impl InputHighlighter for PythonHighlighter {
         // A timed-out highlighter already holds the new text, so retry on a
         // fresh parser off the UI thread. Dropping the task cancels delivery.
         let syntax = self.syntax.clone();
+        let language = self.language();
         let snapshot = text.clone();
         self.pending = Some(cx.spawn_in(window, async move |editor, cx| {
             if !first {
@@ -91,11 +95,11 @@ impl InputHighlighter for PythonHighlighter {
             let (parsed, folds) = cx
                 .background_executor()
                 .spawn(async move {
-                    let mut parsed = SyntaxHighlighter::new("python");
+                    let mut parsed = SyntaxHighlighter::new(&language);
                     parsed.update(None, &snapshot, None);
                     let folds = parsed
                         .tree()
-                        .filter(|_| folding)
+                        .filter(|_| folding && language == "python")
                         .map(|tree| super::folding::ranges(tree, &snapshot, 0..=usize::MAX))
                         .unwrap_or_default();
                     (parsed, folds)
@@ -128,6 +132,9 @@ impl InputHighlighter for PythonHighlighter {
     }
 
     fn fold_ranges(&self, text: &Rope) -> Vec<FoldRange> {
+        if self.language() != "python" {
+            return Vec::new();
+        }
         self.syntax
             .borrow()
             .tree()
@@ -136,6 +143,9 @@ impl InputHighlighter for PythonHighlighter {
     }
 
     fn fold_ranges_for_edit(&self, range: Range<usize>, text: &Rope) -> Vec<FoldRange> {
+        if self.language() != "python" {
+            return Vec::new();
+        }
         let rows = text.offset_to_point(range.start).row
             ..=text.offset_to_point(range.end.min(text.len())).row;
         self.syntax
@@ -143,6 +153,34 @@ impl InputHighlighter for PythonHighlighter {
             .tree()
             .map(|tree| super::folding::ranges(tree, text, rows))
             .unwrap_or_default()
+    }
+}
+
+#[test]
+fn markdown_highlights_blocks_inline_content_and_python_fences() {
+    use gpui_component::highlighter::HighlightTheme;
+    init();
+    let source = "# Title\n\nSome **bold** and `code`.\n\n```python\nreturn 42\n```\n";
+    let mut syntax = SyntaxHighlighter::new("markdown");
+    assert!(syntax.update(None, &Rope::from(source), None));
+    let theme = HighlightTheme::default_dark();
+    let styles = syntax.styles(&(0..source.len()), &*theme);
+    let style = |token: &str| {
+        let start = source.find(token).unwrap();
+        &styles
+            .iter()
+            .find(|(range, _)| range.contains(&start))
+            .unwrap()
+            .1
+    };
+    assert_eq!(style("bold").font_weight, Some(gpui::FontWeight::BOLD));
+    assert!(style("code").color.is_some());
+    for (token, role) in [("Title", "title"), ("return", "keyword"), ("42", "number")] {
+        assert_eq!(
+            style(token).color,
+            theme.style.syntax.style(role).unwrap().color,
+            "{token}"
+        );
     }
 }
 

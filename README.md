@@ -117,6 +117,10 @@ the search. Click **+** or press **Cmd+N** / **Ctrl+N** to open **New Tab**.
 Under **New…**, choose **Python** (`.py`), **Jupyter** (`.ipynb`),
 or **Markdown** (`.md`). Notebooks start with one empty Python code cell.
 
+Tree-sitter highlights Markdown source in `.md`, `.markdown`, and `.mdx` files
+and in notebook Markdown cells while editing. It recognizes headings, emphasis,
+links, inline code, and Python syntax inside fenced `python` blocks.
+
 ### Jupyter notebooks
 
 Open a version 4 `.ipynb` file or choose **Jupyter** on New Tab. PyDE shows

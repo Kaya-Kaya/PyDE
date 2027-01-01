@@ -45,12 +45,13 @@ impl Cell {
             .then(|| super::PythonEditor::new(&self.editor, Some(scroll.clone()), window, cx));
         self.editor.update(cx, |e, cx| {
             *e.lsp_mut() = Default::default();
-            e.set_highlighter(if python { "python" } else { "text" }, cx);
-            if python {
-                e.set_highlighter_factory(crate::language::python_highlighter(), cx);
-            } else {
-                e.set_highlighter_factory(Rc::new(|_| None), cx);
-            }
+            let language = match self.data["cell_type"].as_str() {
+                Some("code") => "python",
+                Some("markdown") => "markdown",
+                _ => "text",
+            };
+            e.set_highlighter(language, cx);
+            e.set_highlighter_factory(crate::language::highlighter(), cx);
         });
     }
     fn new(
