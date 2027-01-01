@@ -39,6 +39,8 @@ fn main() -> anyhow::Result<()> {
             let options = WindowOptions::default();
             cx.open_window(
                 WindowOptions {
+                    #[cfg(target_os = "linux")]
+                    icon: icons::window_icon(cx),
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
                     window_background: theme::backdrop(&settings),
                     ..options

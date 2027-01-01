@@ -6,11 +6,54 @@ pub(crate) use search::SearchAssets;
 
 pub(crate) const FAMILY: &str = "Pyde Icons";
 const FONT: &[u8] = include_bytes!("../assets/pyde-icons.ttf");
+#[cfg(any(target_os = "macos", target_os = "linux", test))]
+const APP_ICON: &[u8] = include_bytes!("../assets/pyde.svg");
 
 pub(crate) fn init(cx: &App) {
+    #[cfg(target_os = "macos")]
+    set_app_icon();
     cx.text_system()
         .add_fonts(vec![std::borrow::Cow::Borrowed(FONT)])
         .expect("invalid bundled icon font");
+}
+
+#[cfg(target_os = "macos")]
+fn set_app_icon() {
+    use objc2::{AnyThread, MainThreadMarker, class, msg_send, rc::Retained};
+    use objc2_app_kit::{NSApplication, NSImage};
+
+    let main = MainThreadMarker::new().expect("AppKit startup must run on the main thread");
+    // SAFETY: NSData copies exactly the embedded SVG bytes from this valid slice.
+    let data: Retained<_> = unsafe {
+        msg_send![class!(NSData), dataWithBytes: APP_ICON.as_ptr().cast::<std::ffi::c_void>(), length: APP_ICON.len()]
+    };
+    if let Some(icon) = NSImage::initWithData(NSImage::alloc(), &*data) {
+        let app = NSApplication::sharedApplication(main);
+        // SAFETY: The image is non-null and the application is on its main thread.
+        unsafe { app.setApplicationIconImage(Some(&icon)) };
+    }
+}
+
+#[cfg(any(target_os = "linux", test))]
+pub(crate) fn window_icon(cx: &App) -> Option<std::sync::Arc<image::RgbaImage>> {
+    let frame = cx.svg_renderer().render_single_frame(APP_ICON, 0.25).ok()?;
+    let size = frame.size(0);
+    let mut bytes = frame.as_bytes(0)?.to_vec();
+    // GPUI renders BGRA, while X11's WindowOptions expects RGBA.
+    for pixel in bytes.chunks_exact_mut(4) {
+        pixel.swap(0, 2);
+    }
+    image::RgbaImage::from_raw(size.width.0 as u32, size.height.0 as u32, bytes).map(Into::into)
+}
+
+#[gpui::test]
+fn window_icon_has_transparent_corners_and_a_blue_mark(cx: &mut gpui::TestAppContext) {
+    let icon = cx.update(|cx| window_icon(cx).unwrap());
+    let (width, height) = icon.dimensions();
+    assert_eq!(width, height);
+    assert_eq!(icon.get_pixel(0, 0)[3], 0);
+    let mark = icon.get_pixel(width / 4, height / 2);
+    assert!(mark[2] > mark[0] && mark[3] == 255);
 }
 
 #[derive(Clone, Copy)]
