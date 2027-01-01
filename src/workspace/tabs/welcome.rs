@@ -630,7 +630,7 @@ impl Tabs {
                     .flex()
                     .justify_center()
                     .px_4()
-                    .pt((window.viewport_size().height * 0.15).min(font * 10.))
+                    .pt((window.viewport_size().height * 0.05).min(font * 3.))
                     .pb_4()
                     .child(sections),
             )
