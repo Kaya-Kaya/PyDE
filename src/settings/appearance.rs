@@ -5,14 +5,13 @@ use crate::{
     workspace::typography,
 };
 use gpui::{
-    App, AppContext, Context, Entity, Focusable, Hsla, InteractiveElement, IntoElement,
-    ParentElement, PathBuilder, StatefulInteractiveElement, Styled, canvas, div, point,
-    prelude::FluentBuilder, px,
+    App, AppContext, Context, Entity, Hsla, InteractiveElement, IntoElement, ParentElement,
+    PathBuilder, StatefulInteractiveElement, Styled, canvas, div, point, prelude::FluentBuilder,
+    px,
 };
 use gpui_component::{
-    ActiveTheme, Sizable, ThemeMode,
+    ActiveTheme, ThemeMode,
     button::{Button, ButtonVariants},
-    input::{Escape, Input, InputEvent, InputState},
     menu::{DropdownMenu, PopupMenuItem},
     slider::{Slider, SliderEvent, SliderState},
     switch::Switch,
@@ -131,124 +130,13 @@ fn preview(theme: ColorTheme, mode: Appearance, enabled: bool, cx: &App) -> impl
 }
 
 impl SettingsView {
-    pub(super) fn new_slider_input(
-        window: &mut gpui::Window,
-        cx: &mut Context<Self>,
-    ) -> Entity<InputState> {
-        let input = cx.new(|cx| InputState::new(window, cx));
-        cx.observe_window_activation(window, |this, window, cx| {
-            if !window.is_window_active() && this.editing_slider.take().is_some() {
-                cx.notify();
-            }
-        })
-        .detach();
-        cx.subscribe_in(
-            &input,
-            window,
-            |this, input, event: &InputEvent, window, cx| {
-                match event {
-                    InputEvent::Blur => {
-                        if this.editing_slider.take().is_some() {
-                            cx.notify();
-                        }
-                    }
-                    InputEvent::PressEnter { .. } => {
-                        let Some(slider) = this.editing_slider.take() else {
-                            return;
-                        };
-                        let text = input.read(cx).value();
-                        if let Ok(number) = text.trim().parse::<f32>()
-                            && number.is_finite()
-                        {
-                            slider.update(cx, |s, cx| {
-                                let min = s.min_value();
-                                let step = s.step_value();
-                                let snapped = min + ((number - min) / step).round() * step;
-                                s.set_value(snapped.clamp(min, s.max_value()), window, cx);
-                                // Use the same persistence and rollback path as a drag.
-                                cx.emit(SliderEvent::Release(s.value()));
-                            });
-                        }
-                        this.focus.focus(window, cx);
-                        cx.notify();
-                    }
-                    _ => (),
-                }
-            },
-        )
-        .detach();
-        input
-    }
-
-    fn slider_value(
-        &self,
-        label: &'static str,
-        state: &Entity<SliderState>,
-        unit: &str,
-        cx: &Context<Self>,
-    ) -> impl IntoElement {
-        let cell = div()
-            .w(cx.theme().font_size * 4.25)
-            .flex_shrink_0()
-            .h_6()
-            .flex()
-            .items_center()
-            .justify_end();
-        if self.editing_slider.as_ref() == Some(state) {
-            return cell
-                .debug_selector(|| "slider-input".into())
-                .on_mouse_down_out(cx.listener(|this, _, window, cx| {
-                    this.editing_slider = None;
-                    if this.slider_input.focus_handle(cx).is_focused(window) {
-                        this.focus.focus(window, cx);
-                    }
-                    cx.notify();
-                }))
-                .capture_action(cx.listener(|this, _: &Escape, window, cx| {
-                    cx.stop_propagation();
-                    this.editing_slider = None;
-                    this.focus.focus(window, cx);
-                    cx.notify();
-                }))
-                .gap_1()
-                .child(
-                    Input::new(&self.slider_input)
-                        .small()
-                        .w(cx.theme().font_size * 2.75)
-                        .aria_label(label),
-                )
-                .child(unit.trim().to_owned())
-                .into_any_element();
-        }
-        let slider = state.clone();
-        cell.id(label)
-            .debug_selector(move || label.into())
-            .cursor_text()
-            .child(format!("{:.0}{unit}", state.read(cx).value().start()))
-            .on_click(
-                cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
-                    if event.click_count() != 2 {
-                        return;
-                    }
-                    let value = format!("{:.0}", slider.read(cx).value().start());
-                    this.editing_slider = Some(slider.clone());
-                    this.slider_input.update(cx, |field, cx| {
-                        field.set_value(value, window, cx);
-                        field.focus(window, cx);
-                        field.select_all(window, cx);
-                    });
-                    cx.notify();
-                }),
-            )
-            .into_any_element()
-    }
-
     pub(super) fn background_slider(
         window: &gpui::Window,
         cx: &mut Context<Self>,
         settings: &Settings,
         get: fn(&Settings) -> f32,
         set: fn(&mut Settings, f32),
+        input: fn(&Self) -> &super::number_box::NumberInput,
     ) -> Entity<SliderState> {
         let initial = get(settings);
         let slider = cx.new(|_| {
@@ -265,13 +153,15 @@ impl SettingsView {
                 SliderEvent::Change(value) => {
                     let mut preview = cx.global::<Settings>().clone();
                     set(&mut preview, value.start());
+                    input(this).sync(&preview, window, cx);
                     crate::theme::set_background(preview, cx);
                     cx.notify();
                 }
                 SliderEvent::Release(value) => {
                     this.change(cx, |settings| set(settings, value.start()));
                     if this.error.is_some() {
-                        let saved = cx.global::<Settings>().clone();
+                        let saved = Self::values(this.local, cx);
+                        input(this).sync(&saved, window, cx);
                         slider.update(cx, |s, cx| s.set_value(get(&saved), window, cx));
                         crate::theme::set_background(saved, cx);
                     }
@@ -537,7 +427,11 @@ impl SettingsView {
 
     fn background_controls(&self, cx: &Context<Self>) -> impl IntoElement {
         let settings = Self::values(self.local, cx);
-        let slider = |label: &'static str, state: &Entity<SliderState>, unit: &str| {
+        let slider = |label: &'static str,
+                      state: &Entity<SliderState>,
+                      unit: &'static str,
+                      input: &super::number_box::NumberInput,
+                      set: fn(&mut Settings, u8)| {
             div()
                 .flex()
                 .items_center()
@@ -550,7 +444,24 @@ impl SettingsView {
                         .min_w_0()
                         .child(Slider::new(state).accessibility_label(label).w_full()),
                 )
-                .child(self.slider_value(label, state, unit, cx))
+                .child(
+                    div()
+                        .flex()
+                        .gap_1()
+                        .items_center()
+                        .child(self.number_box(
+                            super::number_box::NumberBox {
+                                input: input.state.clone(),
+                                label,
+                                min: 0,
+                                max: 100,
+                                value: state.read(cx).value().start().round() as u8,
+                                set,
+                            },
+                            cx,
+                        ))
+                        .child(unit),
+                )
         };
         let row = |title: &'static str| {
             div().flex().items_center().justify_between().gap_3().child(
@@ -572,7 +483,13 @@ impl SettingsView {
             .child(
                 row("Transparency")
                     .when(settings.transparency, |row| {
-                        row.child(slider("Transparency", &self.transparency, "%"))
+                        row.child(slider(
+                            "Transparency",
+                            &self.transparency,
+                            "%",
+                            &self.opacity_input,
+                            |s, n| s.background_opacity = (100 - n) as f32 / 100.,
+                        ))
                     })
                     .child(
                         Switch::new("transparency")
@@ -587,7 +504,15 @@ impl SettingsView {
                     row("Blur")
                         .when(
                             settings.background_blur && crate::theme::adjustable_blur(),
-                            |row| row.child(slider("Blur radius", &self.radius, "px")),
+                            |row| {
+                                row.child(slider(
+                                    "Blur radius",
+                                    &self.radius,
+                                    "px",
+                                    &self.radius_input,
+                                    |s, n| s.blur_radius = n,
+                                ))
+                            },
                         )
                         .child(
                             Switch::new("background-blur")

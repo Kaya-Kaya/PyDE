@@ -1,5 +1,5 @@
 use super::{Settings, window::SettingsView};
-use crate::{icons::Icon, workspace::typography};
+use crate::icons::Icon;
 use gpui::{
     AppContext, Context, Entity, Focusable, InteractiveElement, IntoElement, ParentElement,
     StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder,
@@ -9,8 +9,9 @@ use gpui_component::{
     input::{Escape, Input, InputEvent, InputState},
 };
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(super) struct NumberBox {
+    pub input: Entity<InputState>,
     pub label: &'static str,
     pub min: u8,
     pub max: u8,
@@ -19,145 +20,128 @@ pub(super) struct NumberBox {
 }
 
 impl NumberBox {
-    fn parse(self, text: &str) -> Option<u8> {
+    fn parse(&self, text: &str) -> Option<u8> {
         let n = text.trim().parse::<f64>().ok()?;
         n.is_finite()
             .then(|| n.round().clamp(self.min.into(), self.max.into()) as u8)
     }
 
-    fn step(self, value: u8, up: bool) -> u8 {
+    fn step(&self, value: u8, up: bool) -> u8 {
         value
             .saturating_add_signed(if up { 1 } else { -1 })
             .clamp(self.min, self.max)
     }
 }
 
-impl SettingsView {
-    pub(super) fn new_number_input(
+pub(super) struct NumberInput {
+    pub state: Entity<InputState>,
+    get: fn(&Settings) -> u8,
+}
+
+impl NumberInput {
+    pub(super) fn new(
+        settings: &Settings,
+        get: fn(&Settings) -> u8,
         window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Entity<InputState> {
-        let input = cx.new(|cx| InputState::new(window, cx));
-        cx.observe_window_activation(window, |this, window, cx| {
-            if !window.is_window_active() && this.editing_number.take().is_some() {
-                cx.notify();
+        cx: &mut Context<SettingsView>,
+    ) -> Self {
+        let input =
+            cx.new(|cx| InputState::new(window, cx).default_value(get(settings).to_string()));
+        let state = input.clone();
+        cx.observe_window_activation(window, move |this, window, cx| {
+            if !window.is_window_active() && state.focus_handle(cx).is_focused(window) {
+                this.focus.focus(window, cx);
             }
         })
         .detach();
         cx.subscribe_in(
             &input,
             window,
-            |this, _, event: &InputEvent, window, cx| match event {
-                InputEvent::Blur => {
-                    if this.editing_number.take().is_some() {
-                        cx.notify();
-                    }
+            move |this, input, event: &InputEvent, window, cx| {
+                if matches!(event, InputEvent::Blur) {
+                    Self::restore(
+                        &input,
+                        get(&SettingsView::values(this.local, cx)),
+                        window,
+                        cx,
+                    );
                 }
-                InputEvent::PressEnter { .. } => this.commit_number(window, cx),
-                _ => (),
             },
         )
         .detach();
-        input
+        Self { state: input, get }
     }
 
-    fn commit_number(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(field) = self.editing_number.take() else {
-            return;
-        };
-        let text = self.number_input.read(cx).value();
-        if let Some(value) = field.parse(&text)
-            && value != field.value
-        {
-            self.change(cx, |s| (field.set)(s, value));
+    pub(super) fn sync(
+        &self,
+        settings: &Settings,
+        window: &mut Window,
+        cx: &mut Context<SettingsView>,
+    ) {
+        Self::restore(&self.state, (self.get)(settings), window, cx);
+    }
+
+    fn restore(
+        input: &Entity<InputState>,
+        value: u8,
+        window: &mut Window,
+        cx: &mut Context<SettingsView>,
+    ) {
+        let value = value.to_string();
+        if input.read(cx).value().as_ref() != value {
+            input.update(cx, |state, cx| state.set_value(value, window, cx));
         }
-        self.focus.focus(window, cx);
-        cx.notify();
     }
+}
 
-    fn cancel_number(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.editing_number = None;
-        if self.number_input.focus_handle(cx).is_focused(window) {
-            self.focus.focus(window, cx);
-        }
-        cx.notify();
-    }
-
+impl SettingsView {
     pub(super) fn number_box(&self, field: NumberBox, cx: &Context<Self>) -> impl IntoElement {
         let label = field.label;
         let colors = cx.theme();
         let width = colors.font_size * 3.;
-        let value = if self.editing_number.is_some_and(|n| n.label == label) {
-            div()
-                .w(width)
-                .on_mouse_down_out(
-                    cx.listener(|this, _, window, cx| this.cancel_number(window, cx)),
-                )
-                .capture_action(cx.listener(|this, _: &Escape, window, cx| {
-                    cx.stop_propagation();
-                    this.cancel_number(window, cx);
-                }))
-                .capture_key_down(cx.listener(
-                    move |this, event: &gpui::KeyDownEvent, window, cx| {
-                        let up = match event.keystroke.key.as_str() {
-                            "enter" => {
-                                cx.stop_propagation();
-                                return this.commit_number(window, cx);
+        let input = field.input.clone();
+        let edit = field.clone();
+        let value = div()
+            .debug_selector(move || label.into())
+            .w(width)
+            .on_mouse_down_out(cx.listener(move |this, _, window, cx| {
+                if input.focus_handle(cx).is_focused(window) {
+                    NumberInput::restore(&input, field.value, window, cx);
+                    this.focus.focus(window, cx);
+                }
+            }))
+            .capture_action(cx.listener(|this, _: &Escape, window, cx| {
+                cx.stop_propagation();
+                this.focus.focus(window, cx);
+            }))
+            .capture_key_down(
+                cx.listener(move |this, event: &gpui::KeyDownEvent, window, cx| {
+                    let up = match event.keystroke.key.as_str() {
+                        "enter" => {
+                            cx.stop_propagation();
+                            let text = edit.input.read(cx).value();
+                            if let Some(value) = edit.parse(&text) {
+                                this.change(cx, |s| (edit.set)(s, value));
                             }
-                            "up" => true,
-                            "down" => false,
-                            _ => return,
-                        };
-                        cx.stop_propagation();
-                        this.number_input.update(cx, |input, cx| {
-                            let n = field.parse(&input.value()).unwrap_or(field.value);
-                            input.set_value(field.step(n, up).to_string(), window, cx);
-                            input.select_all(window, cx);
-                        });
-                    },
-                ))
-                .child(
-                    Input::new(&self.number_input)
-                        .small()
-                        .w_full()
-                        .aria_label(label),
-                )
-                .into_any_element()
-        } else {
-            div()
-                .id(label)
-                .debug_selector(move || label.into())
-                .aria_label(label)
-                .w(width)
-                .h_6()
-                .flex()
-                .items_center()
-                .justify_center()
-                .cursor_text()
-                .border_1()
-                .border_color(colors.border)
-                .rounded_md()
-                .bg(colors.background)
-                .text_size(typography::interface(cx))
-                .child(field.value.to_string())
-                .on_click(
-                    cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
-                        if event.click_count() != 2 {
+                            this.focus.focus(window, cx);
                             return;
                         }
-                        this.editing_number = Some(field);
-                        this.number_input.update(cx, |input, cx| {
-                            input.set_value(field.value.to_string(), window, cx);
-                            input.focus(window, cx);
-                            input.select_all(window, cx);
-                        });
-                        cx.notify();
-                    }),
-                )
-                .into_any_element()
-        };
+                        "up" => true,
+                        "down" => false,
+                        _ => return,
+                    };
+                    cx.stop_propagation();
+                    edit.input.update(cx, |input, cx| {
+                        let n = edit.parse(&input.value()).unwrap_or(edit.value);
+                        input.set_value(edit.step(n, up).to_string(), window, cx);
+                        input.select_all(window, cx);
+                    });
+                }),
+            )
+            .child(Input::new(&field.input).small().w_full().aria_label(label));
         let arrow = |up| {
             let next = field.step(field.value, up);
+            let input = field.input.clone();
             let action = if up { "Increase" } else { "Decrease" };
             div()
                 .id(gpui::SharedString::from(format!("{action} {label}")))
@@ -174,11 +158,14 @@ impl SettingsView {
                     d.text_color(colors.muted_foreground)
                 })
                 .when(next != field.value, |d| {
-                    d.cursor_pointer().hover(|s| s.bg(colors.accent)).on_click(
-                        cx.listener(move |this, _, _, cx| {
-                            this.change(cx, |s| (field.set)(s, next))
-                        }),
-                    )
+                    d.cursor_pointer()
+                        .hover(|s| s.bg(colors.accent))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.change(cx, |s| (field.set)(s, next));
+                            if this.error.is_none() {
+                                NumberInput::restore(&input, next, window, cx);
+                            }
+                        }))
                 })
                 .child(if up { Icon::Up } else { Icon::Down }.at(12.))
         };

@@ -1,49 +1,11 @@
-use super::{Settings, window::SettingsView};
+use super::{number_box::NumberBox, window::SettingsView};
 use gpui::{
-    AppContext, Context, Entity, InteractiveElement, IntoElement, ParentElement, Styled, Window,
-    div, prelude::FluentBuilder, px,
+    Context, InteractiveElement, IntoElement, ParentElement, Styled, div, prelude::FluentBuilder,
 };
-use gpui_component::{
-    ActiveTheme, Sizable,
-    input::{Input, InputEvent, InputState},
-    switch::Switch,
-};
+use gpui_component::{ActiveTheme, switch::Switch};
 use std::num::NonZeroU8;
 
 impl SettingsView {
-    pub(super) fn width_input(
-        window: &mut Window,
-        cx: &mut Context<Self>,
-        settings: &Settings,
-    ) -> Entity<InputState> {
-        let initial = settings.tab_size().to_string();
-        let input = cx.new(|cx| {
-            InputState::new(window, cx)
-                .default_value(initial)
-                .validate(|s, _| s.is_empty() || s.parse::<NonZeroU8>().is_ok())
-        });
-        cx.subscribe_in(
-            &input,
-            window,
-            |this, field, event: &InputEvent, window, cx| match event {
-                InputEvent::Change => {
-                    if let Ok(size) = field.read(cx).value().parse::<NonZeroU8>() {
-                        this.change(cx, |s| s.tab_size_override = Some(size));
-                    }
-                }
-                InputEvent::Blur | InputEvent::PressEnter { .. } => {
-                    let value = Self::values(this.local, cx).tab_size().to_string();
-                    if field.read(cx).value().as_ref() != value {
-                        field.update(cx, |f, cx| f.set_value(value, window, cx));
-                    }
-                }
-                _ => (),
-            },
-        )
-        .detach();
-        input
-    }
-
     pub(super) fn editor(&self, cx: &Context<Self>) -> impl IntoElement {
         let settings = Self::values(self.local, cx);
         let enabled = settings.format_on_save;
@@ -56,13 +18,17 @@ impl SettingsView {
                     .pb_3()
                     .child("Tab size (spaces)")
                     .children(self.reset("editor.tab_size", cx))
-                    .child(
-                        div().w(px(68.)).child(
-                            Input::new(&self.width)
-                                .small()
-                                .aria_label("Tab size in spaces"),
-                        ),
-                    ),
+                    .child(self.number_box(
+                        NumberBox {
+                            input: self.width.state.clone(),
+                            label: "Tab size in spaces",
+                            value: settings.tab_size() as u8,
+                            min: 1,
+                            max: u8::MAX,
+                            set: |s, n| s.tab_size_override = NonZeroU8::new(n),
+                        },
+                        cx,
+                    )),
             )
             .child(
                 div()

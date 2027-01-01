@@ -34,7 +34,10 @@ anything outside that scope, including substituting a different design change.
   sizes from `src/workspace/typography.rs` (`editor`, `interface`, or
   `secondary`) for all text, including menus and popups. Avoid hardcoded
   colors and font sizes so the UI follows the user's theme and font settings.
-- For inline value edits, double-click to edit and select the current value.
+- Use `src/settings/number_box.rs` for every editable number in Settings,
+  including slider values. Keep the input always editable with adjacent
+  up/down buttons, clamp to the setting's range, and keep units outside.
+- For other inline value edits, double-click to edit and select the current value.
   Enter commits; Escape, focus loss, or clicking outside cancels without saving.
   Let the same outside click perform its intended action. For sliders, edit
   the number without units, clamp to the range and snap to the slider step.

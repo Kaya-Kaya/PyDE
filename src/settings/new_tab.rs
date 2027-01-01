@@ -244,6 +244,7 @@ impl SettingsView {
                     .children(self.reset("appearance.new_tab.recent_limit", cx))
                     .child(self.number_box(
                         super::number_box::NumberBox {
+                            input: self.recent_limit.state.clone(),
                             label: "Recent entries per list",
                             min: 1,
                             max: MAX_RECENTS as u8,

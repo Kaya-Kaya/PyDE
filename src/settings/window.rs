@@ -1,11 +1,12 @@
 use super::Settings;
+use super::number_box::NumberInput;
 use crate::workspace::typography;
 use gpui::{
     AnyWindowHandle, App, AppContext, Bounds, Context, Entity, FocusHandle, InteractiveElement,
     IntoElement, KeyBinding, ParentElement, Render, StatefulInteractiveElement, Styled, Window,
     WindowBounds, WindowOptions, div, prelude::FluentBuilder, px, size,
 };
-use gpui_component::{ActiveTheme, Root, StyledExt, input::InputState};
+use gpui_component::{ActiveTheme, Root, StyledExt};
 
 gpui::actions!(pyde, [OpenSettings, CloseSettings, ToggleTransparency]);
 
@@ -101,14 +102,15 @@ pub(super) struct SettingsView {
     page: Page,
     pub(super) focus: FocusHandle,
     pub(super) recording: Option<usize>,
-    pub(super) width: Entity<InputState>,
+    pub(super) width: NumberInput,
     pub(super) fonts: super::fonts::FontControls,
     pub(super) transparency: Entity<gpui_component::slider::SliderState>,
     pub(super) radius: Entity<gpui_component::slider::SliderState>,
-    pub(super) slider_input: Entity<InputState>,
-    pub(super) number_input: Entity<InputState>,
-    pub(super) editing_number: Option<super::number_box::NumberBox>,
-    pub(super) editing_slider: Option<Entity<gpui_component::slider::SliderState>>,
+    pub(super) opacity_input: NumberInput,
+    pub(super) radius_input: NumberInput,
+    pub(super) editor_size: super::number_box::NumberInput,
+    pub(super) interface_size: super::number_box::NumberInput,
+    pub(super) recent_limit: super::number_box::NumberInput,
     pub(super) path: Option<std::path::PathBuf>,
     pub(super) error: Option<String>,
 }
@@ -134,21 +136,19 @@ impl SettingsView {
             self.local = local;
         }
         self.path = if self.local { path } else { Settings::path() };
-        self.editing_slider = None;
-        self.editing_number = None;
         self.recording = None;
         let settings = Self::values(self.local, cx);
-        let width = settings.tab_size().to_string();
-        if self.width.read(cx).value().as_ref() != width {
-            self.width
-                .update(cx, |s, cx| s.set_value(width, window, cx));
+        for field in [
+            &self.editor_size,
+            &self.interface_size,
+            &self.recent_limit,
+            &self.width,
+            &self.opacity_input,
+            &self.radius_input,
+        ] {
+            field.sync(&settings, window, cx);
         }
-        self.transparency.update(cx, |s, cx| {
-            s.set_value((1. - settings.background_opacity) * 100., window, cx)
-        });
-        self.radius.update(cx, |s, cx| {
-            s.set_value(settings.blur_radius as f32, window, cx)
-        });
+        self.sync_sliders(&settings, window, cx);
         self.fonts = super::fonts::FontControls::new(window, cx, &settings);
         cx.notify();
     }
@@ -185,10 +185,29 @@ impl SettingsView {
         }
         cx.notify();
     }
+    fn sync_sliders(&self, settings: &Settings, window: &mut Window, cx: &mut Context<Self>) {
+        self.transparency.update(cx, |s, cx| {
+            s.set_value(
+                ((1. - settings.background_opacity) * 100.).round(),
+                window,
+                cx,
+            )
+        });
+        self.radius.update(cx, |s, cx| {
+            s.set_value(settings.blur_radius as f32, window, cx)
+        });
+    }
+
     pub(super) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let focus = cx.focus_handle();
         focus.focus(window, cx);
         Self::listen_for_shortcut(window, cx);
+        cx.observe_global_in::<Settings>(window, |this, window, cx| {
+            if cx.try_global::<super::Layers>().is_none() {
+                this.sync_sliders(&Self::values(this.local, cx), window, cx);
+            }
+        })
+        .detach();
         cx.observe_global_in::<super::Layers>(window, |this, window, cx| {
             this.scope(this.local, window, cx);
         })
@@ -202,18 +221,40 @@ impl SettingsView {
             recording: None,
             page: Page::Appearance,
             focus,
-            width: Self::width_input(window, cx, &initial),
+            width: NumberInput::new(&initial, |s| s.tab_size() as u8, window, cx),
             fonts: super::fonts::FontControls::new(window, cx, &initial),
-            slider_input: Self::new_slider_input(window, cx),
-            number_input: Self::new_number_input(window, cx),
-            editing_number: None,
-            editing_slider: None,
+            opacity_input: NumberInput::new(
+                &initial,
+                |s| ((1. - s.background_opacity) * 100.).round() as u8,
+                window,
+                cx,
+            ),
+            radius_input: NumberInput::new(&initial, |s| s.blur_radius, window, cx),
+            editor_size: super::number_box::NumberInput::new(
+                &initial,
+                |s| s.editor_font_size,
+                window,
+                cx,
+            ),
+            interface_size: super::number_box::NumberInput::new(
+                &initial,
+                |s| s.interface_font_size,
+                window,
+                cx,
+            ),
+            recent_limit: super::number_box::NumberInput::new(
+                &initial,
+                |s| s.new_tab.recent_limit as u8,
+                window,
+                cx,
+            ),
             transparency: Self::background_slider(
                 window,
                 cx,
                 &initial,
                 |s| (1. - s.background_opacity) * 100.,
                 |s, value| s.background_opacity = (100. - value) / 100.,
+                |v| &v.opacity_input,
             ),
             radius: Self::background_slider(
                 window,
@@ -221,6 +262,7 @@ impl SettingsView {
                 &initial,
                 |s| s.blur_radius as f32,
                 |s, value| s.blur_radius = value as u8,
+                |v| &v.radius_input,
             ),
             path: Settings::path(),
             error: None,
@@ -252,7 +294,7 @@ impl SettingsView {
 
 #[gpui::test]
 fn inline_slider_commit_and_cancel(cx: &mut gpui::TestAppContext) {
-    use gpui::{MouseButton, MouseDownEvent, MouseUpEvent, ScrollDelta, ScrollEvent, point};
+    use gpui::{ScrollDelta, ScrollEvent, point};
     cx.update(gpui_component::init);
     cx.update(|cx| {
         cx.set_global(Settings {
@@ -277,20 +319,13 @@ fn inline_slider_commit_and_cancel(cx: &mut gpui::TestAppContext) {
     cx.run_until_parked();
     let edit = |cx: &mut gpui::VisualTestContext, label: &'static str, value: &str| {
         let position = cx.debug_bounds(label).unwrap().center();
-        cx.simulate_event(MouseDownEvent {
-            position,
-            button: MouseButton::Left,
-            click_count: 2,
-            ..Default::default()
-        });
-        cx.simulate_event(MouseUpEvent {
-            position,
-            button: MouseButton::Left,
-            click_count: 2,
-            ..Default::default()
-        });
+        cx.simulate_click(position, Default::default());
         cx.run_until_parked();
-        assert!(cx.debug_bounds("slider-input").is_some());
+        cx.simulate_keystrokes(if cfg!(target_os = "macos") {
+            "cmd-a"
+        } else {
+            "ctrl-a"
+        });
         cx.simulate_input(value);
     };
     for (input, key, expected) in [
@@ -303,7 +338,12 @@ fn inline_slider_commit_and_cancel(cx: &mut gpui::TestAppContext) {
         edit(cx, "Transparency", input);
         cx.simulate_keystrokes(key);
         cx.run_until_parked();
-        assert!(cx.debug_bounds("slider-input").is_none());
+        view.read_with(cx, |v, cx| {
+            assert_eq!(
+                v.transparency.read(cx).value().start(),
+                ((1. - expected) * 100_f32).round()
+            )
+        });
         cx.update(|_, cx| assert_eq!(cx.global::<Settings>().background_opacity, expected));
     }
     if crate::theme::adjustable_blur() {
@@ -317,7 +357,8 @@ fn inline_slider_commit_and_cancel(cx: &mut gpui::TestAppContext) {
     cx.simulate_click(editor, Default::default());
     cx.run_until_parked();
     view.read_with(cx, |v, cx| {
-        assert!(v.page == Page::Editor && v.editing_slider.is_none());
+        assert!(v.page == Page::Editor);
+        assert_eq!(v.opacity_input.state.read(cx).value().as_ref(), "16");
         assert_eq!(cx.global::<Settings>().background_opacity, 0.84);
     });
 }
@@ -570,12 +611,13 @@ fn editor_controls_save_changes(cx: &mut gpui::TestAppContext) {
     cx.simulate_click(editor, Default::default());
     cx.run_until_parked();
     cx.update(|window, cx| {
-        view.read(cx).width.clone().update(cx, |field, cx| {
+        view.read(cx).width.state.clone().update(cx, |field, cx| {
             field.focus(window, cx);
             field.select_all(window, cx);
         });
     });
     cx.simulate_input("2");
+    cx.simulate_keystrokes("enter");
     cx.run_until_parked();
     let toggle = cx.debug_bounds("format-on-save").unwrap().center();
     cx.simulate_click(toggle, Default::default());

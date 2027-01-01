@@ -215,6 +215,7 @@ impl SettingsView {
                 &self.fonts.editor,
                 NumberBox {
                     label: "Editor font size",
+                    input: self.editor_size.state.clone(),
                     min: EDITOR_SIZES.0,
                     max: EDITOR_SIZES.1,
                     value: settings.editor_font_size,
@@ -226,6 +227,7 @@ impl SettingsView {
                 &self.fonts.interface,
                 NumberBox {
                     label: "Interface font size",
+                    input: self.interface_size.state.clone(),
                     min: INTERFACE_SIZES.0,
                     max: INTERFACE_SIZES.1,
                     value: settings.interface_font_size,
@@ -279,23 +281,13 @@ fn font_changes_survive_palette_changes_and_reload(cx: &mut gpui::TestAppContext
         });
         cx.run_until_parked();
         let position = cx.debug_bounds(label).unwrap().center();
-        cx.simulate_event(gpui::MouseDownEvent {
-            position,
-            button: gpui::MouseButton::Left,
-            click_count: 2,
-            ..Default::default()
-        });
-        cx.simulate_event(gpui::MouseUpEvent {
-            position,
-            button: gpui::MouseButton::Left,
-            click_count: 2,
-            ..Default::default()
-        });
+        cx.simulate_click(position, Default::default());
         cx.run_until_parked();
-        assert!(
-            view.read_with(cx, |v, _| v.editing_number.is_some()),
-            "{label} {position:?} {viewport:?}"
-        );
+        cx.simulate_keystrokes(if cfg!(target_os = "macos") {
+            "cmd-a"
+        } else {
+            "ctrl-a"
+        });
         cx.simulate_input(value);
         cx.simulate_keystrokes("enter");
         cx.run_until_parked();

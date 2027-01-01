@@ -179,8 +179,8 @@ theme grid in **Appearance**.
 The slider runs from 0% (opaque) to 100% (clear) across both windows and all
 themes, including the title bars and line-number gutter. Turning it off restores
 an opaque background without losing your choices. On supported macOS versions,
-enabling blur reveals a **Blur radius** slider. Double-click either slider's
-number to edit it. **Enter** rounds and clamps it to 0–100; **Esc** or
+enabling blur reveals a **Blur radius** slider. Use the arrows or type directly
+in either number box. **Enter** rounds and clamps it to 0–100; **Esc** or
 clicking elsewhere discards the edit. Other systems use GPUI's
 native blur where available. The `[appearance]` settings are `transparency`
 (off by default), `transparency_amount` (0–100), `blur` and `blur_radius` (0–100).
