@@ -57,7 +57,17 @@ impl Visibility {
     pub fn rank(&self, parent: &str, key: &str) -> usize {
         self.order
             .get(parent)
-            .and_then(|items| items.iter().position(|item| item == key))
+            .and_then(|items| {
+                // Older section orders omit the logo. Stable sorting keeps it just above New.
+                let rank = |name: &str| items.iter().position(|item| item == name);
+                rank(key).or_else(|| {
+                    if parent == "sections" && key == "logo" {
+                        rank("new")
+                    } else {
+                        None
+                    }
+                })
+            })
             .unwrap_or(usize::MAX)
     }
 
@@ -75,6 +85,30 @@ impl Visibility {
             .filter(|(key, value)| old.visible.get(*key) != Some(*value))
             .map(|(key, value)| (key.clone(), *value))
     }
+}
+
+#[test]
+fn logo_follows_new_tab_visibility_and_section_order() {
+    let mut settings = Visibility::read(&Table::new());
+    assert!(settings.shows("logo"));
+    let mut sections = ["logo", "new", "actions", "recents"];
+    settings.order.insert(
+        "sections".into(),
+        vec!["actions".into(), "new".into(), "recents".into()],
+    );
+    sections.sort_by_key(|key| settings.rank("sections", key));
+    assert_eq!(sections, ["actions", "logo", "new", "recents"]);
+
+    let custom = r#"
+        [appearance.new_tab]
+        logo = false
+        [appearance.new_tab.order]
+        sections = ["new", "actions", "recents", "logo"]
+    "#;
+    let settings = Visibility::read(&custom.parse().unwrap());
+    assert!(!settings.shows("logo"));
+    sections.sort_by_key(|key| settings.rank("sections", key));
+    assert_eq!(sections, ["new", "actions", "recents", "logo"]);
 }
 
 struct Node {
@@ -175,6 +209,7 @@ impl SettingsView {
             })
             .collect();
         let groups = vec![
+            item("logo", &format!("{} icon", crate::APP_TITLE)),
             Node::group(
                 "new",
                 "New…",

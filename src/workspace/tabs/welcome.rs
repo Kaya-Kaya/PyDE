@@ -523,6 +523,18 @@ impl Tabs {
             })
         };
         let mut sections = Vec::new();
+        if visibility.shows("logo") {
+            sections.push((
+                "logo",
+                div().flex().justify_center().child(
+                    div()
+                        .id("new-tab-logo")
+                        .debug_selector(|| "new-tab-logo".into())
+                        .aria_label(crate::APP_TITLE)
+                        .child(Icon::logo(cx)),
+                ),
+            ));
+        }
         let heading = |label: &'static str| div().px_2().pb_2().font_semibold().child(label);
         if !files.is_empty() || !shells.is_empty() {
             let file_buttons = buttons(files, true);

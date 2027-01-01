@@ -1187,6 +1187,8 @@ fn edge_tabs_preserve_edits_and_do_not_resize_the_editor(cx: &mut gpui::TestAppC
     for action in ["Python", "Jupyter", "Markdown"] {
         assert!(cx.debug_bounds(action).is_some());
     }
+    let logo = cx.debug_bounds("new-tab-logo").unwrap();
+    assert!(logo.size.height > px(0.) && logo.bottom() < cx.debug_bounds("Python").unwrap().top());
     let create = cx.debug_bounds("Markdown").unwrap().center();
     cx.simulate_click(create, Default::default());
     cx.run_until_parked();

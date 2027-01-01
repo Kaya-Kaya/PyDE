@@ -90,6 +90,17 @@ pub(crate) enum Icon {
 }
 
 impl Icon {
+    pub fn logo(cx: &App) -> impl gpui::IntoElement + use<> {
+        use std::sync::{Arc, LazyLock};
+        static LOGO: LazyLock<Arc<gpui::Image>> = LazyLock::new(|| {
+            Arc::new(gpui::Image::from_bytes(
+                gpui::ImageFormat::Svg,
+                include_bytes!("../assets/pyde.svg").to_vec(),
+            ))
+        });
+        gpui::img(LOGO.clone()).size(crate::workspace::typography::interface(cx) * 5.)
+    }
+
     pub fn disclosure(open: bool) -> Self {
         if open { Self::Down } else { Self::Right }
     }

@@ -202,10 +202,10 @@ plots. Outputs can be collapsed or cleared. New output is limited to 16 MiB per
 execution. HTML, standalone `text/latex` and widgets use text fallbacks where available; original
 MIME data is preserved when saving. Only Python kernels are supported.
 
-In **Settings → Appearance → New Tab**, check or uncheck groups, individual
+In **Settings → Appearance → New Tab**, check or uncheck the PyDE icon, groups, individual
 file types, shells, actions and recent lists.
 Arrows collapse groups without changing which items appear on New Tab.
-Drag the three-line handles to reorder siblings within their group, or drag top-level groups to
+Drag the three-line handles to reorder siblings within their group, or drag top-level items to
 reorder sections. Global and Local orders are saved under `[appearance.new_tab.order]`.
 Only the default shell is visible initially. These choices support Global and
 Local scopes under `[appearance.new_tab]`, for example `shell_bash = true`.
