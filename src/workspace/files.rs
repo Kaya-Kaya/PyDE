@@ -120,6 +120,9 @@ impl Workspace {
                     }
                 }
                 if self.notebook.is_some() {
+                    if first_save {
+                        self.connect(cx);
+                    }
                     cx.notify();
                     return;
                 }

@@ -152,7 +152,15 @@ Matplotlib, in the selected environment. No Jupyter server is needed.
 
 The toolbar provides **Run All**, **Interrupt**, and **Restart Kernel**. Run All
 stops at the first error. **Variables** shows a snapshot of the kernel namespace.
-Use **Ctrl+Space** for kernel completions after startup. Inline results support
+Python cells share ty completions, hover documentation, signature help and
+**F12** / **Cmd-click** definition navigation in notebook order, before running
+the kernel. **Ctrl+Space** requests completions; a live kernel also supplies
+runtime suggestions. **Tab** accepts the selected completion in the focused cell,
+steps through snippet placeholders, or indents when neither is active.
+The Diagnostics pane shows ty and Ruff findings by cell
+and line. Click a finding to jump to it, or use **Cmd+.** / **Ctrl+.** for
+cell-local fixes. Markdown, raw cells and saved outputs are excluded from analysis.
+Inline results support
 text, ANSI colors, tracebacks, Markdown, PNG and JPEG, including Matplotlib
 plots. Outputs can be collapsed or cleared. New output is limited to 16 MiB per
 execution. HTML, LaTeX and widgets use text fallbacks where available; original
@@ -597,6 +605,7 @@ the live ty and Ruff integration tests using the same launch options.
   `src/workspace/snippets.rs` connects them to the editor.
 - `src/document.rs` handles file I/O and tracks the saved version.
 - `src/notebook/` handles nbformat data and the local Jupyter kernel bridge.
+- `src/language/notebook.rs` maps code cells to Python language-service positions and edits.
 - `src/workspace/notebook/` implements notebook cells, commands, execution and inline outputs.
 - `src/editor.rs` handles indentation and pointer-to-text hit testing.
 - `src/python.rs` runs Python and manages debugger commands. `src/python/debugger.py`

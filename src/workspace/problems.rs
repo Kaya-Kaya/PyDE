@@ -8,7 +8,7 @@ use gpui::{
 use gpui_component::{
     ActiveTheme,
     highlighter::DiagnosticSeverity as Severity,
-    input::{EditorState, RangeDecoration, RangeDecorationStyle, RopeExt, TextDecoration},
+    input::{RangeDecoration, RangeDecorationStyle, RopeExt, TextDecoration},
 };
 use std::{collections::BTreeSet, time::Duration};
 
@@ -103,7 +103,7 @@ fn priority(severity: Severity) -> u8 {
 
 // GPUI uses the last underline at each byte. Give it non-overlapping spans
 // in source order, keeping the full original ranges for the Diagnostics panel.
-fn editor_diagnostics(report: &DiagnosticSet, editor: &mut DiagnosticSet) {
+pub(super) fn editor_diagnostics(report: &DiagnosticSet, editor: &mut DiagnosticSet) {
     let entries: Vec<_> = report.iter().collect();
     let mut events = Vec::with_capacity(entries.len() * 2);
     for (index, entry) in entries.iter().enumerate() {
@@ -139,15 +139,10 @@ fn editor_diagnostics(report: &DiagnosticSet, editor: &mut DiagnosticSet) {
 
 impl Workspace {
     fn problem_at(
-        editor: &EditorState,
+        offset: usize,
         report: Option<&DiagnosticSet>,
         hidden: &[Severity],
-        position: gpui::Point<gpui::Pixels>,
     ) -> Option<usize> {
-        if editor.diagnostics()?.is_empty() {
-            return None;
-        }
-        let offset = character_at(editor, position)?;
         report?
             .iter()
             .enumerate()
@@ -176,9 +171,22 @@ impl Workspace {
     pub(super) fn problem_tracker(&self, cx: &Context<Self>) -> impl IntoElement {
         let workspace = cx.weak_entity();
         let editor = self.editor.clone();
+        let notebook = self.notebook.clone();
         let hovered = self.hovered_problem;
         let report = self.last_problems.clone();
         let hidden = cx.global::<Filters>().0.clone();
+        let resolve = move |position, cx: &gpui::App| {
+            let offset = if let Some(book) = &notebook {
+                book.read(cx).diagnostic_offset(position, cx)?
+            } else {
+                let editor = editor.read(cx);
+                if editor.diagnostics()?.is_empty() {
+                    return None;
+                }
+                character_at(editor, position)?
+            };
+            Self::problem_at(offset, report.as_ref(), &hidden)
+        };
         gpui::canvas(
             |bounds, window, _| window.insert_hitbox(bounds, gpui::HitboxBehavior::Normal),
             move |_, hitbox, window, cx| {
@@ -187,12 +195,7 @@ impl Workspace {
                 // Recheck after layout, even if diagnostics or scrolling changed
                 // underneath a stationary pointer.
                 let next = if hitbox.is_hovered(window) {
-                    Self::problem_at(
-                        editor.read(cx),
-                        report.as_ref(),
-                        &hidden,
-                        window.mouse_position(),
-                    )
+                    resolve(window.mouse_position(), cx)
                 } else {
                     None
                 };
@@ -215,12 +218,7 @@ impl Workspace {
                 window.on_mouse_event(move |event: &gpui::MouseMoveEvent, phase, window, cx| {
                     if phase == gpui::DispatchPhase::Capture {
                         let next = if hitbox.is_hovered(window) {
-                            Self::problem_at(
-                                editor.read(cx),
-                                report.as_ref(),
-                                &hidden,
-                                event.position,
-                            )
+                            resolve(event.position, cx)
                         } else {
                             None
                         };
@@ -235,9 +233,11 @@ impl Workspace {
         .size_full()
     }
 
-    fn preview_problem(&mut self, index: Option<usize>, cx: &mut Context<Self>) {
+    pub(super) fn preview_problem(&mut self, index: Option<usize>, cx: &mut Context<Self>) {
+        self.preview_row = None;
+        self.problem_highlight.clear(cx);
         let entry = index.and_then(|i| {
-            if self.editor.read(cx).diagnostics()?.is_empty() {
+            if self.notebook.is_none() && self.editor.read(cx).diagnostics()?.is_empty() {
                 return None;
             }
             self.last_problems
@@ -247,12 +247,21 @@ impl Workspace {
                 .filter(|e| !cx.global::<Filters>().0.contains(&e.severity))
         });
         let Some(entry) = entry else {
-            self.preview_row = None;
-            self.problem_highlight.clear(cx);
             return;
         };
+        let mut range = entry.range.clone();
+        if let Some(book) = &self.notebook {
+            let Some((target, local)) =
+                book.read(cx)
+                    .diagnostic_target(entry.diagnostic.range.start, range, cx)
+            else {
+                return;
+            };
+            self.problem_highlight = target;
+            range = local;
+        }
         let (_, _, color) = severity_style(entry.diagnostic.severity, cx);
-        let highlight = RangeDecoration::new(entry.range.clone())
+        let highlight = RangeDecoration::new(range)
             .with_style(RangeDecorationStyle::Fill)
             .with_color(color.opacity(0.25));
         self.preview_row = index;
@@ -331,6 +340,14 @@ impl Workspace {
         let rows = visible.map(|(index, entry)| {
             let diagnostic = &entry.diagnostic;
             let start = diagnostic.range.start;
+            let location = self
+                .notebook
+                .as_ref()
+                .and_then(|book| book.read(cx).location(start));
+            let local = location.map_or(start, |(_, p)| p);
+            let cell = location
+                .map(|(i, _)| format!("Cell {} · ", i + 1))
+                .unwrap_or_default();
             let (summary, details) = message_parts(&diagnostic.message);
             let expanded = self.expanded_details.contains(&index);
             let (label, icon, color) = severity_style(diagnostic.severity, cx);
@@ -362,9 +379,9 @@ impl Workspace {
                         .text_color(color)
                         .child(icon.normal())
                         .child(format!(
-                            "{label} · Ln {}, Col {}",
-                            start.line + 1,
-                            start.character + 1
+                            "{label} · {cell}Ln {}, Col {}",
+                            local.line + 1,
+                            local.character + 1
                         )),
                 )
                 .child(diagnostic_message("summary", summary, cx))
@@ -406,6 +423,10 @@ impl Workspace {
                     )
                 })
                 .on_click(cx.listener(move |this, _, window, cx| {
+                    if let Some(book) = &this.notebook {
+                        book.update(cx, |book, cx| book.jump(start, window, cx));
+                        return;
+                    }
                     this.editor.update(cx, |editor, cx| {
                         editor.set_cursor_position(start, window, cx);
                         editor.focus(window, cx);

@@ -322,6 +322,14 @@ impl Workspace {
     }
 
     fn connect(&mut self, cx: &mut Context<Self>) {
+        if let Some(book) = &self.notebook {
+            self.ty_python = self.environment.as_ref().and_then(|p| p.interpreter());
+            let path = self.document.path.clone();
+            let root = self.folder.clone();
+            let python = self.ty_python.clone();
+            book.update(cx, |book, cx| book.connect(path, root, python, cx));
+            return;
+        }
         if !self.document.is_python() {
             return;
         }
@@ -358,10 +366,10 @@ impl Workspace {
     }
 
     fn start_services(&mut self, cx: &mut Context<Self>) {
+        self.connect(cx);
         if self.notebook.is_some() {
             return;
         }
-        self.connect(cx);
         let editor = &self.editor;
         cx.subscribe(editor, |this, _, event, cx| {
             if matches!(event, InputEvent::Change) {
@@ -579,27 +587,26 @@ impl Workspace {
             .as_ref()
             .and_then(|tabs| tabs.upgrade())
             .and_then(|tabs| tabs.read(cx).split_state(cx));
-        if let Some(book) = &self.notebook {
-            return Self::split_panes(
-                book.clone(),
-                book.read(cx).variables_panel(cx),
-                output_width,
-                split,
-            )
-            .into_any_element();
-        }
-        Self::split_panes(
-            self.editor_pane(cx),
-            self.right_panel(cx),
-            output_width,
-            split,
-        )
-        .into_any_element()
+        let left = self
+            .notebook
+            .as_ref()
+            .map(|book| {
+                div()
+                    .relative()
+                    .size_full()
+                    .child(book.clone())
+                    .child(self.problem_tracker(cx))
+                    .into_any_element()
+            })
+            .unwrap_or_else(|| self.editor_pane(cx).into_any_element());
+        Self::split_panes(left, self.right_panel(cx), output_width, split).into_any_element()
     }
 
     fn right_panel(&self, cx: &Context<Self>) -> gpui::AnyElement {
         let debugging = self.debug_commands.is_some();
-        let output = if debugging {
+        let output = if let Some(book) = &self.notebook {
+            book.read(cx).variables_panel(cx).into_any_element()
+        } else if debugging {
             blue_divider(v_resizable("debug-split"))
                 .with_state(&self.variables_split)
                 .child(

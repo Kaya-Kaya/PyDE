@@ -4,6 +4,63 @@ use gpui::{App, px};
 use lsp_types::{Diagnostic, DiagnosticSeverity};
 
 #[gpui::test]
+fn notebook_tab_completes_in_focused_cell_and_saves_local_edits(cx: &mut gpui::TestAppContext) {
+    cx.update(gpui_component::init);
+    cx.update(bind_keys);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("cells.ipynb");
+    let source = serde_json::json!({"nbformat":4,"nbformat_minor":5,"metadata":{},"cells":[
+        {"id":"a","cell_type":"code","execution_count":null,"metadata":{},"source":"π = 42","outputs":[]},
+        {"id":"b","cell_type":"code","execution_count":null,"metadata":{},"source":"pr","outputs":[]}
+    ]});
+    std::fs::write(&path, source.to_string()).unwrap();
+    let doc = Document::open(&path).unwrap();
+    let (view, cx) = cx.add_window_view(move |w, cx| Workspace::with_document(doc, w, cx));
+    cx.run_until_parked();
+    let editor = view.read_with(cx, |w, cx| {
+        w.notebook.as_ref().unwrap().read(cx).cell_editor(1)
+    });
+    cx.simulate_keystrokes("down enter");
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        editor.update(cx, |e, cx| {
+            e.set_selected_range(2..2, cx);
+            let items = ["property", "print"]
+                .into_iter()
+                .map(|label| lsp_types::CompletionItem {
+                    label: label.into(),
+                    ..Default::default()
+                })
+                .collect();
+            e.present_completion_items(0, "pr", items, cx);
+        });
+        window.draw(cx).clear(cx);
+    });
+    cx.simulate_keystrokes("down tab");
+    cx.run_until_parked();
+    assert_eq!(editor.read_with(cx, |e, _| e.value().to_string()), "print");
+    cx.simulate_keystrokes(if cfg!(target_os = "macos") {
+        "cmd-/"
+    } else {
+        "ctrl-/"
+    });
+    cx.run_until_parked();
+    cx.dispatch_action(super::Save);
+    cx.run_until_parked();
+    let saved: serde_json::Value =
+        serde_json::from_str(&Document::open(&path).unwrap().saved.to_string()).unwrap();
+    assert_eq!(saved["cells"][0], source["cells"][0]);
+    assert_eq!(saved["cells"][1]["source"], "# print");
+    cx.simulate_keystrokes(if cfg!(target_os = "macos") {
+        "cmd-z cmd-z"
+    } else {
+        "ctrl-z ctrl-z"
+    });
+    cx.run_until_parked();
+    assert_eq!(editor.read_with(cx, |e, _| e.value().to_string()), "pr");
+}
+
+#[gpui::test]
 fn notebook_edits_round_trip_without_starting_a_kernel(cx: &mut gpui::TestAppContext) {
     cx.update(gpui_component::init);
     cx.update(bind_keys);

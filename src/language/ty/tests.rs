@@ -3,6 +3,70 @@ use crate::language::{Signature, diagnostics::Report, hover::hover_docs, ruff};
 use lsp_types::{CompletionResponse, GotoDefinitionResponse, Hover, SignatureHelp};
 
 #[test]
+#[ignore = "requires ty and Ruff or uvx"]
+fn notebook_cells_share_python_scope_and_localize_edits() -> Result<()> {
+    use crate::language::notebook::Snapshot;
+    use gpui_component::RopeExt;
+    smol::block_on(async {
+        let dir = tempfile::tempdir()?;
+        let root = Url::from_directory_path(dir.path().canonicalize()?).unwrap();
+        let uri = root.join("analysis.ipynb.py")?.to_string();
+        let (requests, receiver) = channel::unbounded();
+        let worker = smol::spawn(serve(root, uri.clone(), receiver, None));
+        let client = Ty { uri, requests };
+        let first = Rope::from(
+            "%matplotlib inline\nimport math\n\n\ndef greet(name: str) -> str:\n    return 'π' + name\n",
+        );
+        let second = Rope::from("import os\n\nprint(math.pi)\nname = greet(42)\nname");
+        let notebook = Snapshot::new([(0, first), (2, second)]);
+        let (items, status, fixes) = notebook.diagnostics(&client, None).await;
+        assert!(status.message.is_empty(), "{}", status.message);
+        let local: Vec<_> = items
+            .iter()
+            .map(|item| {
+                let (cell, pos) = notebook.locate(item.range.start).unwrap();
+                (cell.index, pos.line, pos.character)
+            })
+            .collect();
+        assert!(local.contains(&(2, 3, 13)), "{items:?}");
+        assert!(local.contains(&(2, 0, 7)), "{items:?}");
+        assert!(
+            !local
+                .iter()
+                .any(|&(i, row, _)| i == 0 || row == 2 || row == 4),
+            "{items:?}"
+        );
+        assert!(
+            fixes
+                .into_iter()
+                .filter_map(|f| notebook.local_fix(f))
+                .any(|(cell, fix)| cell == 2
+                    && fix.title.contains("F401")
+                    && fix.edits[0].range.start == Position::default())
+        );
+        let call = notebook.text.to_string().find("greet(42)").unwrap();
+        let definition: GotoDefinitionResponse = client
+            .request(
+                "textDocument/definition",
+                notebook.text.clone(),
+                notebook.text.offset_to_position(call),
+            )
+            .await?;
+        let GotoDefinitionResponse::Array(locations) = definition else {
+            panic!("{definition:?}")
+        };
+        let (span, pos) = notebook.locate(locations[0].range.start).unwrap();
+        assert_eq!((span.index, pos), (0, Position::new(4, 4)));
+        let signature = Signature::for_call(&client, notebook.text.clone(), call + 6)
+            .await
+            .unwrap();
+        assert!(signature.label.contains("name: str"));
+        drop(client);
+        worker.await
+    })
+}
+
+#[test]
 #[ignore = "requires Python 3 with venv and ty or uvx"]
 fn selected_interpreter_supplies_run_and_ty_imports() -> Result<()> {
     use crate::project::{Options, Setup};

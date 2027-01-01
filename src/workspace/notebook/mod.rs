@@ -1,5 +1,6 @@
 mod actions;
 mod execution;
+mod language;
 mod output;
 mod view;
 use super::{Workspace, typography};
@@ -18,9 +19,12 @@ struct Cell {
     data: Value,
     rendered: bool,
     editor: Entity<EditorState>,
+    problem_highlight: gpui_component::input::RangeDecorationCollection,
     collapsed: bool,
     outputs: Vec<output::Output>,
     display_ids: Vec<Option<String>>,
+    snippet: Option<crate::snippets::Session>,
+    method_name: Rc<std::cell::Cell<Option<usize>>>,
 }
 
 impl Cell {
@@ -70,13 +74,51 @@ impl Cell {
                 return;
             };
             match event {
-                InputEvent::Change => cx.notify(),
+                InputEvent::Change => {
+                    if this.cells[i].code() {
+                        this.update_source(cx);
+                    }
+                    cx.notify();
+                }
                 InputEvent::Focus => {
                     this.active = i;
                     this.editing = true;
+                    this.signature_help(cx);
                     cx.notify();
                 }
                 _ => (),
+            }
+        })
+        .detach();
+        cx.subscribe_in(
+            &editor,
+            window,
+            |book, editor, event: &gpui_component::input::InputEditsEvent, window, cx| {
+                if let Some(cell) = book
+                    .cells
+                    .iter_mut()
+                    .find(|cell| cell.editor == *editor && cell.code())
+                {
+                    cell.edited(event, window, cx);
+                }
+            },
+        )
+        .detach();
+        let mut cursor = editor.read(cx).cursor();
+        cx.observe(&editor, move |this, editor, cx| {
+            if editor.read(cx).diagnostic_popover().is_some() {
+                editor.update(cx, |state, cx| state.clear_diagnostic_popover(cx));
+            }
+            let next = editor.read(cx).cursor();
+            if cursor != next {
+                cursor = next;
+                if this
+                    .cells
+                    .get(this.active)
+                    .is_some_and(|c| c.editor == editor && c.code())
+                {
+                    this.signature_help(cx);
+                }
             }
         })
         .detach();
@@ -89,9 +131,14 @@ impl Cell {
         let cell = Self {
             rendered: data["cell_type"] == "markdown",
             data,
+            problem_highlight: editor.update(cx, |e, cx| {
+                e.create_range_decorations_collection(Vec::new(), cx)
+            }),
             editor,
             collapsed: false,
             display_ids: vec![None; outputs.len()],
+            snippet: None,
+            method_name: Default::default(),
             outputs,
         };
         cell.configure(provider, cx);
@@ -119,9 +166,15 @@ pub(super) struct Notebook {
     variables: Vec<(String, String, String)>,
     prompt: Option<(String, Entity<InputState>)>,
     error: Option<String>,
+    services: language::Services,
 }
 
 impl Notebook {
+    #[cfg(test)]
+    pub(in crate::workspace) fn cell_editor(&self, index: usize) -> Entity<EditorState> {
+        self.cells[index].editor.clone()
+    }
+
     pub(super) fn open(
         doc: &Document,
         window: &mut Window,
@@ -159,6 +212,7 @@ impl Notebook {
                 variables: vec![],
                 prompt: None,
                 error: None,
+                services: Default::default(),
             };
             book.saved(cx);
             book.focus_active(window, cx);
@@ -175,6 +229,7 @@ impl Notebook {
                         )
                     });
                 }
+                this.attach_providers(cx);
                 cx.notify();
             })
             .detach();

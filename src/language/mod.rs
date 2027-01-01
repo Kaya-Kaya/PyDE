@@ -5,6 +5,7 @@ mod diagnostics;
 mod docstring;
 mod folding;
 mod hover;
+pub(crate) mod notebook;
 mod providers;
 mod ruff;
 mod signature;

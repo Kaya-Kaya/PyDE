@@ -26,10 +26,19 @@ pub(crate) async fn collect(
     path: Option<&Path>,
     text: &Rope,
 ) -> (Vec<Diagnostic>, DiagnosticStatus, Vec<Fix>) {
+    collect_source(client, path, text, None).await
+}
+
+pub(super) async fn collect_source(
+    client: Option<&Ty>,
+    path: Option<&Path>,
+    text: &Rope,
+    notebook: Option<&super::notebook::Snapshot>,
+) -> (Vec<Diagnostic>, DiagnosticStatus, Vec<Fix>) {
     // Spawn from the UI thread: macOS dispatch workers mask SIGCHLD,
     // which can leave uvx waiting forever after Ruff exits.
     let source = text.to_string();
-    let lint = smol::future::race(ruff::check(path, &source), async {
+    let lint = smol::future::race(ruff::check_source(path, &source, notebook), async {
         smol::Timer::after(Duration::from_secs(10)).await;
         anyhow::bail!("Ruff timed out")
     });
@@ -58,6 +67,9 @@ pub(crate) async fn collect(
     let mut items = ruff::merge(types, lint);
     fixes.extend(lint_fixes);
     deduplicate(&mut items);
+    if let Some(book) = notebook {
+        items.retain(|item| book.locate(item.range.start).is_some());
+    }
     let count = |severity| {
         items
             .iter()

@@ -6,7 +6,7 @@ use lsp_types::CompletionTextEdit;
 
 // GPUI applies the plain text edit for both keyboard and mouse acceptance. Match
 // that edit to the menu item so selecting a placeholder adds no undo entry.
-fn accepted_snippet(
+pub(super) fn accepted_snippet(
     editor: &EditorState,
     edit: &InputEdit,
     text: &Rope,

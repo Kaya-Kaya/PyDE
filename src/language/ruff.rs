@@ -21,6 +21,7 @@ impl Location {
 
 #[derive(Deserialize)]
 struct Finding {
+    cell: Option<usize>,
     code: Option<String>,
     message: String,
     location: Location,
@@ -128,10 +129,24 @@ pub(crate) async fn format(
     Ok(formatted.replace("\r\n", "\n"))
 }
 
+#[cfg(test)]
 pub(super) async fn check(
     path: Option<&Path>,
     source: &str,
 ) -> Result<(Vec<Diagnostic>, Vec<Fix>)> {
+    check_source(path, source, None).await
+}
+
+pub(super) async fn check_source(
+    path: Option<&Path>,
+    source: &str,
+    notebook: Option<&super::notebook::Snapshot>,
+) -> Result<(Vec<Diagnostic>, Vec<Fix>)> {
+    let notebook_json = notebook.map(|book| book.ruff_input());
+    let notebook_path = notebook.map(|_| {
+        path.unwrap_or_else(|| Path::new("untitled.ipynb.py"))
+            .with_extension("")
+    });
     let output = run(
         &[
             "check",
@@ -140,8 +155,11 @@ pub(super) async fn check(
             "--output-format=json",
             "--extend-select=A,B,E501,F401,F841,I001",
         ],
-        path.unwrap_or_else(|| Path::new("untitled.py")),
-        source,
+        notebook_path
+            .as_deref()
+            .or(path)
+            .unwrap_or_else(|| Path::new("untitled.py")),
+        notebook_json.as_deref().unwrap_or(source),
     )
     .await?;
     // Exit 1 means the check completed and found problems.
@@ -162,7 +180,23 @@ pub(super) async fn check(
     let mut fixes = Vec::new();
     let diagnostics = findings
         .into_iter()
-        .map(|finding| {
+        .filter_map(|mut finding| {
+            // Ruff reports cell-local, one-based rows for .ipynb input. Merge
+            // in virtual-document coordinates before mapping back to editors.
+            if let Some(book) = notebook {
+                let base = book.spans.get(finding.cell?.checked_sub(1)?)?.start;
+                finding.location.row += base;
+                finding.end_location.row += base;
+                if let Some(row) = &mut finding.noqa_row {
+                    *row += base as usize;
+                }
+                if let Some(fix) = &mut finding.fix {
+                    for edit in &mut fix.edits {
+                        edit.location.row += base;
+                        edit.end_location.row += base;
+                    }
+                }
+            }
             let code = finding.code.unwrap_or_else(|| "invalid-syntax".into());
             let range = Range::new(finding.location.position(), finding.end_location.position());
             if let Some(fix) = finding.fix
@@ -206,14 +240,14 @@ pub(super) async fn check(
                 "invalid-syntax" | "E999" | "F821" | "F823" => DiagnosticSeverity::ERROR,
                 _ => DiagnosticSeverity::WARNING,
             };
-            Diagnostic {
+            Some(Diagnostic {
                 range,
                 severity: Some(severity),
                 source: Some("Ruff".into()),
                 code: Some(NumberOrString::String(code)),
                 message: finding.message,
                 ..Default::default()
-            }
+            })
         })
         .collect();
     Ok((diagnostics, fixes))

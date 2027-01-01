@@ -241,6 +241,7 @@ impl Notebook {
     fn event(&mut self, mut msg: Value, window: &mut Window, cx: &mut Context<Self>) {
         match msg["event"].as_str().unwrap_or_default() {
             "ready" => {
+                self.kernel_interpreter(msg["python"].as_str().map(Into::into), cx);
                 self.version = msg["version"].as_str().unwrap_or("Python").into();
                 self.completions.sender.replace(self.kernel.clone());
                 self.advance(window, cx);

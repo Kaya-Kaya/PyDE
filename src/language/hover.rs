@@ -10,7 +10,7 @@ pub struct IdentifierHover {
     pub editor: gpui::WeakEntity<gpui_component::input::EditorState>,
 }
 
-fn identifier_at(source: &str, offset: usize) -> Option<std::ops::Range<usize>> {
+pub(super) fn identifier_at(source: &str, offset: usize) -> Option<std::ops::Range<usize>> {
     let ch = source.get(offset..)?.chars().next()?;
     let mut parser = tree_sitter::Parser::new();
     parser

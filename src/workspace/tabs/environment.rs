@@ -61,7 +61,7 @@ impl Tabs {
         for tab in &self.files {
             tab.workspace.update(cx, |w, cx| {
                 w.environment = self.environment.clone();
-                if w.client.is_some() {
+                if w.client.is_some() || (tab.started && w.notebook.is_some()) {
                     w.connect(cx);
                 }
                 cx.notify();

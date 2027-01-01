@@ -9,10 +9,17 @@ use std::time::Duration;
 
 impl Workspace {
     pub(super) fn signature_popup(&self) -> impl IntoElement {
-        let editor = self.editor.clone();
-        let docs = self.signature.documentation.clone();
-        let signature = gpui::StyledText::new(self.signature.label.clone()).with_highlights(
-            self.signature.active.clone().map(|range| {
+        Self::signature_for(self.editor.clone(), &self.signature, false)
+    }
+
+    pub(super) fn signature_for(
+        editor: gpui::Entity<gpui_component::input::EditorState>,
+        help: &Signature,
+        cell: bool,
+    ) -> impl IntoElement + use<> {
+        let docs = help.documentation.clone();
+        let signature = gpui::StyledText::new(help.label.clone()).with_highlights(
+            help.active.clone().map(|range| {
                 (
                     range,
                     gpui::HighlightStyle {
@@ -33,12 +40,16 @@ impl Workspace {
                         return None;
                     }
                     let geometry = editor.prepaint_caret_geometry()?;
-                    let room = geometry.input_bounds();
+                    let mut room = geometry.input_bounds();
                     let caret = geometry.cursor_bounds().origin;
                     let top = caret.y + geometry.scroll_offset().y;
                     let below = top + geometry.line_height() + px(4.);
                     if !room.contains(&gpui::point(caret.x, top + geometry.line_height() / 2.)) {
                         return None;
+                    }
+                    if cell {
+                        room.origin.y = gpui_component::TITLE_BAR_HEIGHT;
+                        room.size.height = window.viewport_size().height - room.origin.y;
                     }
                     let mut popup = div()
                         .id("signature-help")
