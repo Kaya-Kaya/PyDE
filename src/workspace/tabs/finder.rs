@@ -115,7 +115,7 @@ impl Tabs {
             .child(button(
                 "action-palette",
                 "Action Palette",
-                Icon::Terminal,
+                Icon::ActionPalette,
                 true,
             ))
     }

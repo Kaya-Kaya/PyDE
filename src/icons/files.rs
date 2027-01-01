@@ -23,7 +23,7 @@ impl Icon {
             "css" | "scss" | "sass" => (Self::Css, theme.blue),
             "rs" | "ts" | "tsx" | "go" | "c" | "cpp" | "h" | "hpp" | "swift" | "rb" | "php"
             | "lua" | "xml" | "scm" => (Self::Code, theme.blue),
-            "sh" | "bash" | "zsh" | "fish" | "ps1" | "bat" => (Self::Terminal, theme.green),
+            "sh" | "bash" | "zsh" | "fish" | "ps1" | "bat" => (Self::ShellScript, theme.green),
             "json" | "jsonc" | "jsonl" => (Self::Json, theme.yellow),
             "toml" | "yaml" | "yml" | "ini" | "cfg" | "conf" | "env" | "lock" | "editorconfig"
             | "dockerfile" | "makefile" => (Self::Gear, theme.muted_foreground),

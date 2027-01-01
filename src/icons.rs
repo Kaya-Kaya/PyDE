@@ -45,6 +45,8 @@ pub(crate) enum Icon {
     Html,
     Css,
     Terminal,
+    ShellScript,
+    ActionPalette,
     Zsh,
     Bash,
     Fish,
@@ -119,6 +121,8 @@ impl Icon {
             Self::Html => "\u{f13b}",
             Self::Css => "\u{f13c}",
             Self::Terminal => "\u{ea85}",
+            Self::ShellScript => "\u{e795}",
+            Self::ActionPalette => "\u{f120}",
             Self::Zsh => "\u{e957}",
             Self::Bash => "\u{ebca}",
             Self::Fish => "\u{ee41}",
@@ -183,11 +187,17 @@ impl Icon {
     // its line box together so changes apply even in nested text styles.
     fn scaled(self, factor: f32) -> gpui::Div {
         let size = factor * 0.875;
+        // Font Awesome's terminal glyph is unusually wide. Adjust only the
+        // glyph so it shares the same line box as the adjacent file icon.
+        let glyph_size = match self {
+            Self::ActionPalette => size * 0.8,
+            _ => size,
+        };
         div()
             .flex_shrink_0()
             .font_family(FAMILY)
             .font_weight(gpui::FontWeight::NORMAL)
-            .text_size(rems(size))
+            .text_size(rems(glyph_size))
             .line_height(rems(size + 0.125))
             .w(rems(size + 0.125))
             .text_center()
