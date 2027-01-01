@@ -74,6 +74,12 @@ on the right. Its folder appears on the left. Use the back arrow to return.
 Double-click a file, press **Enter**, or click **Open** to open it in a tab.
 Press **Esc** or click outside to dismiss the explorer.
 
+In an open project, press **Cmd+P** / **Ctrl+P** or click the file search icon
+in the middle of the status bar to fuzzy-find files by relative path. The best
+match appears directly above the input. Use **↑** and **↓** to move through
+matches, **Enter** or a click to open, and **Esc** to dismiss. Search respects
+`.gitignore` and `.ignore` and skips `.git`, `.jj`, `.venv`, and `__pycache__`.
+
 Open several files with `pyde first.py second.py` or press **Cmd+O** / **Ctrl+O**
 to choose files. Move the pointer to the far left edge of the window below the
 title bar to reveal the floating vertical tabs. On macOS, the panel stays open
@@ -514,6 +520,7 @@ the live ty and Ruff integration tests using the same launch options.
   `src/workspace/runs.rs` and `runs/editor.rs` provide the selector and editor;
   `runs/fields.rs` renders editable lists and key/value pairs.
 - `src/workspace/explorer.rs` handles folder navigation and file previews.
+- `src/workspace/tabs/finder.rs` handles project file discovery and the Nucleo picker.
 - `src/workspace/mod.rs` connects the editor to the UI and defines the layout
   and key bindings. The other files in `workspace/` handle saving, breakpoints, Python
   output and debug controls, the Variables and Diagnostics panels, and the signature

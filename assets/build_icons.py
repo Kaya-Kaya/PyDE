@@ -22,7 +22,7 @@ with zipfile.ZipFile(io.BytesIO(archive)) as package:
     license_text = package.read('LICENSE').decode()
 for point in sorted(points):
     glyph = font.getBestCmap()[point]
-    if not glyph.startswith(('fa-', 'cod-')) and glyph not in ('md-language_python', 'md-file_tree', 'dev-jupyter', 'dev-zsh'):
+    if not glyph.startswith(('fa-', 'cod-')) and glyph not in ('md-language_python', 'md-file_tree', 'md-file_find', 'dev-jupyter', 'dev-zsh'):
         raise ValueError(f'Check licensing before adding {glyph}')
     print(hex(point), glyph)
 options = subset.Options()
@@ -45,7 +45,7 @@ with urllib.request.urlopen('https://www.apache.org/licenses/LICENSE-2.0.txt', t
     apache = response.read()
 if hashlib.sha256(apache).hexdigest() != 'cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30':
     raise ValueError('Unexpected Apache 2.0 license checksum')
-license_text += '\nMaterial Design Icons by Pictogrammers (md-language_python, md-file_tree):\n' + apache.decode()
+license_text += '\nMaterial Design Icons by Pictogrammers (md-language_python, md-file_tree, md-file_find):\n' + apache.decode()
 license_text += '\nDevicon (dev-jupyter, dev-zsh):\n' + (assets / 'devicon-LICENSE.txt').read_text()
 names.setName(license_text, 13, 3, 1, 1033)
 names.setName('Font Awesome Free by Fonticons, Inc. (https://fontawesome.com/), '

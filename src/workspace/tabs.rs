@@ -1,5 +1,6 @@
 //! Window-level document ownership. Each tab retains its editor and undo stack.
 mod environment;
+mod finder;
 mod new_project;
 mod pins;
 mod projects;
@@ -131,6 +132,7 @@ pub(crate) struct Tabs {
     welcome_panel: Option<Entity<Workspace>>,
     pending_last_close: bool,
     pub(super) explorer: Option<Entity<super::explorer::Explorer>>,
+    finder: Option<Entity<finder::Finder>>,
     scroll: ScrollHandle,
     pinned_scroll: ScrollHandle,
     visible: bool,
@@ -1215,29 +1217,48 @@ impl Render for Tabs {
                             .items_center()
                             .px(Workspace::window_inset(window))
                             .pb(Workspace::window_inset(window))
-                            .child(super::explorer::button(cx.weak_entity(), cx))
-                            .children(active.and_then(|tab| {
-                                let workspace = tab.workspace.read(cx);
-                                workspace.terminal.as_ref()?;
-                                Some(
-                                    div()
-                                        .flex()
-                                        .items_center()
-                                        .min_w_0()
-                                        .ml_2()
-                                        .gap_2()
-                                        .child(workspace.file_icon(cx))
-                                        .child(div().min_w_0().truncate().child(tab.name(cx))),
-                                )
-                            }))
-                            .child(div().flex_1())
-                            .when(self.detection.python_project, |d| {
-                                d.child(Self::environment_button(
-                                    cx.weak_entity(),
-                                    self.environment_label(),
-                                ))
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .items_center()
+                                    .child(super::explorer::button(cx.weak_entity(), cx))
+                                    .children(active.and_then(|tab| {
+                                        let workspace = tab.workspace.read(cx);
+                                        workspace.terminal.as_ref()?;
+                                        Some(
+                                            div()
+                                                .flex()
+                                                .items_center()
+                                                .min_w_0()
+                                                .ml_2()
+                                                .gap_2()
+                                                .child(workspace.file_icon(cx))
+                                                .child(
+                                                    div().min_w_0().truncate().child(tab.name(cx)),
+                                                ),
+                                        )
+                                    })),
+                            )
+                            .when(self.project.is_some(), |d| {
+                                d.child(Self::finder_button(cx.weak_entity(), cx))
                             })
-                            .child(super::problems::counters(&Default::default(), cx)),
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .items_center()
+                                    .justify_end()
+                                    .when(self.detection.python_project, |d| {
+                                        d.child(Self::environment_button(
+                                            cx.weak_entity(),
+                                            self.environment_label(),
+                                        ))
+                                    })
+                                    .child(super::problems::counters(&Default::default(), cx)),
+                            ),
                     ),
                 )
                 .into_any_element()
@@ -1255,6 +1276,7 @@ impl Render for Tabs {
             .on_action(cx.listener(Self::close_tab))
             .on_action(cx.listener(Self::close_project))
             .on_action(cx.listener(Self::open))
+            .on_action(cx.listener(Self::toggle_finder))
             .on_action(
                 cx.listener(|this, _: &super::OpenFolder, window, cx| {
                     this.choose_folder(window, cx)
@@ -1298,9 +1320,15 @@ impl Render for Tabs {
                             .child(Icon::Gear.at(15.)),
                     ),
             )
-            .when(!self.pinned && self.explorer.is_none(), |root| {
-                root.child(self.edge(width + PANEL_MARGIN, top, cx))
-            })
+            .children(
+                self.finder
+                    .clone()
+                    .map(|picker| gpui::deferred(picker).with_priority(115)),
+            )
+            .when(
+                !self.pinned && self.explorer.is_none() && self.finder.is_none(),
+                |root| root.child(self.edge(width + PANEL_MARGIN, top, cx)),
+            )
             .children(
                 self.explorer
                     .clone()

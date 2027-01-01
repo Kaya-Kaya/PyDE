@@ -238,7 +238,12 @@ impl Tabs {
         .detach();
     }
 
-    fn recent_file(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_file_path(
+        &mut self,
+        path: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let page = self.active_page(cx);
         cx.spawn_in(window, async move |this, cx| {
             let result = cx
@@ -324,7 +329,7 @@ impl Tabs {
                         if projects {
                             this.open_project(path.clone(), this.active_page(cx), window, cx);
                         } else {
-                            this.recent_file(path.clone(), window, cx);
+                            this.open_file_path(path.clone(), window, cx);
                         }
                     }))
             }))

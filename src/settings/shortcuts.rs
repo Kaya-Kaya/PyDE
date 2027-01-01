@@ -142,6 +142,7 @@ impl Shortcut {
             "pyde::OpenSettings"
             | "pyde::ToggleTransparency"
             | "pyde::OpenFiles"
+            | "pyde::FuzzyFind"
             | "pyde::OpenFolder"
             | "pyde::NewTab"
             | "pyde::CloseTab"

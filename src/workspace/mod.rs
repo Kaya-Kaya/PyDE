@@ -54,6 +54,7 @@ gpui::actions!(
     [
         Save,
         OpenFiles,
+        FuzzyFind,
         OpenFolder,
         NewTab,
         CloseTab,
@@ -752,30 +753,54 @@ impl Render for Workspace {
                         .items_center()
                         .gap_2()
                         .justify_between()
-                        .children(self.tabs.clone().map(|tabs| explorer::button(tabs, cx)))
-                        .child(self.file_status(cx))
                         .child(
                             div()
+                                .flex()
                                 .flex_1()
                                 .min_w_0()
-                                .truncate()
-                                .text_right()
-                                .child(self.status.message.clone()),
+                                .gap_2()
+                                .items_center()
+                                .children(self.tabs.clone().map(|tabs| explorer::button(tabs, cx)))
+                                .child(self.file_status(cx)),
                         )
                         .children(
                             self.tabs
                                 .clone()
-                                .filter(|_| self.document.is_python() && self.folder.is_some())
-                                .and_then(|tabs| {
-                                    let label = if self.run_status == "Setting Up…" {
-                                        "Setting Up…".into()
-                                    } else {
-                                        tabs.upgrade()?.read(cx).environment_label()
-                                    };
-                                    Some(Tabs::environment_button(tabs, label))
-                                }),
+                                .filter(|_| self.folder.is_some())
+                                .map(|tabs| Tabs::finder_button(tabs, cx)),
                         )
-                        .child(problems::counters(&self.status, cx)),
+                        .child(
+                            div()
+                                .flex()
+                                .flex_1()
+                                .min_w_0()
+                                .gap_2()
+                                .items_center()
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .truncate()
+                                        .text_right()
+                                        .child(self.status.message.clone()),
+                                )
+                                .children(
+                                    self.tabs
+                                        .clone()
+                                        .filter(|_| {
+                                            self.document.is_python() && self.folder.is_some()
+                                        })
+                                        .and_then(|tabs| {
+                                            let label = if self.run_status == "Setting Up…" {
+                                                "Setting Up…".into()
+                                            } else {
+                                                tabs.upgrade()?.read(cx).environment_label()
+                                            };
+                                            Some(Tabs::environment_button(tabs, label))
+                                        }),
+                                )
+                                .child(problems::counters(&self.status, cx)),
+                        ),
                 ),
             )
             .into_any_element()
@@ -792,6 +817,15 @@ pub(crate) fn bind_keys(cx: &mut App) {
         KeyBinding::new("cmd-shift-w", CloseProject, Some("PydeTabs")),
         KeyBinding::new("ctrl-shift-w", CloseProject, Some("PydeTabs")),
         KeyBinding::new("cmd-o", OpenFiles, Some("PydeTabs")),
+        KeyBinding::new(
+            if cfg!(target_os = "macos") {
+                "cmd-p"
+            } else {
+                "ctrl-p"
+            },
+            FuzzyFind,
+            Some("PydeTabs"),
+        ),
         KeyBinding::new("cmd-shift-o", OpenFolder, Some("PydeTabs")),
         KeyBinding::new("ctrl-shift-o", OpenFolder, Some("PydeTabs")),
         KeyBinding::new("ctrl-o", OpenFiles, Some("PydeTabs")),
