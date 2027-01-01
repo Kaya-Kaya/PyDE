@@ -14,7 +14,7 @@ from fontTools.ttLib import TTFont
 # pack's internal proportions, including small marks such as carets.
 PACK_SIZE = {'fa': 1890, 'cod': 1788, 'md': 1704, 'dev': 1638}
 OPTICAL_SCALE = {
-    'md-alpha_g': 1.85,  # The letter occupies less than half the pack's usual height.
+    'md-alpha_g': 1.78,  # The letter occupies less than half the pack's usual height.
     'fa-terminal': 0.85,  # Wide prompt beside the narrower file-search icon.
 }
 
