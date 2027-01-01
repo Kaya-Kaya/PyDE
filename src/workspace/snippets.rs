@@ -86,7 +86,7 @@ impl PythonEditor {
         .detach();
     }
 
-    fn select_stop(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn select_stop(&mut self, cx: &mut Context<Self>) {
         let Some(session) = &self.snippet else { return };
         self.completion = None;
         self.editor.update(cx, |editor, cx| {

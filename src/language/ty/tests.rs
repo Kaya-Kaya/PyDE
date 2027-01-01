@@ -3,6 +3,56 @@ use crate::language::{Signature, diagnostics::Report, hover::hover_docs, ruff};
 use lsp_types::{CompletionResponse, GotoDefinitionResponse, Hover, SignatureHelp};
 
 #[test]
+#[ignore = "requires ty or uvx"]
+fn call_completions() -> Result<()> {
+    smol::block_on(async {
+        let root = Url::from_directory_path(std::env::current_dir()?).unwrap();
+        let uri = root.join("calls.py")?.to_string();
+        let (requests, receiver) = channel::unbounded();
+        let worker = smol::spawn(serve(root, uri.clone(), receiver, None));
+        let client = Ty { uri, requests };
+        for (source, name, expected) in [
+            (
+                "def foo(a: int, /, b, c=2, *, d, e=3): pass\nfo",
+                "foo",
+                "(a, b, d=d)",
+            ),
+            (
+                "class C:\n    def foo(self, a: int, b, *, d): pass\nC().fo",
+                "foo",
+                "(a, b, d=d)",
+            ),
+            ("'abc'.rep", "replace", "(old, new)"),
+            ("pri", "print", "()"),
+            ("from os.path import join\njoi", "join", "(a)"),
+        ] {
+            use gpui_component::RopeExt;
+            let text = Rope::from(source);
+            let CompletionResponse::List(list) = client
+                .request(
+                    "textDocument/completion",
+                    text.clone(),
+                    text.offset_to_position(text.len()),
+                )
+                .await?
+            else {
+                panic!()
+            };
+            let item = list.items.iter().find(|i| i.label == name).unwrap();
+            let detail = item.detail.as_deref().unwrap();
+            let args = crate::language::call_arguments(detail);
+            assert_eq!(
+                args.as_ref().map_or("()", |s| s.text.as_str()),
+                expected,
+                "{detail}"
+            );
+        }
+        drop(client);
+        worker.await
+    })
+}
+
+#[test]
 #[ignore = "requires ty and Ruff or uvx"]
 fn notebook_cells_share_python_scope_and_localize_edits() -> Result<()> {
     use crate::language::notebook::Snapshot;

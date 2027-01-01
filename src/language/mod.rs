@@ -15,7 +15,7 @@ mod ty;
 pub(crate) use actions::Actions;
 #[cfg(test)]
 pub(crate) use completions::replace_prefix;
-pub(crate) use completions::{Completions, method_receiver};
+pub(crate) use completions::{Completions, call_arguments, method_receiver};
 pub(crate) use diagnostics::{DiagnosticStatus, collect as collect_diagnostics};
 pub(crate) use docstring::documentation_markdown;
 pub(crate) use hover::IdentifierHover;

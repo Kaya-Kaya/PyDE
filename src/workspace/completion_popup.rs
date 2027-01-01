@@ -14,12 +14,12 @@ use lsp_types::{CompletionItem, CompletionItemKind, CompletionTextEdit};
 
 // Modify the completion itself so the name, parentheses and any auto-import
 // remain one undoable edit.
-fn add_call(item: &mut CompletionItem, editor: &EditorState) -> bool {
+fn add_call(item: &mut CompletionItem, editor: &EditorState) -> Option<crate::snippets::Snippet> {
     if !matches!(
         item.kind,
         Some(CompletionItemKind::FUNCTION | CompletionItemKind::METHOD)
     ) {
-        return false;
+        return None;
     }
     let text = editor.text();
     let cursor = editor.cursor();
@@ -30,7 +30,7 @@ fn add_call(item: &mut CompletionItem, editor: &EditorState) -> bool {
         statement.split_whitespace().next(),
         Some("from" | "import" | "def")
     ) {
-        return false;
+        return None;
     }
     let (name, end) = match &mut item.text_edit {
         Some(CompletionTextEdit::Edit(edit)) => {
@@ -45,10 +45,15 @@ fn add_call(item: &mut CompletionItem, editor: &EditorState) -> bool {
     if name.contains(['(', '\n'])
         || text.chars_at(end).find(|c| !matches!(c, ' ' | '\t')) == Some('(')
     {
-        return false;
+        return None;
     }
-    name.push_str("()");
-    true
+    let args = item
+        .detail
+        .as_deref()
+        .and_then(crate::language::call_arguments)
+        .unwrap_or_else(|| crate::snippets::Snippet::expand("($0)"));
+    name.push_str(&args.text);
+    Some(args)
 }
 
 pub(super) struct Menu {
@@ -175,6 +180,7 @@ impl PythonEditor {
         let Some(menu) = self.completion.take() else {
             return;
         };
+        let owner = cx.weak_entity();
         self.editor.update(cx, |editor, cx| {
             let results = editor.completion_menu_state();
             if !editor.is_editable()
@@ -187,11 +193,30 @@ impl PythonEditor {
                 return;
             };
             let start = results.trigger_start_offset.unwrap_or(menu.cursor);
-            let call = tab && add_call(&mut item, editor);
+            let call = if tab {
+                add_call(&mut item, editor)
+            } else {
+                None
+            };
             editor.insert_completion(&item, start..menu.cursor, window, cx);
-            if call {
-                let inside = editor.cursor() - 1;
-                editor.set_selected_range(inside..inside, cx);
+            if let Some(args) = call
+                && let Some(offset) = editor.cursor().checked_sub(args.text.len())
+            {
+                let end = editor.cursor();
+                // Start tracking after the insertion's own edit event. The final
+                // cursor accounts for imports inserted above the call.
+                cx.defer(move |cx| {
+                    let _ = owner.update(cx, |this, cx| {
+                        let editor = this.editor.read(cx);
+                        if editor.cursor() == end
+                            && editor.text().slice(offset..end) == args.text.as_str()
+                        {
+                            this.method_name.set(None);
+                            this.snippet = crate::snippets::Session::new(args.stops, offset);
+                            this.select_stop(cx);
+                        }
+                    });
+                });
             }
         });
         cx.notify();

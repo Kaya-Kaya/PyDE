@@ -2006,6 +2006,49 @@ fn completion_docs_follow_selection_and_mouse_acceptance(cx: &mut gpui::TestAppC
 }
 
 #[gpui::test]
+fn tab_fills_required_arguments_and_navigates_them(cx: &mut gpui::TestAppContext) {
+    cx.update(gpui_component::init);
+    let (view, cx) =
+        cx.add_window_view(|window, cx| Workspace::with_document(Document::default(), window, cx));
+    let editor = view.read_with(cx, |w, _| w.editor.clone());
+    cx.update(|window, cx| {
+        editor.update(cx, |e, cx| {
+            e.set_value("π = se", window, cx);
+            e.set_selected_range(7..7, cx);
+            let item = lsp_types::CompletionItem {
+                label: "send".into(),
+                kind: Some(lsp_types::CompletionItemKind::FUNCTION),
+                detail: Some(
+                    "def send(data: dict[str, int], timeout=5, *, target: str, **kwargs) -> None"
+                        .into(),
+                ),
+                ..Default::default()
+            };
+            e.present_completion_items(5, "se", vec![item], cx);
+        });
+        window.draw(cx).clear(cx);
+    });
+    cx.run_until_parked();
+    cx.simulate_keystrokes("tab");
+    cx.run_until_parked();
+    let selected = |cx: &mut gpui::VisualTestContext| {
+        editor.read_with(cx, |e, _| e.selected_text().to_string())
+    };
+    assert_eq!(
+        editor.read_with(cx, |e, _| e.value().to_string()),
+        "π = send(data, target=target)"
+    );
+    assert_eq!(selected(cx), "data");
+    cx.simulate_input("payload");
+    cx.simulate_keystrokes("tab");
+    assert_eq!(selected(cx), "target");
+    cx.simulate_keystrokes("shift-tab");
+    assert_eq!(selected(cx), "payload");
+    cx.simulate_keystrokes("tab tab");
+    editor.read_with(cx, |e, _| assert_eq!(e.cursor(), e.text().len()));
+}
+
+#[gpui::test]
 fn tab_completes_calls_without_duplicating_parentheses_or_calling_imports(
     cx: &mut gpui::TestAppContext,
 ) {
