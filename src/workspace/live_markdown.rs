@@ -51,7 +51,11 @@ impl Preview {
         Self { syntax, extra }
     }
 
-    pub(super) fn layer(&self, editor: &Entity<EditorState>) -> impl IntoElement + use<> {
+    pub(super) fn layer(
+        &self,
+        editor: &Entity<EditorState>,
+        edge_inset: Pixels,
+    ) -> impl IntoElement + use<> {
         let preview = self.clone();
         let focus = editor.clone();
         let editor = editor.clone();
@@ -61,7 +65,7 @@ impl Preview {
                     .layout(&editor, bounds, window, cx)
                     .unwrap_or_default()
             },
-            move |_, blocks, window, cx| {
+            move |surface, blocks, window, cx| {
                 let background = cx
                     .theme()
                     .highlight_theme
@@ -74,6 +78,19 @@ impl Preview {
                         && let Some(color) = cx.theme().highlight_theme.style.editor_active_line
                     {
                         window.paint_quad(fill(block.bounds, color));
+                        // GPUI highlights the numbered row but excludes the
+                        // spacer rows reserved for a taller heading.
+                        let state = focus.read(cx);
+                        if let Some(row) = state.row_bounds(state.cursor_position().line as usize) {
+                            let top = row.bottom().max(block.bounds.top());
+                            if top < block.bounds.bottom() {
+                                let gutter = Bounds::from_corners(
+                                    point(surface.left() + edge_inset, top),
+                                    point(block.bounds.left(), block.bounds.bottom()),
+                                );
+                                window.paint_quad(fill(gutter, color));
+                            }
+                        }
                     }
                     window.with_content_mask(
                         Some(ContentMask {

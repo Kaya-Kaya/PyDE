@@ -456,7 +456,7 @@ impl Workspace {
             return surface.pr(self.edge_inset).child(input).children(
                 self.markdown
                     .as_ref()
-                    .map(|preview| preview.layer(&self.editor)),
+                    .map(|preview| preview.layer(&self.editor, self.edge_inset)),
             );
         };
         surface
