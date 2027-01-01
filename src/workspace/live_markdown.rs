@@ -235,6 +235,10 @@ impl Preview {
         let mut measured = BTreeMap::new();
         for (range, count, area, source, bytes) in rows {
             let row = range.start;
+            let center_equation = count > 0
+                && range.len() >= 3
+                && source.lines().next().is_some_and(|s| s.trim() == "$$")
+                && source.lines().next_back().is_some_and(|s| s.trim() == "$$");
             let mut caret = None;
             let mut element = if count == 0 {
                 let Some(equation) =
@@ -311,6 +315,12 @@ impl Preview {
             if bounds.is_empty() {
                 continue;
             }
+            // Keep both delimiter rows covered, and center the formula in
+            // the full block even when part of it is scrolled out of view.
+            let mut origin = area.origin;
+            if center_equation {
+                origin.y += (area.size.height - measured_size.height).max(px(0.)) / 2.;
+            }
             // The preview is paint-only. Clip its hitboxes so presses and drags
             // reach the editor, including over links and code blocks.
             window.with_content_mask(
@@ -322,7 +332,7 @@ impl Preview {
                     },
                 }),
                 |window| {
-                    element.prepaint_at(area.origin, window, cx);
+                    element.prepaint_at(origin, window, cx);
                 },
             );
             blocks.push(Block {

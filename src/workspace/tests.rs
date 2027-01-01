@@ -476,7 +476,9 @@ fn markdown_equation_preview_follows_edits_below_source(cx: &mut gpui::TestAppCo
     cx.simulate_keystrokes("down down down");
     cx.run_until_parked();
     assert!(cx.debug_bounds("editing-equation-0").is_none());
-    assert!(cx.debug_bounds("markdown-preview-0").is_some());
+    let rendered = cx.debug_bounds("markdown-preview-0").unwrap();
+    let middle = editor.read_with(cx, |e, _| e.row_bounds(1).unwrap().center().y);
+    assert!((rendered.center().y - middle).abs() <= px(0.5));
     let single = cx.debug_bounds("editing-equation-4").unwrap();
     editor.read_with(cx, |e, _| {
         assert_eq!(single.top(), e.row_bounds(4).unwrap().bottom());
