@@ -67,6 +67,8 @@ gpui::actions!(
         CloseTab,
         CloseProject,
         ToggleComment,
+        ToggleBold,
+        ToggleItalic,
         MoveLinesUp,
         MoveLinesDown
     ]
@@ -453,6 +455,11 @@ impl Workspace {
                 .h_full()
                 .appearance(false)
                 .gutter_style(gpui_component::input::GutterStyle::default().with_gap(px(24.)));
+            let surface = if self.markdown.is_some() {
+                markdown_actions(surface.key_context("MarkdownEditor"), &self.editor)
+            } else {
+                surface
+            };
             return surface.pr(self.edge_inset).child(input).children(
                 self.markdown
                     .as_ref()
@@ -749,6 +756,22 @@ impl Render for Workspace {
     }
 }
 
+fn markdown_actions(surface: gpui::Div, editor: &Entity<EditorState>) -> gpui::Div {
+    let toggle = |width| {
+        let editor = editor.clone();
+        move |window: &mut Window, cx: &mut App| {
+            editor.update(cx, |e, cx| {
+                crate::editor::toggle_emphasis(e, width, window, cx)
+            })
+        }
+    };
+    let bold = toggle(2);
+    let italic = toggle(1);
+    surface
+        .on_action(move |_: &ToggleBold, w, cx| bold(w, cx))
+        .on_action(move |_: &ToggleItalic, w, cx| italic(w, cx))
+}
+
 pub(crate) fn bind_keys(cx: &mut App) {
     notebook::bind_keys(cx);
     tabs::bind_pin_keys(cx);
@@ -801,6 +824,8 @@ pub(crate) fn bind_keys(cx: &mut App) {
         KeyBinding::new("alt-down", MoveLinesDown, Some("Input")),
         KeyBinding::new("cmd-/", ToggleComment, Some("Input")),
         KeyBinding::new("ctrl-/", ToggleComment, Some("Input")),
+        KeyBinding::new("ctrl-b", ToggleBold, Some("MarkdownEditor > Input")),
+        KeyBinding::new("ctrl-i", ToggleItalic, Some("MarkdownEditor > Input")),
         KeyBinding::new("ctrl-space", ShowCompletions, Some("Input")),
         KeyBinding::new("f12", GoToDefinition, Some("Input")),
         KeyBinding::new("enter", search::NextMatch, Some("SearchPanel > Input")),

@@ -127,6 +127,9 @@ commands in the theme's error color, or keep the last successful rendering
 while you type. These repairs never change the source. Notebook Markdown
 cells keep their separate edit and preview modes.
 
+In Markdown files and editable Markdown cells, **Ctrl+B** toggles bold and
+**Ctrl+I** toggles italics on the selection or the word at the caret.
+
 Tree-sitter highlights Markdown source while editing. It recognizes headings, emphasis,
 links, inline code, and Python syntax inside fenced `python` blocks.
 

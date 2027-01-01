@@ -302,6 +302,12 @@ impl Notebook {
                 .h((typography::editor(cx) * 1.5).ceil() * rows as f32
                     + gpui_component::Size::Medium.input_py() * 2.)
                 .debug_selector(move || format!("cell-editor-{index}"))
+                .when(markdown, |d| {
+                    super::super::markdown_actions(
+                        d.key_context("Notebook MarkdownEditor"),
+                        &cell.editor,
+                    )
+                })
                 .when(code, |d| {
                     d.pl(super::super::code_actions::GUTTER_WIDTH)
                         .capture_action(cx.listener(

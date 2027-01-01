@@ -4,6 +4,74 @@ use gpui::{App, px};
 use lsp_types::{Diagnostic, DiagnosticSeverity};
 
 #[gpui::test]
+fn markdown_emphasis_shortcuts(cx: &mut gpui::TestAppContext) {
+    cx.update(gpui_component::init);
+    cx.update(bind_keys);
+    let mut doc = Document::untitled(crate::document::FileKind::Markdown);
+    doc.saved = "one two café".into();
+    let (view, cx) = cx.add_window_view(move |w, cx| Workspace::with_document(doc, w, cx));
+    let editor = view.read_with(cx, |w, _| w.editor.clone());
+    cx.run_until_parked();
+    cx.simulate_keystrokes("ctrl-b");
+    assert_eq!(
+        editor.read_with(cx, |e, _| e.value().to_string()),
+        "**one** two café"
+    );
+    cx.simulate_keystrokes("ctrl-i ctrl-b");
+    assert_eq!(
+        editor.read_with(cx, |e, _| e.value().to_string()),
+        "*one* two café"
+    );
+    cx.simulate_keystrokes("ctrl-i");
+    cx.update(|_, cx| editor.update(cx, |e, cx| e.set_selected_range(0..7, cx)));
+    cx.simulate_keystrokes("ctrl-b");
+    assert_eq!(
+        editor.read_with(cx, |e, _| e.value().to_string()),
+        "**one two** café"
+    );
+    cx.simulate_keystrokes("ctrl-b");
+    cx.update(|_, cx| editor.update(cx, |e, cx| e.set_selected_range(13..13, cx)));
+    cx.simulate_keystrokes("ctrl-i");
+    assert_eq!(
+        editor.read_with(cx, |e, _| e.value().to_string()),
+        "one two *café*"
+    );
+}
+
+#[gpui::test]
+fn notebook_markdown_emphasis_shortcuts(cx: &mut gpui::TestAppContext) {
+    cx.update(gpui_component::init);
+    cx.update(bind_keys);
+    let mut doc = Document::untitled(crate::document::FileKind::Notebook);
+    doc.saved = r#"{"nbformat":4,"nbformat_minor":5,"metadata":{},"cells":[{"id":"md","cell_type":"markdown","metadata":{},"source":"one two"}]}"#.into();
+    let (view, cx) = cx.add_window_view(move |w, cx| Workspace::with_document(doc, w, cx));
+    cx.run_until_parked();
+    let pos = cx.debug_bounds("cell-markdown-0").unwrap().center();
+    cx.simulate_click(pos, Default::default());
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("cell-editor-0").is_some());
+    let editor = view.read_with(cx, |w, cx| {
+        w.notebook.as_ref().unwrap().read(cx).cell_editor(0)
+    });
+    cx.update(|_, cx| editor.update(cx, |e, cx| e.set_selected_range(0..7, cx)));
+    cx.simulate_keystrokes("ctrl-i ctrl-b");
+    assert_eq!(
+        editor.read_with(cx, |e, _| e.value().to_string()),
+        "***one two***"
+    );
+    cx.simulate_keystrokes("ctrl-i ctrl-b");
+    cx.run_until_parked();
+    assert_eq!(
+        editor.read_with(cx, |e, _| e.value().to_string()),
+        "one two"
+    );
+    cx.simulate_keystrokes("ctrl-enter");
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("cell-markdown-0").is_some());
+}
+
+#[gpui::test]
 fn notebook_markdown_equations(cx: &mut gpui::TestAppContext) {
     cx.update(gpui_component::init);
     let mut doc = Document::untitled(crate::document::FileKind::Notebook);

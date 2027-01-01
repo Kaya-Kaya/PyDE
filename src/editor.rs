@@ -3,6 +3,9 @@ use gpui::{Context, Window};
 use gpui_component::input::{EditorState, InputHitArea, Rope, RopeExt};
 use std::{collections::BTreeSet, ops::Range};
 
+mod emphasis;
+pub(crate) use emphasis::toggle_emphasis;
+
 fn selected_rows(text: &Rope, selections: &[(Range<usize>, bool)]) -> BTreeSet<usize> {
     let mut rows = BTreeSet::new();
     for (range, _) in selections {
