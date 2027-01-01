@@ -121,9 +121,7 @@ impl Tabs {
                 |tabs, w, cx| tabs.toggle_finder(&FuzzyFind, w, cx),
             ))
             .child(button("grep", "Grep", Icon::Grep, |tabs, w, cx| {
-                if let Some(root) = tabs.search_root(cx) {
-                    tabs.show_finder(Source::Grep { root, term: None }, w, cx);
-                }
+                tabs.toggle_grep(&crate::workspace::Grep, w, cx)
             }))
             .child(button(
                 "action-palette",
@@ -131,6 +129,17 @@ impl Tabs {
                 Icon::ActionPalette,
                 |tabs, w, cx| tabs.toggle_palette(&crate::workspace::ActionPalette, w, cx),
             ))
+    }
+
+    pub(super) fn toggle_grep(
+        &mut self,
+        _: &crate::workspace::Grep,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(root) = self.search_root(cx) {
+            self.show_finder(Source::Grep { root, term: None }, window, cx);
+        }
     }
 
     pub(super) fn toggle_palette(

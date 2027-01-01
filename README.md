@@ -82,7 +82,8 @@ shows the selected file's first 64 KiB. Use **↑** and **↓** to move through
 matches, **Enter** or a click to open, and **Esc** to dismiss. Search respects
 `.gitignore` and `.ignore` and skips `.git`, `.jj`, `.venv`, and `__pycache__`.
 
-Click **Grep** in the status bar to search file contents with ripgrep. Type a
+Press **Cmd+Shift+G** / **Ctrl+Shift+G** or click **Grep** in the status bar
+to search file contents with ripgrep. Type a
 literal term and press **Enter**. Each matching line appears with its file and
 line number. Type in the same box to fuzzy-filter paths and matching text.
 Press **Backspace** with an empty filter to edit the original term, or open a

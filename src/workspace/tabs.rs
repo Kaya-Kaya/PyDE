@@ -1277,6 +1277,7 @@ impl Render for Tabs {
             .on_action(cx.listener(Self::close_project))
             .on_action(cx.listener(Self::open))
             .on_action(cx.listener(Self::toggle_finder))
+            .on_action(cx.listener(Self::toggle_grep))
             .on_action(cx.listener(Self::toggle_palette))
             .on_action(
                 cx.listener(|this, _: &super::OpenFolder, window, cx| {

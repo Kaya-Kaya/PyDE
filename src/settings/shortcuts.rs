@@ -145,6 +145,7 @@ impl Shortcut {
             | "pyde::ToggleTransparency"
             | "pyde::OpenFiles"
             | "pyde::FuzzyFind"
+            | "pyde::Grep"
             | "pyde::ActionPalette"
             | "pyde::OpenFolder"
             | "pyde::NewTab"

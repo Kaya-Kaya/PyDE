@@ -55,6 +55,7 @@ gpui::actions!(
         Save,
         OpenFiles,
         FuzzyFind,
+        Grep,
         ActionPalette,
         OpenFolder,
         NewTab,
@@ -849,6 +850,15 @@ pub(crate) fn bind_keys(cx: &mut App) {
                 "ctrl-p"
             },
             FuzzyFind,
+            Some("PydeTabs"),
+        ),
+        KeyBinding::new(
+            if cfg!(target_os = "macos") {
+                "cmd-shift-g"
+            } else {
+                "ctrl-shift-g"
+            },
+            Grep,
             Some("PydeTabs"),
         ),
         KeyBinding::new("cmd-shift-o", OpenFolder, Some("PydeTabs")),
