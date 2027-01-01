@@ -1266,11 +1266,14 @@ impl Render for Tabs {
         let frame = div().relative().size_full().flex().flex_col();
         #[cfg(target_os = "macos")]
         let frame = frame.child(super::title_bar(
-            if self.pin_count == 0 {
-                crate::APP_TITLE
-            } else {
-                ""
-            },
+            div()
+                .id("title-logo")
+                .w_full()
+                .flex()
+                .justify_center()
+                .when(self.pin_count == 0, |d| {
+                    d.aria_label(crate::APP_TITLE).child(Icon::title_logo(cx))
+                }),
             cx,
         ));
         frame
