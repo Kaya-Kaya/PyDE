@@ -67,7 +67,7 @@ impl Span {
     }
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Snapshot {
     pub text: Rope,
     pub spans: Vec<Span>,
@@ -76,6 +76,38 @@ pub(crate) struct Snapshot {
 }
 
 impl Snapshot {
+    // Ordinary edits only need to re-mask one cell. The surrounding rope
+    // remains shared with any in-flight language requests.
+    pub fn update_cell(&mut self, index: usize, text: Rope) {
+        let Ok(i) = self.spans.binary_search_by_key(&index, |s| s.index) else {
+            return;
+        };
+        let old = self.spans[i];
+        let replacement = Self::new([(index, text)]);
+        let old_len = self.cells[i].len() + 2;
+        let new_len = replacement.text.len();
+        self.text
+            .replace(old.byte..old.byte + old_len, &replacement.text.to_string());
+        self.cells[i] = replacement.cells.into_iter().next().unwrap();
+        let mut end = replacement.spans[0].end;
+        end.line += old.start;
+        self.spans[i].end = end;
+        let first = self.masked.partition_point(|&line| line < old.start);
+        let last = self.masked.partition_point(|&line| line <= old.end.line);
+        for line in &mut self.masked[last..] {
+            *line = *line - old.end.line + end.line;
+        }
+        self.masked.splice(
+            first..last,
+            replacement.masked.into_iter().map(|line| old.start + line),
+        );
+        for span in &mut self.spans[i + 1..] {
+            span.byte = span.byte - old_len + new_len;
+            span.start = span.start - old.end.line + end.line;
+            span.end.line = span.end.line - old.end.line + end.line;
+        }
+    }
+
     pub fn new(cells: impl IntoIterator<Item = (usize, Rope)>) -> Self {
         let mut source = String::new();
         let mut spans = Vec::new();
@@ -172,12 +204,17 @@ pub(crate) struct CellProvider {
 impl CellProvider {
     pub(crate) fn document(&self, text: &Rope) -> Option<(Span, Rope)> {
         let snapshot = self.snapshot.borrow();
-        let mut span = *snapshot.spans.iter().find(|s| s.index == self.index)?;
-        let mut prefix = snapshot.text.slice(..span.byte).to_string();
-        prefix.push_str(&text.to_string());
+        let i = snapshot
+            .spans
+            .binary_search_by_key(&self.index, |span| span.index)
+            .ok()?;
+        let mut span = snapshot.spans[i];
+        let mut prefix = snapshot.text.clone();
+        prefix.remove(span.byte..);
+        prefix.insert(span.byte, &text.to_string());
         span.end = text.offset_to_position(text.len());
         span.end.line += span.start;
-        Some((span, Rope::from(prefix.as_str())))
+        Some((span, prefix))
     }
 }
 
@@ -324,6 +361,32 @@ impl DefinitionProvider for CellProvider {
             });
             Ok(links)
         })
+    }
+}
+
+#[test]
+fn incremental_notebook_edits_match_a_full_snapshot() {
+    let mut cells = [
+        (0, Rope::from("!first\nπ = 10")),
+        (2, Rope::from("a = 1")),
+        (3, Rope::from("%time a\nprint(a)")),
+    ];
+    let mut snapshot = Snapshot::new(cells.clone());
+    for (i, source) in [
+        (1, "!echo こんにちは\n\nprint(π)\n"),
+        (0, ""),
+        (2, "x"),
+        (1, "%time x"),
+    ] {
+        cells[i].1 = Rope::from(source);
+        snapshot.update_cell(cells[i].0, cells[i].1.clone());
+        let full = Snapshot::new(cells.clone());
+        assert_eq!(snapshot.text, full.text);
+        assert_eq!(snapshot.masked, full.masked);
+        assert_eq!(snapshot.ruff_input(), full.ruff_input());
+        for (a, b) in snapshot.spans.iter().zip(full.spans) {
+            assert_eq!((a.byte, a.start, a.end), (b.byte, b.start, b.end));
+        }
     }
 }
 

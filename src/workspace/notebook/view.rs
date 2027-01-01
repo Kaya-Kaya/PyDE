@@ -4,7 +4,7 @@ use crate::{
     workspace::{Workspace, hover_popup::markdown_view},
 };
 use gpui::{
-    App, AppContext, Context, InteractiveElement, IntoElement, ParentElement, Render,
+    App, AppContext, Context, Focusable, InteractiveElement, IntoElement, ParentElement, Render,
     StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder, px,
 };
 use gpui_component::{
@@ -42,6 +42,17 @@ fn button(label: &'static str, icon: Icon, cx: &App) -> gpui::Stateful<gpui::Div
 }
 
 impl Notebook {
+    pub(super) fn reveal(&self, index: usize) {
+        if self.scroll.bounds_for_item(index).is_some() {
+            self.scroll.scroll_to_reveal_item(index);
+        } else {
+            self.scroll.scroll_to(gpui::ListOffset {
+                item_ix: index,
+                offset_in_item: px(0.),
+            });
+        }
+    }
+
     fn choose_kernel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let prompt = cx.prompt_for_paths(gpui::PathPromptOptions {
             files: true,
@@ -354,7 +365,7 @@ impl Notebook {
             .py_1()
             .child(header)
             .child(body)
-            .when(!cell.outputs.is_empty(), |d| {
+            .when(!cell.display_ids.is_empty(), |d| {
                 d.child(
                     div()
                         .border_t_1()
@@ -396,7 +407,10 @@ impl Notebook {
                                     .id("outputs")
                                     .max_h(font * 22.)
                                     .overflow_scroll()
-                                    .children(super::output::Output::render_all(&cell.outputs, cx)),
+                                    .children(super::output::Output::render_all(
+                                        cell.outputs.as_deref().unwrap_or_default(),
+                                        cx,
+                                    )),
                             )
                         }),
                 )
@@ -429,16 +443,15 @@ impl Notebook {
 // Each row includes the insertion controls above its cell. Target the
 // center of those controls, not the edge of the preceding cell.
 fn insertion(
-    scroll: &gpui::ScrollHandle,
+    scroll: &gpui::ListState,
     count: usize,
     y: gpui::Pixels,
     gap: gpui::Pixels,
 ) -> Option<(usize, gpui::Pixels)> {
-    let y = y - scroll.offset().y;
-    for slot in 0..=count {
+    for slot in scroll.logical_scroll_top().item_ix..=count {
         let bounds = scroll.bounds_for_item(slot)?;
         if slot == count || y < bounds.center().y + gap / 2. {
-            return Some((slot, bounds.top() + gap / 2. + scroll.offset().y));
+            return Some((slot, bounds.top() + gap / 2.));
         }
     }
     None
@@ -450,11 +463,35 @@ impl Render for Notebook {
         let gap = typography::interface(cx) * 2.;
         let marker = self.scroll.clone();
         let scroll = self.scroll.clone();
+        let book = cx.entity();
+        let rows = gpui::list(self.scroll.clone(), move |i, _, cx| {
+            book.update(cx, |book, cx| {
+                // Decode saved plots only when their cell enters the viewport.
+                if let Some(cell) = book.cells.get_mut(i)
+                    && !cell.collapsed
+                    && !cell.display_ids.is_empty()
+                {
+                    cell.outputs.get_or_insert_with(|| {
+                        cell.data["outputs"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .map(|o| super::output::Output::new(o, cx))
+                            .collect()
+                    });
+                }
+                div()
+                    .id(("cell-row", i))
+                    .w_full()
+                    .child(book.add_bar(i, cx))
+                    .when(i < book.cells.len(), |row| row.child(book.cell(i, cx)))
+                    .into_any_element()
+            })
+        })
+        .size_full();
         let list = div()
             .id("notebook-cells")
             .size_full()
-            .overflow_y_scroll()
-            .track_scroll(&self.scroll)
             .on_drop(cx.listener(move |s, drag: &Drag, w, cx| {
                 let Some(from) = s.cells.iter().position(|c| c.id() == drag.0) else {
                     return;
@@ -465,17 +502,13 @@ impl Render for Notebook {
                 };
                 let to = slot - usize::from(slot > from);
                 let cell = s.cells.remove(from);
+                scroll.splice(from..from + 1, 0);
+                scroll.splice_focusable(to..to, [Some(cell.editor.focus_handle(cx))]);
                 s.cells.insert(to, cell);
                 s.structure_changed(cx);
                 s.select(to, false, w, cx);
             }))
-            .children((0..count).map(|i| {
-                div()
-                    .id(("cell-row", i))
-                    .child(self.add_bar(i, cx))
-                    .child(self.cell(i, cx))
-            }))
-            .child(self.add_bar(count, cx));
+            .child(rows);
         let commands = div().size_full().flex().flex_col().track_focus(&self.focus);
         let commands = if self.editing || self.prompt.is_some() {
             commands
@@ -500,7 +533,7 @@ impl Render for Notebook {
                         gpui::canvas(
                             |_, _, _| (),
                             move |_, _, window, cx| {
-                                let bounds = marker.bounds();
+                                let bounds = marker.viewport_bounds();
                                 let pointer = window.mouse_position();
                                 if cx.has_active_drag()
                                     && bounds.contains(&pointer)

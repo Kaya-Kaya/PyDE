@@ -85,7 +85,7 @@ impl Cell {
     pub(super) fn clear(&mut self) {
         self.data["outputs"] = json!([]);
         self.data["execution_count"] = Value::Null;
-        self.outputs.clear();
+        self.outputs = None;
         self.display_ids.clear();
         self.collapsed = false;
     }
@@ -316,7 +316,7 @@ impl Notebook {
                     if let Some(index) =
                         self.cells.iter().position(|c| Some(c.id()) == self.running)
                     {
-                        self.scroll.scroll_to_item(index);
+                        self.reveal(index);
                     }
                     field.focus_handle(cx).focus(window, cx);
                 }
@@ -346,7 +346,9 @@ impl Notebook {
                         for (index, id) in cell.display_ids.iter().enumerate() {
                             if *id == display {
                                 cell.data["outputs"][index] = msg["output"].clone();
-                                cell.outputs[index] = Output::new(&msg["output"], cx);
+                                if let Some(outputs) = &mut cell.outputs {
+                                    outputs[index] = Output::new(&msg["output"], cx);
+                                }
                             }
                         }
                     }
@@ -357,7 +359,9 @@ impl Notebook {
                         cell.clear();
                     } else {
                         let output = msg["output"].take();
-                        cell.outputs.push(Output::new(&output, cx));
+                        if let Some(outputs) = &mut cell.outputs {
+                            outputs.push(Output::new(&output, cx));
+                        }
                         cell.display_ids.push(display);
                         cell.data["outputs"].as_array_mut().unwrap().push(output);
                     }

@@ -11,7 +11,7 @@ use crate::{
 };
 pub(super) use actions::bind_keys;
 pub(super) use execution::Control;
-use gpui::{App, AppContext, Context, Entity, FocusHandle, Focusable, ScrollHandle, Window};
+use gpui::{App, AppContext, Context, Entity, FocusHandle, Focusable, ListState, Window};
 use gpui_component::input::{EditorState, InputEvent, InputState, Rope, TabSize};
 use serde_json::Value;
 use std::{collections::VecDeque, path::PathBuf, rc::Rc};
@@ -23,7 +23,7 @@ struct Cell {
     problem_highlight: gpui_component::input::RangeDecorationCollection,
     search_outline: gpui_component::input::RangeDecorationCollection,
     collapsed: bool,
-    outputs: Vec<output::Output>,
+    outputs: Option<Vec<output::Output>>,
     display_ids: Vec<Option<String>>,
     controls: Option<Entity<super::PythonEditor>>,
 }
@@ -74,7 +74,7 @@ impl Cell {
                 InputEvent::Change => {
                     this.refresh_search(cx);
                     if this.cells[i].code() {
-                        this.update_source(cx);
+                        this.update_source(Some(i), cx);
                     }
                     cx.notify();
                 }
@@ -88,12 +88,7 @@ impl Cell {
             }
         })
         .detach();
-        let outputs: Vec<_> = data["outputs"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .map(|o| output::Output::new(o, cx))
-            .collect();
+        let output_count = data["outputs"].as_array().map_or(0, Vec::len);
         let mut cell = Self {
             rendered: data["cell_type"] == "markdown",
             data,
@@ -105,9 +100,9 @@ impl Cell {
             }),
             editor,
             collapsed: false,
-            display_ids: vec![None; outputs.len()],
+            display_ids: vec![None; output_count],
             controls: None,
-            outputs,
+            outputs: None,
         };
         cell.configure(window, cx);
         cell
@@ -123,7 +118,7 @@ pub(super) struct Notebook {
     active: usize,
     editing: bool,
     focus: FocusHandle,
-    scroll: ScrollHandle,
+    scroll: ListState,
     kernel: Option<smol::channel::Sender<Value>>,
     listener: Option<gpui::Task<()>>,
     interpreter: Option<PathBuf>,
@@ -166,6 +161,14 @@ impl Notebook {
                 .map(|data| Cell::new(data, window, cx))
                 .collect();
             let focus = cx.focus_handle();
+            // Keep the trailing insertion bar as its own list item. Register
+            // editor focus so scrolling away never drops keyboard input.
+            let scroll =
+                ListState::new(1, gpui::ListAlignment::Top, typography::interface(cx) * 8.);
+            scroll.splice_focusable(
+                0..0,
+                cells.iter().map(|cell| Some(cell.editor.focus_handle(cx))),
+            );
             let mut book = Self {
                 owner,
                 format,
@@ -173,7 +176,7 @@ impl Notebook {
                 active: 0,
                 editing: doc.path.is_none(),
                 focus,
-                scroll: ScrollHandle::new(),
+                scroll,
                 modified: false,
                 saved_sources: vec![],
                 kernel: None,
@@ -205,6 +208,7 @@ impl Notebook {
                     });
                 }
                 this.attach_providers(cx);
+                this.scroll.remeasure();
                 cx.notify();
             })
             .detach();

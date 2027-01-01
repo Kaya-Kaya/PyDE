@@ -4,6 +4,62 @@ use gpui::{App, px};
 use lsp_types::{Diagnostic, DiagnosticSeverity};
 
 #[gpui::test]
+fn large_notebook_viewport(cx: &mut gpui::TestAppContext) {
+    cx.update(gpui_component::init);
+    cx.update(bind_keys);
+    let mut doc = Document::untitled(crate::document::FileKind::Notebook);
+    let cells:Vec<_>=(0..400).map(|i|serde_json::json!({"id":i.to_string(),"cell_type":"code","metadata":{},"source":format!("x = {i}\nprint(x)"),"outputs":[{"output_type":"stream","name":"stdout","text":format!("{i}\n")}],"execution_count":i})).collect();
+    doc.saved = gpui_component::input::Rope::from(
+        serde_json::json!({"nbformat":4,"nbformat_minor":5,"metadata":{},"cells":cells})
+            .to_string()
+            .as_str(),
+    );
+    let (view, cx) = cx.add_window_view(move |w, cx| Workspace::with_document(doc, w, cx));
+    cx.run_until_parked();
+    let book = view.read_with(cx, |w, _| w.notebook.clone().unwrap());
+    let first = book.read_with(cx, |b, _| b.cell_editor(0));
+    assert!(cx.debug_bounds("cell-editor-399").is_none());
+    cx.simulate_input("#");
+    cx.run_until_parked();
+    let position = cx.debug_bounds("cell-editor-0").unwrap().center();
+    for _ in 0..8 {
+        cx.simulate_event(gpui::ScrollEvent {
+            position,
+            delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(-180.))),
+            ..Default::default()
+        });
+        cx.run_until_parked();
+    }
+    assert!(cx.debug_bounds("cell-editor-1").is_none());
+    cx.simulate_keystrokes(if cfg!(target_os = "macos") {
+        "cmd-f"
+    } else {
+        "ctrl-f"
+    });
+    cx.run_until_parked();
+    cx.simulate_input("399");
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("cell-editor-399").is_some());
+    assert!(cx.debug_bounds("cell-editor-0").is_none());
+    assert_eq!(
+        first.read_with(cx, |e, _| e.value().to_string()),
+        "#x = 0\nprint(x)"
+    );
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    cx.simulate_keystrokes(if cfg!(target_os = "macos") {
+        "cmd-z"
+    } else {
+        "ctrl-z"
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        first.read_with(cx, |e, _| e.value().to_string()),
+        "x = 0\nprint(x)"
+    );
+}
+
+#[gpui::test]
 fn notebook_code_actions_use_the_python_menu_and_edit_only_the_target_cell(
     cx: &mut gpui::TestAppContext,
 ) {

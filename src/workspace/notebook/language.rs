@@ -62,7 +62,7 @@ impl Notebook {
     pub(super) fn structure_changed(&mut self, cx: &mut Context<Self>) {
         self.sync_search(cx);
         self.attach_providers(cx);
-        self.update_source(cx);
+        self.update_source(None, cx);
     }
 
     pub(super) fn attach_providers(&self, cx: &mut Context<Self>) {
@@ -99,18 +99,27 @@ impl Notebook {
         }
     }
 
-    pub(super) fn update_source(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn update_source(&mut self, edited: Option<usize>, cx: &mut Context<Self>) {
         let Some(client) = self.services.client.clone() else {
             return;
         };
-        let snapshot = Rc::new(Snapshot::new(
-            self.cells
-                .iter()
-                .enumerate()
-                .filter(|(_, cell)| cell.code())
-                .map(|(i, cell)| (i, cell.editor.read(cx).text().clone())),
-        ));
-        self.services.snapshot.replace(snapshot.clone());
+        self.services.check = None;
+        self.services.reported = None;
+        let snapshot = if let Some(i) = edited {
+            let mut current = self.services.snapshot.borrow_mut();
+            Rc::make_mut(&mut current).update_cell(i, self.cells[i].editor.read(cx).text().clone());
+            current.clone()
+        } else {
+            let snapshot = Rc::new(Snapshot::new(
+                self.cells
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, cell)| cell.code())
+                    .map(|(i, cell)| (i, cell.editor.read(cx).text().clone())),
+            ));
+            self.services.snapshot.replace(snapshot.clone());
+            snapshot
+        };
         self.services.definition = None;
         let path = self.services.path.clone();
         self.services.check = Some(cx.spawn(async move |this, cx| {
@@ -196,17 +205,26 @@ impl Notebook {
     ) -> Option<usize> {
         let snapshot = self.services.reported.as_ref()?;
         if !Rc::ptr_eq(snapshot, &self.services.snapshot.borrow())
-            || !self.scroll.bounds().contains(&point)
+            || !self.scroll.viewport_bounds().contains(&point)
         {
             return None;
         }
-        snapshot.spans.iter().find_map(|span| {
-            let editor = self.cells[span.index].editor.read(cx);
-            if !editor.input_bounds().contains(&point) || editor.diagnostics()?.is_empty() {
-                return None;
-            }
-            Some(span.byte + crate::editor::character_at(editor, point)?)
-        })
+        let first = self.scroll.logical_scroll_top().item_ix;
+        let start = snapshot.spans.partition_point(|s| s.index < first);
+        snapshot.spans[start..]
+            .iter()
+            .take_while(|s| {
+                self.scroll
+                    .bounds_for_item(s.index)
+                    .is_some_and(|b| b.top() <= point.y)
+            })
+            .find_map(|span| {
+                let editor = self.cells[span.index].editor.read(cx);
+                if !editor.input_bounds().contains(&point) || editor.diagnostics()?.is_empty() {
+                    return None;
+                }
+                Some(span.byte + crate::editor::character_at(editor, point)?)
+            })
     }
 
     pub(in crate::workspace) fn diagnostic_target(

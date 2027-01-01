@@ -1,5 +1,5 @@
 use super::{Cell, Notebook};
-use gpui::{App, Context, InteractiveElement, KeyBinding, Window};
+use gpui::{App, Context, Focusable, InteractiveElement, KeyBinding, Window};
 use serde_json::Value;
 
 gpui::actions!(
@@ -88,7 +88,7 @@ impl Notebook {
             self.cells[self.active].rendered = false;
         }
         self.focus_active(window, cx);
-        self.scroll.scroll_to_item(self.active);
+        self.reveal(self.active);
         cx.notify();
     }
 
@@ -101,6 +101,8 @@ impl Notebook {
     ) {
         let index = index.min(self.cells.len());
         let cell = Cell::new(self.format.cell(kind), window, cx);
+        self.scroll
+            .splice_focusable(index..index, [Some(cell.editor.focus_handle(cx))]);
         self.cells.insert(index, cell);
         self.structure_changed(cx);
         self.select(index, true, window, cx);
@@ -115,6 +117,7 @@ impl Notebook {
         }
         self.queue.retain(|id| *id != cell.id());
         self.cells.remove(index);
+        self.scroll.splice(index..index + 1, 0);
         self.structure_changed(cx);
         self.select(index, false, window, cx);
     }
@@ -140,7 +143,7 @@ impl Notebook {
             let data = cell.data.as_object_mut().unwrap();
             data.remove("outputs");
             data.remove("execution_count");
-            cell.outputs.clear();
+            cell.outputs = None;
             cell.display_ids.clear();
         }
         cell.configure(window, cx);

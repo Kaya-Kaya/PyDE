@@ -82,7 +82,7 @@ impl Notebook {
                 vec![RangeDecoration::new(range).with_color(cx.theme().primary)],
                 cx,
             );
-            self.scroll.scroll_to_item(i);
+            self.reveal(i);
         }
         cx.notify();
     }
