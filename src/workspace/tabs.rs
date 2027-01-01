@@ -1266,7 +1266,11 @@ impl Render for Tabs {
         let frame = div().relative().size_full().flex().flex_col();
         #[cfg(target_os = "macos")]
         let frame = frame.child(super::title_bar(
-            if self.pin_count == 0 { "Pyde" } else { "" },
+            if self.pin_count == 0 {
+                crate::APP_TITLE
+            } else {
+                ""
+            },
             cx,
         ));
         frame

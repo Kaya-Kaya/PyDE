@@ -17,6 +17,8 @@ use gpui_platform::application;
 use document::Document;
 use workspace::{Projects, bind_keys};
 
+pub(crate) const APP_TITLE: &str = "PyDE";
+
 fn main() -> anyhow::Result<()> {
     let (folder, documents) = Document::from_args()?;
     application()
@@ -43,7 +45,7 @@ fn main() -> anyhow::Result<()> {
                 },
                 move |window, cx| {
                     #[cfg(target_os = "macos")]
-                    window.set_window_title("Pyde");
+                    window.set_window_title(APP_TITLE);
                     theme::follow_system(window, cx);
                     let tabs = cx.new(|cx| Projects::new(folder, documents, window, cx));
                     cx.new(|cx| Root::new(tabs, window, cx))

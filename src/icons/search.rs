@@ -1,5 +1,5 @@
 //! GPUI's built-in search bar requests SVG paths. Use the same bundled glyphs
-//! as the rest of Pyde and let GPUI tint them for each button state.
+//! as the rest of PyDE and let GPUI tint them for each button state.
 use super::{FONT, Icon};
 use gpui::{AssetSource, SharedString};
 use gpui_component::{IconName, IconNamed};

@@ -1,6 +1,7 @@
-# Pyde contributor guide
+# PyDE contributor guide
 
-Pyde is a Rust desktop Python editor built with GPUI and `gpui-component`.
+PyDE is a Rust desktop Python editor built with GPUI and `gpui-component`.
+Use `crate::APP_TITLE` for the application name in Rust UI and messages.
 These instructions apply throughout the repository. See the README for setup,
 user-facing behavior, and the source map.
 
@@ -39,7 +40,7 @@ open a PR, or rewrite published history when explicitly requested.
 ## Extending the project
 
 - Reuse existing implementations wherever possible. Before adding a control,
-  menu, shortcut handler, or editing behavior, check how Pyde already does it.
+  menu, shortcut handler, or editing behavior, check how PyDE already does it.
   Extract shared logic when needed and keep only context-specific differences
   in each caller. Python files and notebook cells share `PythonEditor`.
 - Keep narration out of the UI. If users need a warning or instructions,
@@ -58,7 +59,7 @@ open a PR, or rewrite published history when explicitly requested.
   Enter commits; Escape, focus loss, or clicking outside cancels without saving.
   Let the same outside click perform its intended action. For sliders, edit
   the number without units, clamp to the range and snap to the slider step.
-- Use `crate::icons::Icon` for all Pyde UI icons. Add glyphs to `src/icons.rs`
+- Use `crate::icons::Icon` for all PyDE UI icons. Add glyphs to `src/icons.rs`
   from Symbols Nerd Font, regenerate with `python3 assets/build_icons.py`,
   and commit the updated subset. Keep accessible labels on icon-only buttons.
   All icons must scale with the interface font. Use the shared relative sizes

@@ -1,7 +1,7 @@
-# Pyde
+# PyDE
 
 Open a UTF-8 Python file with `cargo run -- path/to/script.py` or `pyde path/to/script.py`.
-By default, when Pyde starts or a project opens without any files or restored pins, it opens
+By default, when PyDE starts or a project opens without any files or restored pins, it opens
 **New Tab** with actions and recents. `pyde` starts without a folder; file-only launches use
 global settings and session-only pins. `pyde .` or `pyde path/to/project` opens
 a folder and restores its pins. `pyde . main.py` also focuses the named file.
@@ -18,7 +18,7 @@ Error, warning, and info counts stay visible at zero on
 New Tab, the empty workspace and plain-text tabs. You can toggle the filters there too;
 your choices apply across tabs for the current session.
 **New Project** opens a setup window. Choose a name and parent directory;
-Pyde previews the destination and remembers the last successful location.
+PyDE previews the destination and remembers the last successful location.
 The destination must be new. Git and uv are enabled by default. Git creates
 a repository and a Python `.gitignore` without making a commit.
 
@@ -27,7 +27,7 @@ a repository and a Python `.gitignore` without making a commit.
   README, description, and the build backend for packages.
   With **Pin Python version** enabled, turn on **Pin exact version** to choose
   a patch release such as `3.14.7` instead of the default minor pin `3.14`.
-  Pyde runs `uv init` and opens `src/main.py` or the package's `__init__.py`.
+  PyDE runs `uv init` and opens `src/main.py` or the package's `__init__.py`.
   The first Run or Debug uses `uv run` to create `.venv`, resolve dependencies,
   and download Python if necessary. ty picks up the new environment.
 - Without uv, select or browse for a Python 3 executable. The first Run or Debug
@@ -43,12 +43,12 @@ New projects start with a selected Run/Debug configuration. **Main** targets
 Click the Python indicator in the status bar to choose an interpreter, create
 a virtual environment, install requirements with pip or **Sync Dependencies**
 with uv. Opening a folder only inspects its metadata. A saved interpreter
-takes precedence; Pyde also checks for `.venv`, `uv.lock` and `[tool.uv]`.
+takes precedence; PyDE also checks for `.venv`, `uv.lock` and `[tool.uv]`.
 The setup reminder can be dismissed for the current session. Stop cancels
 preparation. Repair requires confirmation and moves the old `.venv` aside.
 
 For a non-uv project, **Use uv** previews the files involved and requires
-**Migrate to uv** confirmation. Pyde uses `uvx migrate-to-uv==0.12.0` for
+**Migrate to uv** confirmation. PyDE uses `uvx migrate-to-uv==0.12.0` for
 pip, pip-tools, Poetry and Pipenv, then runs `uv sync`. Requirements files
 stay intact; future changes belong in `pyproject.toml`. To recover original
 manifests or locks, copy them from `.pyde/uv-backup-<id>/` to the corresponding
@@ -64,7 +64,7 @@ get independent IDs with the previous pin order. The last creation location
 is stored in `recents.json`. Run and Debug use the project directory as their
 working directory.
 New Tab shows six recent files and six recent projects by default. Set **Recent entries per list**
-under **Settings → Appearance → New Tab** to show 1–10. Pyde keeps the last ten of each
+under **Settings → Appearance → New Tab** to show 1–10. PyDE keeps the last ten of each
 in `recents.json` beside the settings file.
 
 Click the file tree at the bottom left to open the floating file explorer. The
@@ -76,7 +76,7 @@ Press **Esc** or click outside to dismiss the explorer.
 
 Press **Cmd+P** / **Ctrl+P** or click **Search Files** in the middle of the
 status bar to search by relative path. Without a project, search starts
-in the active file's folder or Pyde's launch directory. The best
+in the active file's folder or PyDE's launch directory. The best
 match appears directly above the input. A scrollable preview above the results
 shows the selected file's first 64 KiB. Use **↑** and **↓** to move through
 matches, **Enter** or a click to open, and **Esc** to dismiss. Search respects
@@ -119,7 +119,7 @@ or **Markdown** (`.md`). Notebooks start with one empty Python code cell.
 
 ### Jupyter notebooks
 
-Open a version 4 `.ipynb` file or choose **Jupyter** on New Tab. Pyde shows
+Open a version 4 `.ipynb` file or choose **Jupyter** on New Tab. PyDE shows
 code, rendered Markdown and raw cells. Opening a notebook does not execute it.
 Double-click Markdown to edit it. The source stays visible until you run the
 cell or use **Run All**. Use **+ Code** or **+ Markdown** between cells
@@ -138,7 +138,7 @@ or restarting the kernel clears in-memory state. Switching tabs keeps it alive.
 Closing the notebook shuts it down. The working directory is the notebook’s
 folder, or the project or launch directory for an unsaved notebook.
 
-Execution needs `ipykernel` and `jupyter_client`. If absent, Pyde uses `uv` to
+Execution needs `ipykernel` and `jupyter_client`. If absent, PyDE uses `uv` to
 provide them in an isolated environment for the selected Python version. The
 first run may download packages. Install libraries used by your cells, such as
 Matplotlib, in the selected environment. No Jupyter server is needed.
@@ -198,10 +198,10 @@ are displayed as still images. Images scroll with terminal text. Each terminal
 retains up to 128 images or 64 MiB of decoded pixels, whichever comes first.
 Non-inline file transfers are ignored.
 Terminal tabs show the foreground process name and return to the shell name
-at the prompt. On Windows, Pyde uses the shell's newest child process as an
+at the prompt. On Windows, PyDE uses the shell's newest child process as an
 approximation. Switching tabs or projects keeps the session alive. Closing the tab ends the
 session, and exiting the shell automatically closes its tab.
-If a shell exits before the first command, Pyde shows its exit code. **Do not
+If a shell exits before the first command, PyDE shows its exit code. **Do not
 show again** disables this globally. Re-enable it in **Global Settings → Terminal**
 or set `warn_on_early_exit = true` under `[terminal]` in the global `settings.toml`.
 Closing the tab manually or pressing **Ctrl+D** skips the warning.
@@ -211,10 +211,10 @@ Press **Cmd+W** / **Ctrl+W** to close the active tab. Drag a tab up or down
 to reorder it. A dot marks
 unsaved edits. Move away to hide the panel, or click the sidebar icon above **+**
 to keep it open alongside the editor. Click it again to restore hover mode.
-Pyde remembers this choice across launches (`sidebar.always_open`, off by default).
+PyDE remembers this choice across launches (`sidebar.always_open`, off by default).
 Each file retains its own undo history, breakpoints, and Python session.
 Click a tab's pin to move it above **+**. Click again to unpin it.
-The first nine pinned tabs replace the centered Pyde title with numbered buttons in sidebar order.
+The first nine pinned tabs replace the centered PyDE title with numbered buttons in sidebar order.
 Click a number or press **Cmd+1** through **Cmd+9** (**Ctrl** on Windows/Linux)
 to switch. Remap these keys under **Shortcuts → Pinned Tabs**.
 Drag within the pinned group to change the numbering. New files
@@ -229,13 +229,13 @@ Press **Cmd+S** or **Ctrl+S** to save. For an untitled buffer, choose a location
 in the save dialog. **● Unsaved** appears beside the filename until you save
 or undo back to the saved text.
 
-**Format on save** is enabled by default. Pyde runs `ruff format` using the
+**Format on save** is enabled by default. PyDE runs `ruff format` using the
 saved file's path and project settings. The save is immediate; formatting
 updates the file and editor together once Ruff finishes. If Ruff fails or
 you continue typing, the original save is preserved. Undo formatting with
 **Cmd+Z** or **Ctrl+Z**.
 
-Pyde starts with the **Default** theme in **System** mode and four-space
+PyDE starts with the **Default** theme in **System** mode and four-space
 indentation. Press **Cmd+,** to open or focus Settings. Choose a theme in
 **Appearance**, or change tab size and Ruff formatting in **Editor**. Changes
 apply immediately and save automatically. **Cmd+W** closes Settings.
@@ -276,7 +276,7 @@ in `.pyde/settings.toml` for the open folder. Reset removes an override and
 reveals the inherited value. Defaults come from `assets/default-settings.toml`.
 You can also edit `pyde/settings.toml` in your user configuration
 directory (`~/Library/Application Support` on macOS, `$XDG_CONFIG_HOME` or
-`~/.config` on Linux, `%APPDATA%` on Windows) and restart Pyde:
+`~/.config` on Linux, `%APPDATA%` on Windows) and restart PyDE:
 
 ```toml
 [appearance]
@@ -316,20 +316,20 @@ For example, under `[appearance.variants.gruvbox]`, set `dark = "Hard"` and `lig
 | `pink-candy` | Dark, Dark Warm | Light |
 | `vscode` | Modern, 2026, Dark+, Visual Studio, High Contrast | Modern, 2026, Light+, Visual Studio, High Contrast |
 
-Pyde adapts the palettes in `assets/palettes.json` to editor and interface
+PyDE adapts the palettes in `assets/palettes.json` to editor and interface
 colors in `src/theme/palette.rs`. Include [the palette notices](THIRD_PARTY_NOTICES.md)
-with redistributions of Pyde.
+with redistributions of PyDE.
 
 An explicit `tab_size` also sets Ruff's indent
 width on save. Otherwise Ruff uses the project's formatting configuration.
 
-Pyde starts `ty server` from `PATH`, falling back to `uvx ty==1.5.0 server`
+PyDE starts `ty server` from `PATH`, falling back to `uvx ty==1.5.0 server`
 (which can download ty on first use). To install the tested version directly,
-run `uv tool install ty==1.5.0`. Pyde enables return type inference for
+run `uv tool install ty==1.5.0`. PyDE enables return type inference for
 unannotated functions and methods in the editor.
 If the server is unavailable, the editor still works and shows its status below.
 
-Pyde also runs `ruff check` on the unsaved buffer after a short typing pause.
+PyDE also runs `ruff check` on the unsaved buffer after a short typing pause.
 It uses `ruff` on `PATH` or `uvx ruff==0.17.8` (downloaded on first use).
 Ruff checks for unused imports and locals, shadowed built-ins, suspicious code,
 long lines, and unsorted imports. It uses the file path for configuration.
@@ -347,10 +347,10 @@ Tree-sitter highlights Python syntax as you type, even when ty is offline.
 Gutter arrows fold Python suites at their headers, with separate folds for
 each conditional or exception branch. Multiline collections, argument lists,
 strings, and docstrings can also fold. Blank lines after a suite stay visible.
-Pyde colors class definitions, type annotations, and likely constructors as
+PyDE colors class definitions, type annotations, and likely constructors as
 types. It recognizes built-in type names and uses capitalization for other
 constructors, so aliases and shadowed built-ins can be misclassified.
-Pyde sends the file's directory to ty as its workspace folder. Untitled buffers use a
+PyDE sends the file's directory to ty as its workspace folder. Untitled buffers use a
 virtual `untitled.py` in the working directory until their first save.
 
 Drag the vertical divider to resize the editor and sidebar. When Diagnostics is
@@ -363,14 +363,14 @@ create a configuration, or edit/delete the selected one.
 Configurations are shared in `.pyde/project.toml`. The selected name is stored
 in `.pyde/workspace.json`, ignored by `.pyde/.gitignore`. Projects created with
 **New Project** are trusted automatically. For other folders, review the project
-file before approving the first named Run or Debug. Pyde remembers that approval
+file before approving the first named Run or Debug. PyDE remembers that approval
 as `trusted_runs` in the global `workspaces/<id>.json` on this machine. Copied,
 moved and renamed folders require fresh approval.
 
 Project creation and environment setup import `[project.scripts]` from
 `pyproject.toml` as named Run/Debug configurations. For example, a script
 `server = "myapp.server:main"` creates a configuration with `name = "server"`
-and `entry_point = "server"`. Pyde resolves the callable at launch. Repeating
+and `entry_point = "server"`. PyDE resolves the callable at launch. Repeating
 setup adds missing entries and preserves customized names and arguments.
 Choose **Entry point** to create another configuration for the same script.
 
@@ -409,7 +409,7 @@ Keep secrets out of the shared TOML. Under **Advanced**, use **+** to add one
 argument or file path per row. Spaces are literal, so no shell quoting is needed.
 Environment variables have separate key and value fields. Check **Private** on
 a row to save its key and value in the OS credential store (macOS Keychain,
-Windows Credential Manager or Linux Secret Service). Pyde stores one credential
+Windows Credential Manager or Linux Secret Service). PyDE stores one credential
 per configuration, with only its UUID reference in `workspaces/<id>.json`.
 Renaming a configuration preserves its credential. A new workspace ID starts
 without private variables. Private values are masked in the editor; use the eye
@@ -421,7 +421,7 @@ the list empty to pass none. Interpreter arguments apply to both modes.
 **Credential limits:** Windows limits a generic credential to 2,560 bytes
 (`CRED_MAX_CREDENTIAL_BLOB_SIZE`) for all private variables in a configuration
 combined, including keys and UTF-8 JSON overhead. macOS and Linux do not share
-that specific cap; limits vary by backend. Pyde reports storage errors rather
+that specific cap; limits vary by backend. PyDE reports storage errors rather
 than falling back to plaintext. Linux requires a running Secret Service provider
 and the D-Bus development libraries to build.
 
@@ -432,7 +432,7 @@ also support Debug. Other shell commands support Run only; Debug explains why
 it cannot attach. No configuration executes automatically when a folder opens.
 
 Click **Run Python** at the top right to execute the selected target. Outside
-configured projects Pyde uses `python3` in the working directory. Output and
+configured projects PyDE uses `python3` in the working directory. Output and
 tracebacks appear in the right pane.
 Click **Stop** to stop. Output is capped at 256 KiB per run.
 During a run, type directly after the prompt in Output and press **Enter** to
@@ -478,7 +478,7 @@ when execution resumes, including while the program waits for input.
   default. Instance attributes appear inline; inherited class attributes and
   methods have their own groups. The panel remembers expansion between steps.
 - Previews use Python's `repr()`, including custom `__repr__` methods. These
-  can have side effects. Pyde caches custom representations during each pause
+  can have side effects. PyDE caches custom representations during each pause
   and refreshes them after evaluating watches or editing variables.
 - Yellow marks values changed by execution between pauses. Manual edits
   update the value without adding a highlight. Hover to see a longer preview,
@@ -519,7 +519,7 @@ when execution resumes, including while the program waits for input.
   The `def` and `adef` snippets also show matching methods while you fill
   in the name. Choosing one replaces the generated stub.
   **Tab** inserts the signature and selects the generated body.
-  Pyde uses the current buffer for local classes and ty to locate imported
+  PyDE uses the current buffer for local classes and ty to locate imported
   Python sources and stubs. Check copied annotations and defaults for names
   that need importing in the subclass module.
 - Red squiggles mark errors and yellow squiggles mark warnings. Unused bindings

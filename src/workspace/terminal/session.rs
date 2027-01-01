@@ -31,7 +31,7 @@ impl Session {
         cmd.cwd(directory);
         cmd.env("TERM", "xterm-256color");
         cmd.env("COLORTERM", "truecolor");
-        cmd.env("TERM_PROGRAM", "Pyde");
+        cmd.env("TERM_PROGRAM", crate::APP_TITLE);
         cmd.env_remove("COLUMNS");
         cmd.env_remove("LINES");
         #[cfg(unix)]

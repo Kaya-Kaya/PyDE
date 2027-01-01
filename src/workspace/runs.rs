@@ -136,8 +136,9 @@ impl Workspace {
         if !tabs.read(cx).runs_trusted() {
             let profile = profile.clone();
             let detail = format!(
-                "{}\n\nConfigurations can execute commands and load environment files. Review .pyde/project.toml before trusting this project. Pyde will remember your approval on this machine.\n\nSelected: {}",
+                "{}\n\nConfigurations can execute commands and load environment files. Review .pyde/project.toml before trusting this project. {} will remember your approval on this machine.\n\nSelected: {}",
                 state.root.display(),
+                crate::APP_TITLE,
                 profile.name
             );
             let confirm = if debug {

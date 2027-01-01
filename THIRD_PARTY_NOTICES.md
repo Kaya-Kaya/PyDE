@@ -1,6 +1,6 @@
-# Pyde theme palette notices
+# PyDE theme palette notices
 
-Pyde adapts the colors listed below for its own syntax and interface roles,
+PyDE adapts the colors listed below for its own syntax and interface roles,
 including additional surface, contrast and selection shades. The following
 notices and MIT terms apply to the respective upstream materials.
 
@@ -13,7 +13,7 @@ notices and MIT terms apply to the respective upstream materials.
   [Storm](https://github.com/folke/tokyonight.nvim/blob/590951094a8f/extras/kitty/tokyonight_storm.conf),
   [Moon](https://github.com/folke/tokyonight.nvim/blob/590951094a8f/extras/kitty/tokyonight_moon.conf)
   and [Day](https://github.com/folke/tokyonight.nvim/blob/590951094a8f/extras/kitty/tokyonight_day.conf)
-  by Folke Lemaitre. Pyde uses the color values from those exports.
+  by Folke Lemaitre. PyDE uses the color values from those exports.
 - [Everforest](https://github.com/sainnhe/everforest) — Copyright (c) 2019 sainnhe.
 - [Solarized](https://github.com/altercation/solarized) — Copyright (c) 2011 Ethan Schoonover.
 - [Kanagawa Wave, Dragon and Lotus](https://github.com/rebelot/kanagawa.nvim) — Copyright (c) 2021 Tommaso Laurenzi.

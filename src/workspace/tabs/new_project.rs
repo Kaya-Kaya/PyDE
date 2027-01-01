@@ -571,7 +571,7 @@ impl Render for Form {
                             .border_color(colors.border)
                             .child(switch("Use uv", self.uv, |s, v| s.uv = v)),
                     )
-                    .when(self.migration(),|body|body.child("Migration updates pyproject.toml, uv.lock and Pyde settings. Existing requirements files stay intact. Backups are saved in .pyde/uv-backup-… before syncing .venv."))
+                    .when(self.migration(),|body|body.child(format!("Migration updates pyproject.toml, uv.lock and {} settings. Existing requirements files stay intact. Backups are saved in .pyde/uv-backup-… before syncing .venv.", crate::APP_TITLE)))
                     .when(self.detected.repair && (self.uv || self.venv),|body|body.child("Repair will move the incompatible .venv to a backup before creating a new one."))
                     .when(setup && self.uv,|body|body.child("uv sync may download Python, install dependencies and run package build scripts."))
                     .when(!setup,|body|body.child(switch("Initialize Git repository", self.git, |s, v| {

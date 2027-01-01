@@ -263,7 +263,7 @@ impl Projects {
             }
             let answer = window.prompt(
                 PromptLevel::Warning,
-                "Discard unsaved changes and close Pyde?",
+                &format!("Discard unsaved changes and close {}?", crate::APP_TITLE),
                 Some(&dirty.join("\n")),
                 &["Cancel", "Discard"],
                 cx,

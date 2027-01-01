@@ -197,7 +197,7 @@ impl Server {
         // GPUI's RopeExt positions count Unicode scalar values.
         let init = self.call("initialize", json!({
             "processId":std::process::id(),
-            "workspaceFolders":[{"uri":root.as_str(),"name":"Pyde"}],
+            "workspaceFolders":[{"uri":root.as_str(),"name":crate::APP_TITLE}],
             "initializationOptions":{
                 "logLevel":"error",
                 "configuration":configuration
@@ -214,7 +214,8 @@ impl Server {
         })).await??;
         ensure!(
             init["capabilities"]["positionEncoding"] == "utf-32",
-            "Pyde requires ty to negotiate UTF-32 positions"
+            "{} requires ty to negotiate UTF-32 positions",
+            crate::APP_TITLE
         );
         self.notify("initialized", json!({})).await?;
         self.notify(

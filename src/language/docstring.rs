@@ -14,7 +14,7 @@ pub(crate) fn documentation_markdown(docs: &Documentation) -> Option<String> {
 }
 
 // ty renders structured sections itself. Recover indentation and literal arrows
-// only for the plain stdlib layouts Pyde compacts (random, int, range, ...).
+// only for the plain stdlib layouts PyDE compacts (random, int, range, ...).
 pub(super) fn hover_markdown(body: &str) -> String {
     if !body.contains("&nbsp;") && !body.contains("-&gt;") {
         return body.to_owned();

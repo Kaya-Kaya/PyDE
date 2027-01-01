@@ -1,4 +1,4 @@
-//! Pyde's GPUI mappings for the adapted palettes in assets/palettes.json.
+//! PyDE's GPUI mappings for the adapted palettes in assets/palettes.json.
 //! Sources and permissions: THIRD_PARTY_NOTICES.md.
 use gpui_component::{ThemeConfig, ThemeMode};
 use serde::Deserialize;

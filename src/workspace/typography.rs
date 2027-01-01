@@ -1,4 +1,4 @@
-//! Shared text sizes for Pyde and GPUI's built-in controls.
+//! Shared text sizes for PyDE and GPUI's built-in controls.
 use crate::settings::Settings;
 use gpui::{App, Pixels, px};
 use gpui_component::ActiveTheme;

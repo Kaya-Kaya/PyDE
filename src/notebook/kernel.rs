@@ -175,7 +175,10 @@ fn live_kernel_persists_and_handles_input_and_errors() {
                 loop {
                     let msg = rx.recv().await.unwrap();
                     match msg["event"].as_str().unwrap() {
-                        "input" => tx.send(json!({"op":"input","value":"Pyde"})).await.unwrap(),
+                        "input" => tx
+                            .send(json!({"op":"input","value":crate::APP_TITLE}))
+                            .await
+                            .unwrap(),
                         "output" => outputs.push(msg["output"].clone()),
                         "done" => {
                             assert_eq!(msg["ok"], expected, "{msg} {outputs:?}");
@@ -183,7 +186,12 @@ fn live_kernel_persists_and_handles_input_and_errors() {
                                 assert!(msg["variables"].to_string().contains("41"), "{msg}");
                             }
                             if code.starts_with("print") {
-                                assert!(outputs[0]["text"].as_str().unwrap().contains("Pyde"));
+                                assert!(
+                                    outputs[0]["text"]
+                                        .as_str()
+                                        .unwrap()
+                                        .contains(crate::APP_TITLE)
+                                );
                                 assert_eq!(outputs.last().unwrap()["data"]["text/plain"], "42");
                             }
                             break;
