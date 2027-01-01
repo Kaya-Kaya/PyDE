@@ -49,6 +49,10 @@ pub(super) struct Finder {
     search: Nucleo<PathBuf>,
     highlights: Matcher,
     selected: usize,
+    preview_path: Option<PathBuf>,
+    preview: gpui::SharedString,
+    preview_scroll: gpui::ScrollHandle,
+    preview_task: gpui::Task<()>,
     scroll: UniformListScrollHandle,
     motion: Instant,
     closing: bool,
@@ -200,6 +204,10 @@ impl Finder {
             search,
             highlights: Matcher::new(config),
             selected: 0,
+            preview_path: None,
+            preview: Default::default(),
+            preview_scroll: gpui::ScrollHandle::new(),
+            preview_task: gpui::Task::ready(()),
             scroll: UniformListScrollHandle::new(),
             motion: Instant::now(),
             closing: false,
@@ -214,9 +222,9 @@ impl Finder {
             return;
         }
         let status = self.search.tick(0);
-        if status.changed && !status.running {
+        if status.changed && (!self.pending || !status.running) {
             self.pending = false;
-            self.select(self.selected);
+            self.select(self.selected, cx);
             if self.confirm {
                 self.open(self.selected, window, cx);
             }
@@ -224,11 +232,45 @@ impl Finder {
         cx.notify();
     }
 
-    fn select(&mut self, index: usize) {
+    fn select(&mut self, index: usize, cx: &mut Context<Self>) {
         let count = self.search.snapshot().matched_item_count() as usize;
         self.selected = index.min(count.saturating_sub(1));
         self.scroll
             .scroll_to_item(self.selected, ScrollStrategy::Nearest);
+        let path = self
+            .search
+            .snapshot()
+            .get_matched_item(self.selected as u32)
+            .map(|item| item.data);
+        if path == self.preview_path.as_ref() {
+            return;
+        }
+        self.preview_path = path.cloned();
+        self.preview = Default::default();
+        self.preview_scroll = gpui::ScrollHandle::new();
+        self.preview_task = gpui::Task::ready(());
+        let Some(path) = self.preview_path.clone() else {
+            return;
+        };
+        self.preview_task = cx.spawn(async move |this, cx| {
+            let (path, result) = cx
+                .background_executor()
+                .spawn(async move {
+                    let result = super::super::explorer::preview(&path);
+                    (path, result)
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if this.preview_path.as_ref() == Some(&path) {
+                    this.preview = match result {
+                        Ok(text) if text.is_empty() => "Empty file".into(),
+                        Ok(text) => text.into(),
+                        Err(err) => err.to_string().into(),
+                    };
+                    cx.notify();
+                }
+            });
+        });
     }
 
     fn open(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -357,6 +399,9 @@ impl Render for Finder {
         };
         let count = self.search.snapshot().matched_item_count() as usize;
         let view = cx.entity();
+        let gap = px(8.);
+        let available = (size.height - bar - font * 4. - px(60.) - gap).max(px(0.));
+        let preview_height = (typography::editor(cx) * 28.).min(available * 0.84);
         let list = uniform_list("finder-results", count, move |range, _, cx| {
             view.update(cx, |this, cx| {
                 range
@@ -367,7 +412,17 @@ impl Render for Finder {
         .track_scroll(&self.scroll)
         .y_flipped(true)
         .w_full()
-        .h((font * (2. * count.min(10) as f32)).min(size.height * 0.5));
+        .h((font * (2. * count.min(10) as f32)).min(available - preview_height));
+        let panel = || {
+            div()
+                .popover_style(cx)
+                .border_1()
+                .border_color(cx.theme().border)
+                .rounded_lg()
+                .shadow_lg()
+                .occlude()
+                .overflow_hidden()
+        };
         div()
             .id("file-finder")
             .debug_selector(|| "file-finder".into())
@@ -375,17 +430,10 @@ impl Render for Finder {
             .bottom(bar + px(8.) - px(10.) * (1. - progress))
             .left((size.width - width) / 2.)
             .w(width)
-            .popover_style(cx)
-            .border_1()
-            .border_color(cx.theme().border)
-            .rounded_lg()
-            .shadow_lg()
-            .occlude()
-            .overflow_hidden()
             .opacity(progress)
             .flex()
             .flex_col()
-            .p_1()
+            .gap(gap)
             .text_size(font)
             .on_mouse_down_out(cx.listener(
                 move |this, event: &gpui::MouseDownEvent, window, cx| {
@@ -406,37 +454,58 @@ impl Render for Finder {
                 match event.keystroke.key.as_str() {
                     "escape" => this.close(window, cx),
                     "enter" => this.open(this.selected, window, cx),
-                    "up" => this.select(this.selected + 1),
-                    "down" => this.select(this.selected.saturating_sub(1)),
+                    "up" => this.select(this.selected + 1, cx),
+                    "down" => this.select(this.selected.saturating_sub(1), cx),
                     _ => return,
                 }
                 cx.stop_propagation();
                 cx.notify();
             }))
-            .when(count > 0, |d| d.child(list))
+            .when(count > 0, |d| {
+                d.child(
+                    panel()
+                        .id("finder-preview")
+                        .h(preview_height)
+                        .p_2()
+                        .bg(cx.theme().muted)
+                        .overflow_scroll()
+                        .track_scroll(&self.preview_scroll)
+                        .font_family(cx.theme().mono_font_family.clone())
+                        .text_size(typography::editor(cx))
+                        .whitespace_nowrap()
+                        .child(self.preview.clone()),
+                )
+            })
             .child(
-                div()
+                panel()
                     .flex()
-                    .items_center()
-                    .gap_2()
-                    .px_2()
-                    .py_1()
-                    .when(count > 0, |d| {
-                        d.mt_1().border_t_1().border_color(cx.theme().border)
-                    })
-                    .child(Icon::Search.at(15.).text_color(cx.theme().muted_foreground))
-                    .child(
-                        div().flex_1().min_w_0().child(
-                            Input::new(&self.input)
-                                .appearance(false)
-                                .aria_label("Find files"),
-                        ),
-                    )
+                    .flex_col()
+                    .p_1()
+                    .when(count > 0, |d| d.child(list))
                     .child(
                         div()
-                            .text_size(typography::secondary(cx))
-                            .text_color(cx.theme().muted_foreground)
-                            .child(count.to_string()),
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .px_2()
+                            .py_1()
+                            .when(count > 0, |d| {
+                                d.mt_1().border_t_1().border_color(cx.theme().border)
+                            })
+                            .child(Icon::Search.at(15.).text_color(cx.theme().muted_foreground))
+                            .child(
+                                div().flex_1().min_w_0().child(
+                                    Input::new(&self.input)
+                                        .appearance(false)
+                                        .aria_label("Find files"),
+                                ),
+                            )
+                            .child(
+                                div()
+                                    .text_size(typography::secondary(cx))
+                                    .text_color(cx.theme().muted_foreground)
+                                    .child(count.to_string()),
+                            ),
                     ),
             )
     }

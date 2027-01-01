@@ -50,7 +50,7 @@ fn entries(path: &Path) -> io::Result<Vec<Entry>> {
     Ok(entries)
 }
 
-fn preview(path: &Path) -> anyhow::Result<String> {
+pub(super) fn preview(path: &Path) -> anyhow::Result<String> {
     const LIMIT: usize = 64 * 1024;
     anyhow::ensure!(path.is_file(), "Not a regular file");
     let mut bytes = Vec::new();
