@@ -84,6 +84,13 @@ impl Palette {
             "comment": {"color": comment, "font_style": "italic"},
             "comment.doc": {"color": comment}, "constant": {"color": self.number},
             "constructor": {"color": self.r#type}, "embedded": {"color": self.text},
+            "title": {"color": self.blue, "font_weight": 600},
+            "emphasis": {"color": self.purple, "font_style": "italic"},
+            "emphasis.strong": {"color": self.yellow, "font_weight": 700},
+            "link_text": {"color": self.blue},
+            "link_uri": {"color": self.r#type, "font_style": "italic"},
+            "text.code.span": {"color": self.string},
+            "text.literal": {"color": self.string},
             "function": {"color": self.function}, "keyword": {"color": self.keyword},
             "number": {"color": self.number}, "operator": {"color": self.operator.as_ref().unwrap_or(&self.blue)},
             "property": {"color": self.property.as_ref().unwrap_or(&self.blue)}, "punctuation": {"color": self.muted},
@@ -173,4 +180,34 @@ pub(super) fn bundled(key: &str) -> Rc<Family> {
         };
     }
     FAMILIES.with(|families| families[key].clone())
+}
+
+#[test]
+fn bundled_themes_color_markdown_content() {
+    for theme in super::ColorTheme::ALL {
+        if theme == super::ColorTheme::DEFAULT {
+            continue;
+        }
+        let family = bundled(theme.key());
+        for variant in family.dark.iter().chain(&family.light) {
+            let style = variant.config.highlight.as_ref().unwrap();
+            for role in [
+                "title",
+                "emphasis",
+                "emphasis.strong",
+                "link_text",
+                "link_uri",
+                "text.code.span",
+                "text.literal",
+            ] {
+                let color = style.syntax.style(role).and_then(|s| s.color).unwrap();
+                assert_ne!(
+                    Some(color),
+                    style.editor_foreground,
+                    "{} {role}",
+                    variant.config.name
+                );
+            }
+        }
+    }
 }
