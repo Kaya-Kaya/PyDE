@@ -120,7 +120,7 @@ impl Tabs {
                 Icon::FileFind,
                 |tabs, w, cx| tabs.toggle_finder(&FuzzyFind, w, cx),
             ))
-            .child(button("grep", "Grep", Icon::Search, |tabs, w, cx| {
+            .child(button("grep", "Grep", Icon::Grep, |tabs, w, cx| {
                 if let Some(root) = tabs.search_root(cx) {
                     tabs.show_finder(Source::Grep { root, term: None }, w, cx);
                 }

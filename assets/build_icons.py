@@ -14,6 +14,7 @@ from fontTools.ttLib import TTFont
 # pack's internal proportions, including small marks such as carets.
 PACK_SIZE = {'fa': 1890, 'cod': 1788, 'md': 1704, 'dev': 1638}
 OPTICAL_SCALE = {
+    'md-alpha_g': 1.85,  # The letter occupies less than half the pack's usual height.
     'fa-terminal': 0.85,  # Wide prompt beside the narrower file-search icon.
 }
 
@@ -53,7 +54,7 @@ with zipfile.ZipFile(io.BytesIO(archive)) as package:
     license_text = package.read('LICENSE').decode()
 for point in sorted(points):
     glyph = font.getBestCmap()[point]
-    if not glyph.startswith(('fa-', 'cod-')) and glyph not in ('md-language_python', 'md-file_tree', 'md-file_find', 'md-tab', 'dev-jupyter', 'dev-zsh', 'dev-terminal'):
+    if not glyph.startswith(('fa-', 'cod-')) and glyph not in ('md-language_python', 'md-file_tree', 'md-file_find', 'md-tab', 'md-alpha_g', 'dev-jupyter', 'dev-zsh', 'dev-terminal'):
         raise ValueError(f'Check licensing before adding {glyph}')
     print(hex(point), glyph)
 options = subset.Options()
@@ -78,7 +79,7 @@ with urllib.request.urlopen('https://www.apache.org/licenses/LICENSE-2.0.txt', t
     apache = response.read()
 if hashlib.sha256(apache).hexdigest() != 'cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30':
     raise ValueError('Unexpected Apache 2.0 license checksum')
-license_text += '\nMaterial Design Icons by Pictogrammers (md-language_python, md-file_tree, md-file_find, md-tab):\n' + apache.decode()
+license_text += '\nMaterial Design Icons by Pictogrammers (md-language_python, md-file_tree, md-file_find, md-tab, md-alpha_g):\n' + apache.decode()
 license_text += '\nDevicon (dev-jupyter, dev-zsh, dev-terminal):\n' + (assets / 'devicon-LICENSE.txt').read_text()
 names.setName(license_text, 13, 3, 1, 1033)
 names.setName('Font Awesome Free by Fonticons, Inc. (https://fontawesome.com/), '
