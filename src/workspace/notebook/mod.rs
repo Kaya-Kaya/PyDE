@@ -64,6 +64,8 @@ impl Cell {
                     hard_tabs: false,
                 })
                 .scroll_beyond_last_line(Some(0))
+                .soft_wrap(true)
+                .scroll_bounce(false)
                 .default_value(multiline(&data["source"]).unwrap_or_default())
         });
         cx.subscribe(&editor, |this, editor, event: &InputEvent, cx| {

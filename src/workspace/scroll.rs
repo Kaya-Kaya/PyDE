@@ -40,14 +40,23 @@ impl Gesture {
     }
 }
 
+pub(super) fn reveal(scroll: &gpui::ListState, index: usize) {
+    if scroll.bounds_for_item(index).is_some() {
+        scroll.scroll_to_reveal_item(index);
+    } else {
+        scroll.scroll_to(gpui::ListOffset {
+            item_ix: index,
+            offset_in_item: px(0.),
+        });
+    }
+}
+
 impl Workspace {
     pub(super) fn scroll_guard(&self, cx: &Context<Self>) -> impl IntoElement {
         let editor = self.editor.clone();
         let gesture = self.scroll_gesture.clone();
         let mut panes = vec![(Pane::Output, self.output_scroll.clone())];
-        if self.last_problems.is_some() {
-            panes.push((Pane::Diagnostics, self.problems_scroll.clone()));
-        }
+        let diagnostics = (!self.problem_rows.is_empty()).then(|| self.problems_scroll.clone());
         if self.debug_commands.is_some() {
             panes.push(match self.debug_tab {
                 DebugTab::Variables => (Pane::Variables, self.variables_scroll.clone()),
@@ -74,6 +83,11 @@ impl Workspace {
                         None
                     } else if editor.read(cx).input_bounds().contains(&event.position) {
                         Some(Pane::Editor)
+                    } else if diagnostics
+                        .as_ref()
+                        .is_some_and(|list| list.viewport_bounds().contains(&event.position))
+                    {
+                        Some(Pane::Diagnostics)
                     } else {
                         panes
                             .iter()
@@ -94,6 +108,12 @@ impl Workspace {
                                 state.set_scroll_offset(state.scroll_offset() + delta, cx);
                             }
                         });
+                    } else if owner == Pane::Diagnostics
+                        && let Some(list) = &diagnostics
+                    {
+                        let delta = event.delta.pixel_delta(window.line_height());
+                        list.scroll_by(-if delta.y == px(0.) { delta.x } else { delta.y });
+                        cx.notify(view);
                     } else if let Some((_, handle)) = panes.iter().find(|(pane, _)| *pane == owner)
                     {
                         scroll_list(handle, event, window.line_height(), owner == Pane::Output);

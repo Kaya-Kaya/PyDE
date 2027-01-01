@@ -138,31 +138,39 @@ pub(super) fn editor_diagnostics(report: &DiagnosticSet, editor: &mut Diagnostic
 }
 
 impl Workspace {
-    fn problem_at(
-        offset: usize,
-        report: Option<&DiagnosticSet>,
-        hidden: &[Severity],
-    ) -> Option<usize> {
-        report?
+    pub(super) fn update_problem_rows(
+        &mut self,
+        report: Option<DiagnosticSet>,
+        cx: &Context<Self>,
+    ) {
+        self.last_problems = report;
+        self.filter_problems(cx);
+    }
+
+    fn filter_problems(&mut self, cx: &Context<Self>) {
+        let hidden = &cx.global::<Filters>().0;
+        self.problem_rows = self
+            .last_problems
             .iter()
+            .flat_map(|set| set.iter())
             .enumerate()
-            .filter(|(_, entry)| !hidden.contains(&entry.severity) && entry.range.contains(&offset))
-            .min_by_key(|(_, entry)| priority(entry.severity))
-            .map(|(index, _)| index)
+            .filter(|(_, entry)| !hidden.contains(&entry.severity))
+            .map(|(index, entry)| (index, entry.clone()))
+            .collect();
+        let count = self.problem_rows.len();
+        let old = self.problems_scroll.item_count();
+        self.problems_scroll
+            .splice(old.min(count)..old, count.saturating_sub(old));
+        self.problems_scroll.remeasure();
     }
 
     fn hover_problem(&mut self, next: Option<usize>, cx: &mut Context<Self>) {
         if next != self.hovered_problem {
             self.hovered_problem = next;
             if let Some(index) = next
-                && let Some(report) = &self.last_problems
+                && let Ok(row) = self.problem_rows.binary_search_by_key(&index, |(i, _)| *i)
             {
-                let row = report
-                    .iter()
-                    .take(index)
-                    .filter(|entry| !cx.global::<Filters>().0.contains(&entry.severity))
-                    .count();
-                self.problems_scroll.scroll_to_item(row);
+                super::scroll::reveal(&self.problems_scroll, row);
             }
             cx.notify();
         }
@@ -173,8 +181,7 @@ impl Workspace {
         let editor = self.editor.clone();
         let notebook = self.notebook.clone();
         let hovered = self.hovered_problem;
-        let report = self.last_problems.clone();
-        let hidden = cx.global::<Filters>().0.clone();
+        let rows = self.problem_rows.clone();
         let resolve = move |position, cx: &gpui::App| {
             let offset = if let Some(book) = &notebook {
                 book.read(cx).diagnostic_offset(position, cx)?
@@ -185,7 +192,10 @@ impl Workspace {
                 }
                 character_at(editor, position)?
             };
-            Self::problem_at(offset, report.as_ref(), &hidden)
+            rows.iter()
+                .filter(|(_, entry)| entry.range.contains(&offset))
+                .min_by_key(|(_, entry)| priority(entry.severity))
+                .map(|(i, _)| *i)
         };
         gpui::canvas(
             |bounds, window, _| window.insert_hitbox(bounds, gpui::HitboxBehavior::Normal),
@@ -270,6 +280,7 @@ impl Workspace {
     pub(super) fn track_filters(cx: &mut Context<Self>) {
         cx.default_global::<Filters>();
         cx.observe_global::<Filters>(|this, cx| {
+            this.filter_problems(cx);
             this.preview_problem(None, cx);
             this.hovered_problem = None;
             cx.notify();
@@ -326,111 +337,14 @@ pub(super) fn counters(status: &crate::language::DiagnosticStatus, cx: &gpui::Ap
 
 impl Workspace {
     pub(super) fn problems_pane(&self, cx: &Context<Self>) -> Option<impl IntoElement> {
-        // GPUI clears the editor's diagnostics on each keystroke. Keep the
-        // last completed report visible while a replacement is pending.
-        let diagnostics = self.last_problems.as_ref()?;
-        // Keep the original index for previews and expanded details.
-        let mut visible = diagnostics
-            .iter()
-            .enumerate()
-            .filter(|(_, entry)| !cx.global::<Filters>().0.contains(&entry.severity))
-            .peekable();
-        visible.peek()?;
-        let rows = visible.map(|(index, entry)| {
-            let diagnostic = &entry.diagnostic;
-            let start = diagnostic.range.start;
-            let location = self
-                .notebook
-                .as_ref()
-                .and_then(|book| book.read(cx).location(start));
-            let local = location.map_or(start, |(_, p)| p);
-            let cell = location
-                .map(|(i, _)| format!("Cell {} · ", i + 1))
-                .unwrap_or_default();
-            let (summary, details) = message_parts(&diagnostic.message);
-            let expanded = self.expanded_details.contains(&index);
-            let (label, icon, color) = severity_style(diagnostic.severity, cx);
-            let hover = cx.theme().secondary;
-            div()
-                .id(("problem", index))
-                .debug_selector(|| format!("problem-{index}"))
-                .cursor_pointer()
-                .px_3()
-                .pr(cx.theme().font_size * 0.75 + self.edge_inset)
-                .py_2()
-                .when(self.hovered_problem == Some(index), |row| {
-                    row.bg(color.opacity(0.14)).border_l_2().border_color(color)
-                })
-                .hover(move |style| style.bg(hover))
-                .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
-                    if *hovered {
-                        this.preview_problem(Some(index), cx);
-                    } else if this.preview_row == Some(index) {
-                        this.preview_problem(None, cx);
-                    }
-                }))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_1()
-                        .text_size(super::typography::secondary(cx))
-                        .text_color(color)
-                        .child(icon.normal())
-                        .child(format!(
-                            "{label} · {cell}Ln {}, Col {}",
-                            local.line + 1,
-                            local.character + 1
-                        )),
-                )
-                .child(diagnostic_message("summary", summary, cx))
-                .when(!details.is_empty(), |row| {
-                    row.child(
-                        div()
-                            .mt_1()
-                            .text_size(super::typography::secondary(cx))
-                            .text_color(cx.theme().muted_foreground)
-                            .child(
-                                div()
-                                    .id(("diagnostic-details", index))
-                                    .debug_selector(|| format!("diagnostic-details-{index}"))
-                                    .hover(|style| style.underline())
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        cx.stop_propagation();
-                                        if !this.expanded_details.remove(&index) {
-                                            this.expanded_details.insert(index);
-                                        }
-                                        cx.notify();
-                                    }))
-                                    .flex()
-                                    .items_center()
-                                    .gap_1()
-                                    .child(crate::icons::Icon::disclosure(expanded).small())
-                                    .child(format!("Details ({})", details.len())),
-                            )
-                            .when(expanded, |section| {
-                                section.children(details.iter().enumerate().map(|(i, detail)| {
-                                    div().mt_1().flex().gap_1().child("•").child(
-                                        div().min_w_0().flex_1().child(diagnostic_message(
-                                            ("detail", i),
-                                            detail,
-                                            cx,
-                                        )),
-                                    )
-                                }))
-                            }),
-                    )
-                })
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    if let Some(book) = &this.notebook {
-                        book.update(cx, |book, cx| book.jump(start, window, cx));
-                        return;
-                    }
-                    this.editor.update(cx, |editor, cx| {
-                        editor.set_cursor_position(start, window, cx);
-                        editor.focus(window, cx);
-                    });
-                }))
+        self.problem_rows.first()?;
+        let workspace = cx.entity();
+        let visible = self.problem_rows.clone();
+        let rows = gpui::list(self.problems_scroll.clone(), move |row, _, cx| {
+            let (index, entry) = &visible[row];
+            workspace.update(cx, |this, cx| {
+                this.problem_row(*index, entry, cx).into_any_element()
+            })
         });
         Some(
             div()
@@ -440,16 +354,110 @@ impl Workspace {
                 .min_w_0()
                 .text_size(super::typography::interface(cx))
                 .child(div().flex_shrink_0().p_2().child("Diagnostics"))
-                .child(
-                    div()
-                        .id("problems")
-                        .track_scroll(&self.problems_scroll)
-                        .flex_1()
-                        .min_h_0()
-                        .overflow_y_scroll()
-                        .children(rows),
-                ),
+                .child(rows.flex_1().min_h_0().w_full()),
         )
+    }
+
+    fn problem_row(
+        &self,
+        index: usize,
+        entry: &gpui_component::highlighter::DiagnosticEntry,
+        cx: &Context<Self>,
+    ) -> impl IntoElement {
+        let diagnostic = &entry.diagnostic;
+        let start = diagnostic.range.start;
+        let location = self
+            .notebook
+            .as_ref()
+            .and_then(|book| book.read(cx).location(start));
+        let local = location.map_or(start, |(_, p)| p);
+        let cell = location
+            .map(|(i, _)| format!("Cell {} · ", i + 1))
+            .unwrap_or_default();
+        let (summary, details) = message_parts(&diagnostic.message);
+        let expanded = self.expanded_details.contains(&index);
+        let (label, icon, color) = severity_style(diagnostic.severity, cx);
+        let hover = cx.theme().secondary;
+        div()
+            .id(("problem", index))
+            .debug_selector(|| format!("problem-{index}"))
+            .cursor_pointer()
+            .px_3()
+            .pr(cx.theme().font_size * 0.75 + self.edge_inset)
+            .py_2()
+            .when(self.hovered_problem == Some(index), |row| {
+                row.bg(color.opacity(0.14)).border_l_2().border_color(color)
+            })
+            .hover(move |style| style.bg(hover))
+            .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                if *hovered {
+                    this.preview_problem(Some(index), cx);
+                } else if this.preview_row == Some(index) {
+                    this.preview_problem(None, cx);
+                }
+            }))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .text_size(super::typography::secondary(cx))
+                    .text_color(color)
+                    .child(icon.normal())
+                    .child(format!(
+                        "{label} · {cell}Ln {}, Col {}",
+                        local.line + 1,
+                        local.character + 1
+                    )),
+            )
+            .child(diagnostic_message("summary", summary, cx))
+            .when(!details.is_empty(), |row| {
+                row.child(
+                    div()
+                        .mt_1()
+                        .text_size(super::typography::secondary(cx))
+                        .text_color(cx.theme().muted_foreground)
+                        .child(
+                            div()
+                                .id(("diagnostic-details", index))
+                                .debug_selector(|| format!("diagnostic-details-{index}"))
+                                .hover(|style| style.underline())
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    cx.stop_propagation();
+                                    if !this.expanded_details.remove(&index) {
+                                        this.expanded_details.insert(index);
+                                    }
+                                    cx.notify();
+                                }))
+                                .flex()
+                                .items_center()
+                                .gap_1()
+                                .child(crate::icons::Icon::disclosure(expanded).small())
+                                .child(format!("Details ({})", details.len())),
+                        )
+                        .when(expanded, |section| {
+                            section.children(details.iter().enumerate().map(|(i, detail)| {
+                                div().mt_1().flex().gap_1().child("•").child(
+                                    div().min_w_0().flex_1().child(diagnostic_message(
+                                        ("detail", i),
+                                        detail,
+                                        cx,
+                                    )),
+                                )
+                            }))
+                        }),
+                )
+            })
+            .on_click(cx.listener(move |this, _, window, cx| {
+                if let Some(book) = &this.notebook {
+                    book.update(cx, |book, cx| book.jump(start, window, cx));
+                    return;
+                }
+                this.editor.update(cx, |editor, cx| {
+                    editor.set_cursor_position(start, window, cx);
+                    editor.focus(window, cx);
+                });
+            }))
     }
 }
 
@@ -524,13 +532,14 @@ impl Workspace {
                     .is_some_and(|(old, new)| old.diagnostic == new.diagnostic)
             });
         }
-        self.last_problems = self.editor.update(cx, |editor, cx| {
+        let report = self.editor.update(cx, |editor, cx| {
             let set = editor.diagnostics_mut()?;
             set.reset(&text);
             editor_diagnostics(&report, set);
             cx.notify();
             (!report.is_empty()).then_some(report)
         });
+        self.update_problem_rows(report, cx);
         if self.preview_row.is_some() {
             self.preview_problem(self.preview_row, cx);
         }

@@ -157,24 +157,34 @@ impl Notebook {
                 }
                 for span in &snapshot.spans {
                     let cell = &book.cells[span.index];
-                    cell.editor.update(cx, |editor, cx| {
-                        let text = editor.text().clone();
+                    let editor = cell.editor.read(cx);
+                    let text = editor.text().clone();
+                    let diagnostics = by_cell.remove(&span.index).unwrap_or_default();
+                    // Compare against the live editor: edits can clear its squiggles
+                    // even when the language server returns the same report.
+                    if let Some(current) = editor.diagnostics() {
                         let mut report = DiagnosticSet::new(&text);
-                        for diagnostic in by_cell.remove(&span.index).unwrap_or_default() {
+                        for diagnostic in diagnostics {
                             report.push(diagnostic);
                         }
-                        if let Some(set) = editor.diagnostics_mut() {
-                            set.reset(&text);
-                            editor_diagnostics(&report, set);
+                        let mut next = DiagnosticSet::new(&text);
+                        editor_diagnostics(&report, &mut next);
+                        if !current.iter().eq(next.iter()) {
+                            cell.editor.update(cx, |editor, cx| {
+                                if let Some(set) = editor.diagnostics_mut() {
+                                    *set = next;
+                                    cx.notify();
+                                }
+                            });
                         }
-                        cx.notify();
-                    });
+                    }
                     if let Some(controls) = &cell.controls {
-                        controls.update(cx, |controls, cx| {
-                            let text = cell.editor.read(cx).text().clone();
-                            let fixes = local_fixes.remove(&span.index).unwrap_or_default();
-                            controls.set_actions(controls.actions.refreshed(text, fixes), cx);
-                        });
+                        let fixes = local_fixes.remove(&span.index).unwrap_or_default();
+                        let actions = &controls.read(cx).actions;
+                        let next = actions.refreshed(text, fixes);
+                        if !actions.same_actions(&next) {
+                            controls.update(cx, |controls, cx| controls.set_actions(next, cx));
+                        }
                     }
                 }
                 book.services.reported = Some(snapshot.clone());
@@ -182,7 +192,7 @@ impl Notebook {
                     workspace.preview_problem(None, cx);
                     workspace.hovered_problem = None;
                     workspace.status = status;
-                    workspace.last_problems = (!reports.is_empty()).then_some(reports);
+                    workspace.update_problem_rows((!reports.is_empty()).then_some(reports), cx);
                     workspace.expanded_details.clear();
                     cx.notify();
                 });

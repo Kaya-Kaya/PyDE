@@ -7,7 +7,7 @@ use gpui_component::input::{CodeActionProvider, EditorState, Rope, RopeExt};
 use lsp_types::{CodeAction, Diagnostic, Position, Range, TextEdit};
 use serde_json::json;
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq)]
 pub(crate) struct Fix {
     pub(super) range: Range,
     pub(super) title: String,
@@ -96,6 +96,10 @@ pub(crate) struct Actions {
 }
 
 impl Actions {
+    pub(crate) fn same_actions(&self, other: &Self) -> bool {
+        self.fixes == other.fixes && (self.fixes.is_empty() || self.text == other.text)
+    }
+
     #[cfg(test)]
     pub(crate) fn with_test_fix(text: Rope) -> Self {
         let range = Range::new(Position::new(0, 0), Position::new(0, 9));

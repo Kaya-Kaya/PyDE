@@ -19,6 +19,26 @@ fn large_notebook_viewport(cx: &mut gpui::TestAppContext) {
     let book = view.read_with(cx, |w, _| w.notebook.clone().unwrap());
     let first = book.read_with(cx, |b, _| b.cell_editor(0));
     assert!(cx.debug_bounds("cell-editor-399").is_none());
+    view.update(cx, |w, cx| {
+        let text = gpui_component::input::Rope::from("x = 0\nprint(x)\n\n".repeat(400).as_str());
+        let mut report = super::DiagnosticSet::new(&text);
+        for i in 0..400 {
+            report.push(Diagnostic {
+                range: lsp_types::Range::new(
+                    lsp_types::Position::new(i * 3, 0),
+                    lsp_types::Position::new(i * 3, 1),
+                ),
+                severity: Some(DiagnosticSeverity::ERROR),
+                message: format!("Unresolved reference `missing_{i}`"),
+                ..Default::default()
+            });
+        }
+        w.update_problem_rows(Some(report), cx);
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("problem-0").is_some());
+    assert!(cx.debug_bounds("problem-399").is_none());
     cx.simulate_input("#");
     cx.run_until_parked();
     let position = cx.debug_bounds("cell-editor-0").unwrap().center();
@@ -57,6 +77,51 @@ fn large_notebook_viewport(cx: &mut gpui::TestAppContext) {
         first.read_with(cx, |e, _| e.value().to_string()),
         "x = 0\nprint(x)"
     );
+    view.update(cx, |w, cx| {
+        super::scroll::reveal(&w.problems_scroll, 399);
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("problem-399").is_some());
+    assert!(cx.debug_bounds("problem-0").is_none());
+}
+
+#[gpui::test]
+fn notebook_scrolls_over_wrapped_source_and_long_output(cx: &mut gpui::TestAppContext) {
+    cx.update(gpui_component::init);
+    let mut doc = Document::untitled(crate::document::FileKind::Notebook);
+    doc.saved = gpui_component::input::Rope::from(serde_json::json!({
+        "nbformat":4,"nbformat_minor":5,"metadata":{},"cells":[{
+            "id":"a","cell_type":"code","metadata":{},"source":"# word ".repeat(140),
+            "outputs":[{"output_type":"stream","name":"stdout","text":"line\n".repeat(100)}],"execution_count":1
+        }]
+    }).to_string().as_str());
+    let (view, cx) = cx.add_window_view(move |w, cx| Workspace::with_document(doc, w, cx));
+    cx.run_until_parked();
+    let editor = view.read_with(cx, |w, cx| {
+        w.notebook.as_ref().unwrap().read(cx).cell_editor(0)
+    });
+    let output = |cx: &mut gpui::VisualTestContext| cx.debug_bounds("cell-output-0").unwrap();
+    let source = cx.debug_bounds("cell-editor-0").unwrap();
+    assert!(source.size.height > px(100.), "{source:?}");
+    assert!(output(cx).size.height > px(1000.));
+    for position in [
+        source.origin + gpui::point(px(70.), px(14.)),
+        output(cx).origin + gpui::point(px(40.), px(100.)),
+    ] {
+        let before = output(cx).top();
+        cx.simulate_event(gpui::ScrollEvent {
+            position,
+            delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(-60.))),
+            ..Default::default()
+        });
+        cx.run_until_parked();
+        assert!(
+            output(cx).top() < before,
+            "notebook did not scroll at {position:?}"
+        );
+        assert_eq!(editor.read_with(cx, |e, _| e.scroll_offset().y), px(0.));
+    }
 }
 
 #[gpui::test]
@@ -1239,7 +1304,7 @@ fn variables_fit_between_output_and_problems_only_while_debugging(cx: &mut gpui:
     cx.run_until_parked();
     let table = cx.debug_bounds("variables-list").unwrap();
     let output = view.read_with(cx, |w, _| w.output_scroll.bounds());
-    let problems = view.read_with(cx, |w, _| w.problems_scroll.bounds());
+    let problems = view.read_with(cx, |w, _| w.problems_scroll.viewport_bounds());
     assert!(table.size.height > px(0.));
     assert!(output.bottom() <= table.top() && table.bottom() <= problems.top());
     let globals = cx.debug_bounds("Globals").unwrap();

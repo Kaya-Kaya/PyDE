@@ -43,14 +43,7 @@ fn button(label: &'static str, icon: Icon, cx: &App) -> gpui::Stateful<gpui::Div
 
 impl Notebook {
     pub(super) fn reveal(&self, index: usize) {
-        if self.scroll.bounds_for_item(index).is_some() {
-            self.scroll.scroll_to_reveal_item(index);
-        } else {
-            self.scroll.scroll_to(gpui::ListOffset {
-                item_ix: index,
-                offset_in_item: px(0.),
-            });
-        }
+        super::super::scroll::reveal(&self.scroll, index);
     }
 
     fn choose_kernel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -307,7 +300,9 @@ impl Notebook {
             div()
                 .w_full()
                 .min_w_0()
-                .h((typography::editor(cx) * 1.5).ceil() * rows as f32 + px(12.))
+                // Even a few pixels of overflow let the editor capture a wheel gesture.
+                .h((typography::editor(cx) * 1.5).ceil() * rows as f32
+                    + gpui_component::Size::Medium.input_py() * 2.)
                 .debug_selector(move || format!("cell-editor-{index}"))
                 .when(code, |d| {
                     d.pl(super::super::code_actions::GUTTER_WIDTH)
@@ -405,8 +400,7 @@ impl Notebook {
                             d.child(
                                 div()
                                     .id("outputs")
-                                    .max_h(font * 22.)
-                                    .overflow_scroll()
+                                    .debug_selector(move || format!("cell-output-{index}"))
                                     .children(super::output::Output::render_all(
                                         cell.outputs.as_deref().unwrap_or_default(),
                                         cx,
