@@ -38,7 +38,6 @@ struct Picture {
 
 #[derive(Default)]
 struct Cache {
-    worker: math::Worker,
     queue: VecDeque<Request>,
     ready: VecDeque<Entry>,
     bytes: usize,
@@ -111,9 +110,9 @@ fn picture(node: &MarkdownNode, window: &Window, cx: &mut App) -> Option<Picture
         formula: formula.clone(),
         views: HashSet::from([view]),
     });
-    // Collect requests from the same redraw before paying for a XeTeX pass.
+    // Coalesce requests from the same redraw, keeping layout and rasterization
+    // off the UI thread even for large Markdown cells.
     if cache.queue.len() == 1 {
-        let worker = cache.worker.clone();
         cx.spawn(async move |cx| {
             loop {
                 let batch: Vec<_> = cx.update(|cx| {
@@ -121,13 +120,25 @@ fn picture(node: &MarkdownNode, window: &Window, cx: &mut App) -> Option<Picture
                         .queue
                         .iter()
                         .take(64)
-                        .map(|r| (r.formula.tex.to_string(), r.formula.display))
+                        .map(|r| r.formula.clone())
                         .collect()
                 });
                 if batch.is_empty() {
                     break;
                 }
-                let results = worker.render(batch).await;
+                let results = cx
+                    .background_executor()
+                    .spawn(async move {
+                        batch
+                            .into_iter()
+                            .map(|f| {
+                                std::panic::catch_unwind(|| math::render(&f.tex, f.display))
+                                    .ok()
+                                    .and_then(Result::ok)
+                            })
+                            .collect::<Vec<_>>()
+                    })
+                    .await;
                 let drained = cx.update(|cx| {
                     let cache = cx.global_mut::<Cache>();
                     let mut views = HashSet::new();

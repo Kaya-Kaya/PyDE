@@ -1,12 +1,5 @@
 # PyDE
 
-Building PyDE requires the [Tectonic native build dependencies](https://tectonic-typesetting.github.io/book/latest/howto/build-tectonic/external-dep-install.html),
-including FreeType, Graphite2, HarfBuzz, ICU, libpng and zlib. Use a C++17
-compiler with recent ICU headers. On macOS, install these via Homebrew with
-`brew install pkg-config freetype graphite2 harfbuzz icu4c libpng`. The Cargo
-configuration includes the standard Homebrew paths for ICU. PyDE links the
-Tectonic Rust library; a TeX distribution and Tectonic CLI are unnecessary.
-
 Open a UTF-8 Python file with `cargo run -- path/to/script.py` or `pyde path/to/script.py`.
 By default, when PyDE starts or a project opens without any files or restored pins, it opens
 **New Tab** with actions and recents. `pyde` starts without a folder; file-only launches use
@@ -136,14 +129,11 @@ read as version 4 notebooks open in the text editor.
 
 Markdown cells and Markdown outputs support inline math (`$E=mc^2$`) and
 centered equations (`$$\frac{1}{2}$$` in a separate paragraph). For multiline
-math, place each `$$` on its own line. PyDE uses a restricted set of LaTeX math
-commands with `amsmath` and `amssymb`, including matrices and `aligned`.
-Use LaTeX commands such as `\alpha` for symbols. Unsupported commands and
-equations that cannot be rendered fall back to source.
-
-The first equation needs internet access while Tectonic downloads and caches
-the required LaTeX files and fonts. Additional fonts may download when first
-used. Equations render in the background without a kernel or PDF files.
+math, place each `$$` on its own line. PyDE uses RaTeX to render KaTeX-compatible
+math offline, without a Python kernel or TeX installation. The `mhchem`
+extension is disabled. If an equation cannot be rendered, PyDE shows its source.
+The [RaTeX license and font notices](assets/ratex/) cover the renderer and
+the bundled KaTeX fonts.
 
 **Find** (**Cmd+F** / **Ctrl+F**) and **Replace** (**Cmd+Shift+F** / **Ctrl+H**)
 share a floating bar at the bottom of the notebook. They search code, Markdown and raw cell
@@ -636,11 +626,9 @@ the live ty and Ruff integration tests using the same launch options.
   `src/workspace/snippets.rs` connects them to the editor.
 - `src/document.rs` handles file I/O and tracks the saved version.
 - `src/notebook/` handles nbformat data and the local Jupyter kernel bridge.
-  `math.rs` typesets equations with Tectonic, and `math/` draws the XDV glyphs
-  and rules. `src/workspace/notebook/markdown.rs` caches and displays them.
-- `vendor/yeslogic-fontconfig-sys/` contains GPUI's existing 6.0.2 bindings
-  from crates.io. Only the Cargo `links` key is renamed to coexist with
-  Tectonic's binding to the same system library.
+  `math.rs` renders equations with RaTeX for `src/workspace/notebook/markdown.rs`.
+  [The Tectonic archive](archive/tectonic/README.md) preserves the previous
+  renderer and its build configuration.
 - `src/language/notebook.rs` maps code cells to Python language-service positions and edits.
 - `src/workspace/notebook/` implements notebook cells, commands, execution and inline outputs.
 - `src/editor.rs` handles indentation and pointer-to-text hit testing.

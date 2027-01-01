@@ -4,7 +4,6 @@ use gpui::{App, px};
 use lsp_types::{Diagnostic, DiagnosticSeverity};
 
 #[gpui::test]
-#[ignore = "downloads Tectonic's LaTeX and AMS files on first use"]
 fn notebook_markdown_equations(cx: &mut gpui::TestAppContext) {
     cx.update(gpui_component::init);
     let mut doc = Document::untitled(crate::document::FileKind::Notebook);
