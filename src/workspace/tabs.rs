@@ -1241,9 +1241,7 @@ impl Render for Tabs {
                                         )
                                     })),
                             )
-                            .when(self.project.is_some(), |d| {
-                                d.child(Self::finder_button(cx.weak_entity(), cx))
-                            })
+                            .child(Self::finder_button(cx.weak_entity(), cx))
                             .child(
                                 div()
                                     .flex()
@@ -1255,6 +1253,7 @@ impl Render for Tabs {
                                         d.child(Self::environment_button(
                                             cx.weak_entity(),
                                             self.environment_label(),
+                                            cx,
                                         ))
                                     })
                                     .child(super::problems::counters(&Default::default(), cx)),

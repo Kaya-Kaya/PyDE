@@ -101,11 +101,9 @@ impl Tabs {
     pub(in crate::workspace) fn environment_button(
         tabs: WeakEntity<Self>,
         label: String,
+        cx: &gpui::App,
     ) -> impl IntoElement {
-        div()
-            .id("python-environment")
-            .px_2()
-            .cursor_pointer()
+        super::super::status_button("python-environment", cx)
             .child(label)
             .on_click(move |_, window, cx| {
                 let _ = tabs.update(cx, |tabs, cx| tabs.setup_environment(window, cx));

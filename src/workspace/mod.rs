@@ -684,11 +684,28 @@ fn window_frame(cx: &App) -> gpui::Div {
         .flex_col()
 }
 
+fn status_button_height(cx: &App) -> Pixels {
+    (typography::interface(cx) * 1.5).max(px(17.)) + cx.theme().font_size * 0.25
+}
+
+fn status_button(id: &'static str, cx: &App) -> gpui::Stateful<gpui::Div> {
+    let hover = cx.theme().secondary;
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        .justify_center()
+        .gap_1()
+        .h(status_button_height(cx))
+        .rounded_sm()
+        .px_1()
+        .py_0p5()
+        .cursor_pointer()
+        .hover(move |s| s.bg(hover))
+}
+
 fn status_height(cx: &App, inset: Pixels) -> Pixels {
-    let line = typography::interface(cx) * 1.5;
-    // Diagnostic counters include a 15px glyph and py_0p5 on each side.
-    let content = line.max(px(17.)) + cx.theme().font_size * 0.25;
-    content + inset + px(2.) // top border and bottom padding
+    status_button_height(cx) + inset + px(2.) // top border and bottom padding
 }
 
 fn status_bar(cx: &App) -> gpui::Div {
@@ -763,12 +780,7 @@ impl Render for Workspace {
                                 .children(self.tabs.clone().map(|tabs| explorer::button(tabs, cx)))
                                 .child(self.file_status(cx)),
                         )
-                        .children(
-                            self.tabs
-                                .clone()
-                                .filter(|_| self.folder.is_some())
-                                .map(|tabs| Tabs::finder_button(tabs, cx)),
-                        )
+                        .children(self.tabs.clone().map(|tabs| Tabs::finder_button(tabs, cx)))
                         .child(
                             div()
                                 .flex()
@@ -796,7 +808,7 @@ impl Render for Workspace {
                                             } else {
                                                 tabs.upgrade()?.read(cx).environment_label()
                                             };
-                                            Some(Tabs::environment_button(tabs, label))
+                                            Some(Tabs::environment_button(tabs, label, cx))
                                         }),
                                 )
                                 .child(problems::counters(&self.status, cx)),

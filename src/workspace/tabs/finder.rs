@@ -62,26 +62,17 @@ impl Tabs {
         tabs: WeakEntity<Self>,
         cx: &App,
     ) -> impl IntoElement {
-        div()
-            .id("fuzzy-find")
+        super::super::status_button("fuzzy-find", cx)
             .debug_selector(|| "fuzzy-find".into())
             .aria_label("Fuzzy Find")
             .tooltip(|window, cx| Tooltip::new("Fuzzy Find").build(window, cx))
-            .flex()
-            .items_center()
-            .justify_center()
-            .px_2()
-            .rounded_md()
-            .cursor_pointer()
-            .text_color(cx.theme().muted_foreground)
-            .hover(|s| s.bg(cx.theme().accent).text_color(cx.theme().foreground))
             .on_mouse_down(gpui::MouseButton::Left, |_, window, _| {
                 window.prevent_default()
             })
             .on_click(move |_, window, cx| {
                 let _ = tabs.update(cx, |tabs, cx| tabs.toggle_finder(&FuzzyFind, window, cx));
             })
-            .child(Icon::FileFind.at(15.))
+            .child(Icon::FileFind.at(18.))
     }
 
     pub(super) fn toggle_finder(
@@ -90,7 +81,22 @@ impl Tabs {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(root) = self.project.clone() else {
+        let Some(root) = self
+            .project
+            .clone()
+            .or_else(|| {
+                self.files
+                    .get(self.active)?
+                    .workspace
+                    .read(cx)
+                    .document
+                    .path
+                    .as_deref()?
+                    .parent()
+                    .map(Path::to_owned)
+            })
+            .or_else(|| std::env::current_dir().ok())
+        else {
             return;
         };
         if let Some(finder) = &self.finder

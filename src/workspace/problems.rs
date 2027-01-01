@@ -294,22 +294,12 @@ pub(super) fn counters(status: &crate::language::DiagnosticStatus, cx: &gpui::Ap
                 }
             );
             let theme = cx.theme();
-            let hover = theme.secondary;
-            div()
-                .id(label)
+            super::status_button(label, cx)
                 .debug_selector(move || format!("filter-{label}"))
-                .rounded_sm()
-                .px_1()
-                .py_0p5()
                 .when(hidden, |button| {
                     button.text_color(theme.muted_foreground.opacity(0.75))
                 })
-                .flex()
-                .items_center()
-                .gap_1()
                 .aria_label(format!("{label} ({count})"))
-                .cursor_pointer()
-                .hover(move |style| style.bg(hover))
                 .tooltip(move |window, cx| {
                     gpui_component::tooltip::Tooltip::new(tooltip.clone()).build(window, cx)
                 })

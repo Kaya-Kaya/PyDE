@@ -14,19 +14,9 @@ use std::{
 };
 
 pub(super) fn button(tabs: WeakEntity<Tabs>, cx: &App) -> impl IntoElement {
-    let hover = cx.theme().accent;
-    div()
-        .id("explorer-toggle")
+    super::status_button("explorer-toggle", cx)
         .debug_selector(|| "explorer-toggle".into())
         .aria_label("File explorer")
-        .cursor_pointer()
-        .flex()
-        .items_center()
-        .justify_center()
-        .w_6()
-        .h(typography::interface(cx) * 1.5)
-        .rounded_sm()
-        .hover(move |s| s.bg(hover))
         .tooltip(|window, cx| Tooltip::new("File explorer").build(window, cx))
         .on_mouse_down(gpui::MouseButton::Left, |_, window, cx| {
             window.prevent_default();
@@ -35,7 +25,7 @@ pub(super) fn button(tabs: WeakEntity<Tabs>, cx: &App) -> impl IntoElement {
         .on_click(move |_, window, cx| {
             let _ = tabs.update(cx, |tabs, cx| tabs.toggle_explorer(window, cx));
         })
-        .child(Icon::FileExplorer.at(14.))
+        .child(Icon::FileExplorer.at(18.))
 }
 
 struct Entry {

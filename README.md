@@ -74,8 +74,9 @@ on the right. Its folder appears on the left. Use the back arrow to return.
 Double-click a file, press **Enter**, or click **Open** to open it in a tab.
 Press **Esc** or click outside to dismiss the explorer.
 
-In an open project, press **Cmd+P** / **Ctrl+P** or click the file search icon
-in the middle of the status bar to fuzzy-find files by relative path. The best
+Press **Cmd+P** / **Ctrl+P** or click the file search icon in the middle of the
+status bar to fuzzy-find files by relative path. Without a project, search starts
+in the active file's folder or Pyde's launch directory. The best
 match appears directly above the input. Use **↑** and **↓** to move through
 matches, **Enter** or a click to open, and **Esc** to dismiss. Search respects
 `.gitignore` and `.ignore` and skips `.git`, `.jj`, `.venv`, and `__pycache__`.
