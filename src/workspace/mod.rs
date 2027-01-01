@@ -822,6 +822,9 @@ impl Render for Workspace {
 pub(crate) fn bind_keys(cx: &mut App) {
     tabs::bind_pin_keys(cx);
     cx.bind_keys([
+        // Let the terminal's key handler send these to the PTY instead of moving focus.
+        KeyBinding::new("tab", gpui::NoAction, Some("Terminal")),
+        KeyBinding::new("shift-tab", gpui::NoAction, Some("Terminal")),
         KeyBinding::new("cmd-n", NewTab, Some("PydeTabs")),
         KeyBinding::new("ctrl-n", NewTab, Some("PydeTabs")),
         KeyBinding::new("cmd-w", CloseTab, Some("PydeTabs")),

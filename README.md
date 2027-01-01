@@ -117,6 +117,7 @@ Local scopes under `[appearance.new_tab]`, for example `shell_bash = true`.
 to open an independent interactive terminal tab in the project folder, or in
 your home directory when no project is open. Shells are discovered from the
 default shell, PATH, standard installation locations and `/etc/shells` on Unix.
+The focused terminal passes **Tab** and **Shift+Tab** to the shell for completion.
 Terminal sessions advertise `TERM=xterm-256color` and `COLORTERM=truecolor`.
 The first 16 ANSI colors follow the theme. Programs can also use indexed colors
 and explicit 24-bit RGB foregrounds and backgrounds.
