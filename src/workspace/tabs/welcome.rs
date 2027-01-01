@@ -1,6 +1,6 @@
 //! New Tab actions and recent documents. A project is a directory on disk.
 use super::{OpenFiles, Tab, Tabs, typography};
-use crate::workspace::terminal::{Exited, Shell, Terminal};
+use crate::workspace::terminal::{Exited, Renamed, Shell, Terminal};
 use crate::{
     document::{Document, FileKind},
     icons::Icon,
@@ -116,10 +116,12 @@ impl Tabs {
             Ok(terminal) => terminal,
             Err(error) => return Self::welcome_error(error, window, cx),
         };
+        cx.subscribe(&terminal, |_, _, _: &Renamed, cx| cx.notify())
+            .detach();
         cx.subscribe_in(
             &terminal,
             window,
-            |tabs, terminal, _: &Exited, window, cx| {
+            |tabs, terminal, exit: &Exited, window, cx| {
                 if let Some(index) = tabs
                     .files
                     .iter()
@@ -127,6 +129,7 @@ impl Tabs {
                 {
                     // A shell can exit while a different project owns keyboard focus.
                     tabs.remove_tab(index, tabs.is_foreground(cx), window, cx);
+                    exit.warn_if_needed(window, cx);
                 }
             },
         )

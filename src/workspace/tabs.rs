@@ -1175,6 +1175,20 @@ impl Render for Tabs {
                             .px(Workspace::window_inset(window))
                             .pb(Workspace::window_inset(window))
                             .child(super::explorer::button(cx.weak_entity(), cx))
+                            .children(active.and_then(|tab| {
+                                let workspace = tab.workspace.read(cx);
+                                workspace.terminal.as_ref()?;
+                                Some(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .min_w_0()
+                                        .ml_2()
+                                        .gap_2()
+                                        .child(workspace.file_icon(cx))
+                                        .child(div().min_w_0().truncate().child(tab.name(cx))),
+                                )
+                            }))
                             .child(div().flex_1())
                             .when(self.detection.python_project, |d| {
                                 d.child(Self::environment_button(

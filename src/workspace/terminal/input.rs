@@ -83,7 +83,9 @@ impl Terminal {
                     let (start, end) = (a.min(b), a.max(b));
                     if start != end {
                         cx.write_to_clipboard(ClipboardItem::new_string(
-                            screen.contents_between(start.0, start.1, end.0, end.1),
+                            super::images::selection_text(
+                                screen.contents_between(start.0, start.1, end.0, end.1),
+                            ),
                         ));
                     }
                 }
@@ -110,8 +112,10 @@ impl Terminal {
         };
         cx.stop_propagation();
         self.selection = None;
+        self.reset_blink();
         self.parser.screen_mut().set_scrollback(0);
         if let Some(session) = &self.session {
+            self.startup.record(&text);
             session.send(text.into_bytes());
         }
         cx.notify();

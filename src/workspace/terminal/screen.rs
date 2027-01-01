@@ -1,13 +1,14 @@
 use super::{Cell, Terminal};
 use gpui::{App, Bounds, Hsla, Pixels, Point, Window, point, px, size};
 use gpui_component::ActiveTheme;
-use vt100::Color;
+use vt100::{Color, CursorStyle};
 
 #[derive(Default)]
 pub(super) struct Grid {
-    bounds: Bounds<Pixels>,
-    width: Pixels,
-    height: Pixels,
+    pub(super) bounds: Bounds<Pixels>,
+    pub(super) width: Pixels,
+    pub(super) height: Pixels,
+    pub(super) scale: f32,
     rows: u16,
     cols: u16,
 }
@@ -29,15 +30,23 @@ fn color(value: Color, default: Hsla, cx: &App) -> Hsla {
     match value {
         Color::Default => default,
         Color::Idx(index @ 0..=15) => [
-            theme.muted_foreground,
+            theme.background.blend(theme.muted_foreground.opacity(0.65)),
             theme.red,
             theme.green,
             theme.yellow,
             theme.blue,
             theme.magenta,
             theme.cyan,
+            theme.foreground.blend(theme.muted_foreground.opacity(0.4)),
+            theme.muted_foreground,
+            theme.red_light,
+            theme.green_light,
+            theme.yellow_light,
+            theme.blue_light,
+            theme.magenta_light,
+            theme.cyan_light,
             theme.foreground,
-        ][usize::from(index % 8)],
+        ][usize::from(index)],
         Color::Idx(index @ 16..=231) => {
             let index = index - 16;
             let level = |n: u8| if n == 0 { 0 } else { 55 + 40 * n };
@@ -56,11 +65,18 @@ fn color(value: Color, default: Hsla, cx: &App) -> Hsla {
 }
 
 impl Terminal {
-    pub(super) fn resize(&mut self, bounds: Bounds<Pixels>, width: Pixels, height: Pixels) {
+    pub(super) fn resize(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        width: Pixels,
+        height: Pixels,
+        scale: f32,
+    ) {
         let rows = ((bounds.size.height / height).floor() as u16).clamp(1, 512);
         let cols = ((bounds.size.width / width).floor() as u16).clamp(2, 1024);
         let changed = (rows, cols) != (self.grid.rows, self.grid.cols);
         self.grid = Grid {
+            scale,
             bounds,
             width,
             height,
@@ -81,20 +97,19 @@ impl Terminal {
         let grid = &self.grid;
         let screen = self.parser.screen();
         let selected = self.selection.map(|(a, b)| a.min(b)..a.max(b));
-        let cursor = (self.running()
-            && self.focus.is_focused(window)
-            && !screen.hide_cursor()
-            && screen.scrollback() == 0)
-            .then(|| {
-                let (row, col) = screen.cursor_position();
-                (row, col.min(grid.cols - 1))
-            });
+        let cursor = (self.cursor_visible(window) && !self.blink_off).then(|| {
+            let (row, col) = screen.cursor_position();
+            (row, col.min(grid.cols - 1))
+        });
+        let mut cursor_overlay = None;
         let origin = |r: u16, c: u16| {
             grid.bounds.origin + point(grid.width * f32::from(c), grid.height * f32::from(r))
         };
         for r in 0..grid.rows {
             let mut text = String::new();
             let mut runs: Vec<gpui::TextRun> = Vec::new();
+            let mut strips = Vec::new();
+            let mut strip_end = 0;
             for c in 0..grid.cols {
                 let Some(cell) = screen.cell(r, c) else {
                     continue;
@@ -119,23 +134,56 @@ impl Terminal {
                 {
                     bg = bg.blend(cx.theme().selection);
                 }
-                let under_cursor =
+                let at_cursor =
                     cursor == Some((r, c)) || (cell.is_wide() && cursor == Some((r, c + 1)));
-                if under_cursor {
-                    bg = cx.theme().primary;
-                    fg = cx.theme().primary_foreground;
+                let mut block = false;
+                if at_cursor {
+                    match screen.cursor_style() {
+                        CursorStyle::Default
+                        | CursorStyle::BlinkBlock
+                        | CursorStyle::SteadyBlock => {
+                            block = true;
+                            bg = cx.theme().primary;
+                            fg = cx.theme().primary_foreground;
+                        }
+                        CursorStyle::BlinkUnderline | CursorStyle::SteadyUnderline => {
+                            let mut start = point;
+                            start.y += grid.height - px(2.);
+                            cursor_overlay = Some(Bounds::new(start, size(width, px(2.))));
+                        }
+                        CursorStyle::BlinkVerticalBar | CursorStyle::SteadyVerticalBar => {
+                            cursor_overlay = Some(Bounds::new(point, size(px(2.), grid.height)));
+                        }
+                    }
                 }
-                if under_cursor || bg != cx.theme().background {
+                if block || cell.bgcolor() != Color::Default || bg != cx.theme().background {
                     window.paint_quad(gpui::fill(Bounds::new(point, size(width, grid.height)), bg));
                 }
-                let value = if cell.contents().is_empty() {
+                let tile = super::images::tile(cell.contents());
+                if let Some((id, row, col)) = tile
+                    && c >= strip_end
+                    && !at_cursor
+                {
+                    strip_end = c + 1;
+                    while strip_end < grid.cols
+                        && cursor != Some((r, strip_end))
+                        && screen
+                            .cell(r, strip_end)
+                            .and_then(|cell| super::images::tile(cell.contents()))
+                            == Some((id, row, col + strip_end - c))
+                    {
+                        strip_end += 1;
+                    }
+                    strips.push(((id, row, col), point, strip_end - c));
+                }
+                let value = if cell.contents().is_empty() || tile.is_some() {
                     " "
                 } else {
                     cell.contents()
                 };
                 text.push_str(value);
                 let mut run = window.text_style().to_run(value.len());
-                run.color = if cell.dim() && !under_cursor {
+                run.color = if cell.dim() && !block {
                     fg.opacity(0.65)
                 } else {
                     fg
@@ -162,6 +210,9 @@ impl Terminal {
                     runs.push(run);
                 }
             }
+            for (tile, start, count) in strips {
+                self.images.paint_strip(tile, start, count, grid, window);
+            }
             if !text.trim().is_empty() {
                 let line = window.text_system().shape_line(
                     text.into(),
@@ -178,6 +229,9 @@ impl Terminal {
                     cx,
                 );
             }
+        }
+        if let Some(bounds) = cursor_overlay {
+            window.paint_quad(gpui::fill(bounds, cx.theme().primary));
         }
     }
 }

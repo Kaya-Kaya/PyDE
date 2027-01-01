@@ -23,7 +23,7 @@ pub(crate) struct ColorTheme {
 
 impl ColorTheme {
     pub const DEFAULT: Self = Self::new("default", "Default");
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::DEFAULT,
         Self::new("rose-pine", "Rosé Pine"),
         Self::new("catppuccin", "Catppuccin"),
@@ -37,6 +37,7 @@ impl ColorTheme {
         Self::new("github", "GitHub"),
         Self::new("nord", "Nord"),
         Self::new("pink-candy", "Pink Candy"),
+        Self::new("vscode", "VS Code"),
     ];
 
     const fn new(key: &'static str, title: &'static str) -> Self {

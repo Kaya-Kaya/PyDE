@@ -89,6 +89,7 @@ fn open(cx: &mut App) {
 enum Page {
     Appearance,
     Editor,
+    Terminal,
     Shortcuts,
 }
 
@@ -117,6 +118,9 @@ impl SettingsView {
     }
 
     fn scope(&mut self, local: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if local && self.page == Page::Terminal {
+            self.page = Page::Editor;
+        }
         let path = cx
             .try_global::<super::Layers>()
             .and_then(|l| l.path.clone());
@@ -666,9 +670,11 @@ impl Render for SettingsView {
                 [
                     (Page::Appearance, "Appearance"),
                     (Page::Editor, "Editor"),
+                    (Page::Terminal, "Terminal"),
                     (Page::Shortcuts, "Shortcuts"),
                 ]
                 .into_iter()
+                .filter(|(page, _)| !self.local || *page != Page::Terminal)
                 .map(|(page, title)| {
                     let hover = theme.secondary;
                     div()
@@ -696,6 +702,22 @@ impl Render for SettingsView {
         let (heading, content) = match self.page {
             Page::Appearance => ("Appearance", self.appearance(cx).into_any_element()),
             Page::Editor => ("Editor", self.editor(cx).into_any_element()),
+            Page::Terminal => (
+                "Terminal",
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child("Warn if the shell exits before the first command")
+                    .child(
+                        gpui_component::switch::Switch::new("warn-on-early-exit")
+                            .checked(cx.global::<Settings>().warn_on_early_exit)
+                            .on_change(cx.listener(|this, checked: &bool, _, cx| {
+                                this.change(cx, |s| s.warn_on_early_exit = *checked);
+                            })),
+                    )
+                    .into_any_element(),
+            ),
             Page::Shortcuts => ("Shortcuts", self.shortcuts(cx).into_any_element()),
         };
         let body = div()

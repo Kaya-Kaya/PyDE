@@ -1,4 +1,82 @@
 {
+  "vscode": {
+    "dark": {
+      "name": "VS Code Dark Modern", "variant": "Modern",
+      "base": "#1f1f1f", "surface": "#181818", "popover": "#202020", "overlay": "#313131", "border": "#2b2b2b",
+      "active_surface": "#37373d", "selection": "#264f78", "line": "#282828", "gutter": "#6e7681", "caret": "#aeafad",
+      "text": "#cccccc", "muted": "#9d9d9d", "accent": "#0078d4", "accent_text": "#ffffff", "accent_hover": "#026ec1",
+      "red": "#f14c4c", "yellow": "#cca700", "green": "#89d185", "blue": "#4daafc", "purple": "#c586c0",
+      "comment": "#6a9955", "keyword": "#c586c0", "function": "#dcdcaa", "string": "#ce9178", "number": "#b5cea8", "type": "#4ec9b0",
+      "boolean": "#569cd6", "operator": "#d4d4d4", "property": "#9cdcfe", "variable": "#9cdcfe",
+      "variants": [
+        {
+          "name": "VS Code Dark 2026", "variant": "2026",
+          "base": "#121314", "surface": "#191a1b", "popover": "#202122", "overlay": "#262728", "border": "#2a2b2c",
+          "active_surface": "#38393a", "selection": "#276782dd", "line": "#242526", "gutter": "#858889", "caret": "#bbbebf",
+          "text": "#bbbebf", "muted": "#8c8c8c", "accent": "#297aa0", "accent_hover": "#2b7da3", "blue": "#48a0c7", "purple": "#d2a8ff",
+          "comment": "#8b949e", "keyword": "#ff7b72", "function": "#d2a8ff", "string": "#a5d6ff", "number": "#79c0ff", "type": "#ffa657",
+          "boolean": "#79c0ff", "operator": "#ff7b72", "property": "#79c0ff", "variable": "#c9d1d9"
+        },
+        {
+          "name": "VS Code Dark+", "variant": "Dark+",
+          "base": "#1e1e1e", "surface": "#252526", "popover": "#252526", "overlay": "#3c3c3c", "border": "#454545",
+          "active_surface": "#094771", "line": "#282828", "gutter": "#858585", "active_gutter": "#c6c6c6",
+          "text": "#d4d4d4", "muted": "#a6a6a6", "accent": "#0e639c", "accent_hover": "#1177bb", "blue": "#3794ff"
+        },
+        {
+          "name": "Visual Studio Dark", "variant": "Visual Studio",
+          "base": "#1e1e1e", "surface": "#252526", "popover": "#252526", "overlay": "#3c3c3c", "border": "#454545",
+          "active_surface": "#094771", "gutter": "#858585", "active_gutter": "#c6c6c6", "text": "#d4d4d4", "muted": "#a6a6a6",
+          "accent": "#0e639c", "accent_hover": "#1177bb", "blue": "#3794ff", "keyword": "#569cd6", "function": "#d4d4d4",
+          "type": "#4ec9b0", "property": "#d4d4d4", "variable": "#d4d4d4"
+        },
+        {
+          "name": "VS Code High Contrast Dark", "variant": "High Contrast",
+          "base": "#000000", "surface": "#000000", "popover": "#000000", "overlay": "#171717", "border": "#6fc3df",
+          "active_surface": "#073655", "selection": "#264f78", "line": "#161616", "gutter": "#ffffff", "caret": "#ffffff",
+          "text": "#ffffff", "muted": "#d4d4d4", "accent": "#f38518", "accent_hover": "#ffb660", "accent_text": "#000000",
+          "red": "#ff7070", "yellow": "#ffff00", "green": "#89d185", "blue": "#6fc3df", "comment": "#7ca668"
+        }
+      ]
+    },
+    "light": {
+      "name": "VS Code Light Modern", "variant": "Modern",
+      "base": "#ffffff", "surface": "#f8f8f8", "popover": "#f8f8f8", "overlay": "#eeeeee", "border": "#e5e5e5",
+      "active_surface": "#e8e8e8", "selection": "#add6ff", "line": "#f5f5f5", "gutter": "#6e7681", "active_gutter": "#171184", "caret": "#000000",
+      "text": "#3b3b3b", "muted": "#616161", "accent": "#005fb8", "accent_text": "#ffffff", "accent_hover": "#0258a8",
+      "red": "#e51400", "yellow": "#895503", "green": "#388a34", "blue": "#005fb8", "purple": "#af00db",
+      "comment": "#008000", "keyword": "#af00db", "function": "#795e26", "string": "#a31515", "number": "#098658", "type": "#267f99",
+      "boolean": "#0000ff", "operator": "#000000", "property": "#001080", "variable": "#001080",
+      "variants": [
+        {
+          "name": "VS Code Light 2026", "variant": "2026",
+          "surface": "#fafafd", "popover": "#fafafd", "overlay": "#efeff2", "border": "#e2e2e5", "active_surface": "#e1e1e4",
+          "selection": "#0069cc40", "line": "#eaeaea40", "gutter": "#606060", "active_gutter": "#202020", "caret": "#202020",
+          "text": "#202020", "muted": "#606060", "accent": "#0069cc", "accent_hover": "#0063c1", "blue": "#0069cc", "purple": "#8250df",
+          "comment": "#6e7781", "keyword": "#cf222e", "function": "#8250df", "string": "#0a3069", "number": "#0550ae", "type": "#953800",
+          "boolean": "#0550ae", "operator": "#cf222e", "property": "#0550ae", "variable": "#1f2328"
+        },
+        {
+          "name": "VS Code Light+", "variant": "Light+",
+          "surface": "#f3f3f3", "popover": "#f3f3f3", "overlay": "#e8e8e8", "border": "#d4d4d4", "active_surface": "#cce8ff",
+          "text": "#000000", "accent": "#007acc", "accent_hover": "#0062a3", "blue": "#006ab1", "gutter": "#237893", "active_gutter": "#0b216f"
+        },
+        {
+          "name": "Visual Studio Light", "variant": "Visual Studio",
+          "surface": "#f3f3f3", "popover": "#f3f3f3", "overlay": "#e8e8e8", "border": "#d4d4d4", "active_surface": "#cce8ff",
+          "text": "#000000", "accent": "#007acc", "accent_hover": "#0062a3", "blue": "#006ab1", "gutter": "#237893", "active_gutter": "#0b216f",
+          "keyword": "#0000ff", "function": "#000000", "type": "#2b91af", "property": "#000000", "variable": "#000000"
+        },
+        {
+          "name": "VS Code High Contrast Light", "variant": "High Contrast",
+          "surface": "#ffffff", "popover": "#ffffff", "overlay": "#f3f3f3", "border": "#0f4a85", "active_surface": "#cce8ff",
+          "text": "#292929", "muted": "#515151", "accent": "#0f4a85", "accent_hover": "#06335f", "blue": "#0f4a85", "purple": "#5e2cbc",
+          "gutter": "#292929", "active_gutter": "#000000", "comment": "#515151", "keyword": "#b5200d", "function": "#5e2cbc",
+          "type": "#185e73", "boolean": "#0f4a85", "number": "#096d48", "string": "#0f4a85", "red": "#b5200d"
+        }
+      ]
+    }
+  },
   "rose-pine": {
     "dark": {
       "name": "Rosé Pine",

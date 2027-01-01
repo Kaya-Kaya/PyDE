@@ -100,8 +100,28 @@ open as editable notebook JSON.
 to open an independent interactive terminal tab in the project folder, or in
 your home directory when no project is open. Shells are discovered from the
 default shell, PATH, standard installation locations and `/etc/shells` on Unix.
-Switching tabs or projects keeps the session alive. Closing the tab ends the
+Terminal sessions advertise `TERM=xterm-256color` and `COLORTERM=truecolor`.
+The first 16 ANSI colors follow the theme. Programs can also use indexed colors
+and explicit 24-bit RGB foregrounds and backgrounds.
+The terminal defaults to a steady block cursor. Applications can request a
+steady or blinking block, underline, or vertical bar using DECSCUSR.
+
+The integrated terminal displays [iTerm2 inline images](https://iterm2.com/documentation-images.html)
+(`OSC 1337`, `inline=1`), including single and multipart output from `imgcat`.
+For example, with `imgcat` installed, run `imgcat -W 50% plot.png`.
+Width and height accept cells, pixels, percentages, or `auto`. Aspect ratio is
+preserved unless `preserveAspectRatio=0` is set. PNG, JPEG, BMP, WebP and GIF
+are displayed as still images. Images scroll with terminal text. Each terminal
+retains up to 128 images or 64 MiB of decoded pixels, whichever comes first.
+Non-inline file transfers are ignored.
+Terminal tabs show the foreground process name and return to the shell name
+at the prompt. On Windows, Pyde uses the shell's newest child process as an
+approximation. Switching tabs or projects keeps the session alive. Closing the tab ends the
 session, and exiting the shell automatically closes its tab.
+If a shell exits before the first command, Pyde shows its exit code. **Do not
+show again** disables this globally. Re-enable it in **Global Settings → Terminal**
+or set `warn_on_early_exit = true` under `[terminal]` in the global `settings.toml`.
+Closing the tab manually or pressing **Ctrl+D** skips the warning.
 Scroll to review output and drag to select text. Use **Cmd+C/V** on macOS or
 **Ctrl+Shift+C/V** elsewhere to copy and paste. **Ctrl+C** sends an interrupt.
 Press **Cmd+W** / **Ctrl+W** to close the active tab. Drag a tab up or down
@@ -206,6 +226,7 @@ For example, under `[appearance.variants.gruvbox]`, set `dark = "Hard"` and `lig
 | `github` | Default, Classic, Dimmed, High Contrast, Colorblind, Tritanopia | Default, Classic, High Contrast, Colorblind, Tritanopia |
 | `nord` | Nord | — |
 | `pink-candy` | Dark, Dark Warm | Light |
+| `vscode` | Modern, 2026, Dark+, Visual Studio, High Contrast | Modern, 2026, Light+, Visual Studio, High Contrast |
 
 Pyde adapts the palettes in `assets/palettes.json` to editor and interface
 colors in `src/theme/palette.rs`. Include [the palette notices](THIRD_PARTY_NOTICES.md)
@@ -464,6 +485,7 @@ the live ty and Ruff integration tests using the same launch options.
 - `src/workspace/tabs/welcome.rs` handles the New Tab page, projects, and recent items.
 - `src/workspace/terminal/` handles shell discovery, interactive processes via
   `portable-pty`, keyboard input, scrollback and rendering the `vt100` screen.
+  `terminal/images/` handles OSC 1337 parsing, decoding and image placement.
 - `src/workspace/tabs/new_project.rs` renders project setup; `src/project.rs`
   handles Python discovery, scaffolding, and saved interpreter choices.
 - `src/workspace/dialog.rs` fits project and Run/Debug dialogs to their visible fields.

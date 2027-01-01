@@ -36,6 +36,7 @@ pub(crate) struct Settings {
     pub theme_variants: ThemeVariants,
     pub appearance: Appearance,
     pub sidebar_always_open: bool,
+    pub warn_on_early_exit: bool,
     pub transparency: bool,
     pub blur_radius: u8,
     pub background_opacity: f32,
@@ -85,7 +86,11 @@ impl gpui::Global for Layers {}
 impl Layers {
     fn effective(&self) -> Table {
         let mut values = self.global.clone();
-        merge(&mut values, &self.local);
+        let mut local = self.local.clone();
+        if let Some(terminal) = local.get_mut("terminal").and_then(Value::as_table_mut) {
+            terminal.remove("warn_on_early_exit");
+        }
+        merge(&mut values, &local);
         values
     }
     fn layer(&self, local: bool) -> &Table {
@@ -202,6 +207,7 @@ impl Settings {
             editor_font_size: fonts::EDITOR_SIZES.clamp_size(number("editor_font_size")),
             interface_font_size: fonts::INTERFACE_SIZES.clamp_size(number("interface_font_size")),
             sidebar_always_open: boolean("sidebar", "always_open"),
+            warn_on_early_exit: boolean("terminal", "warn_on_early_exit"),
             transparency: boolean("appearance", "transparency"),
             blur_radius: number("blur_radius").min(100),
             background_blur: boolean("appearance", "blur"),
@@ -279,6 +285,12 @@ impl Settings {
             self.blur_radius as i64
         );
         field!(
+            warn_on_early_exit,
+            "terminal",
+            "warn_on_early_exit",
+            self.warn_on_early_exit
+        );
+        field!(
             sidebar_always_open,
             "sidebar",
             "always_open",
@@ -346,6 +358,15 @@ impl Settings {
             |s| s.sidebar_always_open = always_open,
             cx,
         )
+    }
+    pub(crate) fn disable_early_exit_warning(cx: &mut App) -> Result<()> {
+        let path = Self::path().context("No configuration directory")?;
+        let previous = cx.global::<Self>();
+        let mut next = previous.clone();
+        next.warn_on_early_exit = false;
+        next.persist(previous, &path)?;
+        Self::refresh(next, cx);
+        Ok(())
     }
     fn refresh(mut next: Self, cx: &mut App) {
         if let Some(layers) = cx.try_global::<Layers>() {

@@ -5051,12 +5051,14 @@ name = "pyde"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "base64",
  "block2 0.6.2",
  "dirs",
  "dotenvy",
  "gpui",
  "gpui-component",
  "gpui_platform",
+ "image",
  "keyring",
  "libc",
  "lsp-types",
@@ -5070,6 +5072,7 @@ dependencies = [
  "shlex",
  "similar",
  "smol",
+ "sysinfo",
  "tempfile",
  "toml 0.8.23",
  "toml_edit 0.22.27",

@@ -35,26 +35,33 @@ struct Palette {
     property: Option<String>,
     variable: Option<String>,
     active_gutter: Option<String>,
+    comment: Option<String>,
+    popover: Option<String>,
+    accent_text: Option<String>,
+    accent_hover: Option<String>,
+    active_surface: Option<String>,
 }
 
 impl Palette {
     fn config(&self, mode: ThemeMode) -> Rc<ThemeConfig> {
         let gutter = self.gutter.as_ref().unwrap_or(&self.muted);
+        let comment = self.comment.as_ref().unwrap_or(&self.muted);
+        let active_surface = self.active_surface.as_ref().unwrap_or(&self.border);
         let mut colors = json!({
             "background": self.base, "foreground": self.text, "border": self.border,
             "caret": self.caret.as_ref().unwrap_or(&self.text), "selection.background": self.selection,
-            "accent.background": self.border, "accent.foreground": self.text,
-            "primary.background": self.accent, "primary.foreground": self.base,
-            "primary.hover.background": self.function,
+            "accent.background": active_surface, "accent.foreground": self.text,
+            "primary.background": self.accent, "primary.foreground": self.accent_text.as_ref().unwrap_or(&self.base),
+            "primary.hover.background": self.accent_hover.as_ref().unwrap_or(&self.function),
             "secondary.background": self.overlay, "secondary.foreground": self.text,
-            "secondary.hover.background": self.border, "secondary.active.background": self.selection,
+            "secondary.hover.background": active_surface, "secondary.active.background": self.selection,
             "muted.background": self.surface, "muted.foreground": self.muted,
-            "popover.background": self.surface, "popover.foreground": self.text,
+            "popover.background": self.popover.as_ref().unwrap_or(&self.surface), "popover.foreground": self.text,
             "input.border": self.border, "ring": self.accent, "drag.border": self.blue
         });
         let controls = json!({
             "list.background": self.surface, "list.hover.background": self.overlay,
-            "list.active.background": self.border,
+            "list.active.background": active_surface,
             "list.active.border": self.list_border.as_ref().unwrap_or(&self.blue),
             "list.highlight.foreground": self.blue,
             "scrollbar.background": format!("{}00", self.base),
@@ -74,8 +81,8 @@ impl Palette {
         let syntax = json!({
             "attribute": {"color": self.purple},
             "boolean": {"color": self.boolean.as_ref().unwrap_or(&self.number)},
-            "comment": {"color": self.muted, "font_style": "italic"},
-            "comment.doc": {"color": self.muted}, "constant": {"color": self.number},
+            "comment": {"color": comment, "font_style": "italic"},
+            "comment.doc": {"color": comment}, "constant": {"color": self.number},
             "constructor": {"color": self.r#type}, "embedded": {"color": self.text},
             "function": {"color": self.function}, "keyword": {"color": self.keyword},
             "number": {"color": self.number}, "operator": {"color": self.operator.as_ref().unwrap_or(&self.blue)},
