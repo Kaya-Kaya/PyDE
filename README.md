@@ -122,7 +122,10 @@ source. Headings keep their font size while you type. Surrounding lines render
 in place. Selections and search matches show
 source, and multiline elements such as tables, fenced code, and display equations
 open as a unit. While you edit a `$$` equation, its live preview appears below
-the closing `$$`. Notebook Markdown cells keep their separate edit and preview modes.
+the closing `$$`. The preview can complete unfinished groups, highlight unknown
+commands in the theme's error color, or keep the last successful rendering
+while you type. These repairs never change the source. Notebook Markdown
+cells keep their separate edit and preview modes.
 
 Tree-sitter highlights Markdown source while editing. It recognizes headings, emphasis,
 links, inline code, and Python syntax inside fenced `python` blocks.

@@ -58,7 +58,14 @@ pub(super) fn preview(source: SharedString, cx: &App) -> TextView {
 #[derive(Clone, PartialEq)]
 struct Formula {
     tex: SharedString,
-    display: bool,
+    mode: MathMode,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum MathMode {
+    Inline,
+    Display,
+    Editing,
 }
 
 #[derive(Clone)]
@@ -85,20 +92,41 @@ struct Request {
 struct Entry {
     formula: Formula,
     equation: Option<math::Equation>,
-    tinted: Option<(u32, Picture)>,
+    tinted: Option<(Ink, Picture)>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct Ink {
+    foreground: u32,
+    error: u32,
+}
+
+impl Ink {
+    fn pixel(self, alpha: u8, error: u8) -> image::Rgba<u8> {
+        let [r, g, b, _] = self.foreground.to_be_bytes();
+        if error == 0 {
+            return image::Rgba([b, g, r, alpha]);
+        }
+        let [er, eg, eb, _] = self.error.to_be_bytes();
+        let mix = |normal: u8, marked: u8| {
+            ((normal as u16 * alpha.saturating_sub(error) as u16 + marked as u16 * error as u16)
+                / alpha.max(1) as u16) as u8
+        };
+        image::Rgba([mix(b, eb), mix(g, eg), mix(r, er), alpha])
+    }
 }
 
 impl Entry {
-    fn picture(&mut self, color: u32) -> Option<Picture> {
+    fn picture(&mut self, color: Ink) -> Option<Picture> {
         let eq = self.equation.as_ref()?;
         if let Some((ink, picture)) = &self.tinted
             && *ink == color
         {
             return Some(picture.clone());
         }
-        let [r, g, b, _] = color.to_be_bytes();
         let pixels = image::RgbaImage::from_fn(eq.width, eq.height, |x, y| {
-            image::Rgba([b, g, r, eq.alpha[(y * eq.width + x) as usize]])
+            let i = (y * eq.width + x) as usize;
+            color.pixel(eq.alpha[i], eq.error_alpha.get(i).copied().unwrap_or(0))
         });
         let pic = Picture {
             image: Arc::new(RenderImage::new([image::Frame::new(pixels)])),
@@ -112,7 +140,10 @@ impl Entry {
 }
 
 fn picture(formula: &Formula, window: &Window, cx: &mut App) -> Option<Picture> {
-    let color = u32::from(gpui::Rgba::from(cx.theme().foreground));
+    let color = Ink {
+        foreground: u32::from(gpui::Rgba::from(cx.theme().foreground)),
+        error: u32::from(gpui::Rgba::from(cx.theme().red)),
+    };
     let cache = cx.default_global::<Cache>();
     if let Some(hit) = cache
         .ready
@@ -164,9 +195,12 @@ fn picture(formula: &Formula, window: &Window, cx: &mut App) -> Option<Picture> 
                         batch
                             .into_iter()
                             .map(|f| {
-                                std::panic::catch_unwind(|| math::render(&f.tex, f.display))
-                                    .ok()
-                                    .and_then(Result::ok)
+                                std::panic::catch_unwind(|| match f.mode {
+                                    MathMode::Editing => math::render_editing(&f.tex),
+                                    mode => math::render(&f.tex, mode == MathMode::Display).ok(),
+                                })
+                                .ok()
+                                .flatten()
                             })
                             .collect::<Vec<_>>()
                     })
@@ -177,7 +211,7 @@ fn picture(formula: &Formula, window: &Window, cx: &mut App) -> Option<Picture> 
                     for result in results {
                         let request = cache.queue.pop_front().unwrap();
                         views.extend(request.views);
-                        cache.bytes += result.as_ref().map_or(0, |eq| eq.alpha.len());
+                        cache.bytes += result.as_ref().map_or(0, math::Equation::bytes);
                         cache.ready.push_back(Entry {
                             formula: request.formula,
                             equation: result,
@@ -187,7 +221,7 @@ fn picture(formula: &Formula, window: &Window, cx: &mut App) -> Option<Picture> 
                     let mut stale = vec![];
                     while cache.ready.len() > 256 || cache.bytes > 12 * 1024 * 1024 {
                         let old = cache.ready.pop_front().unwrap();
-                        cache.bytes -= old.equation.map_or(0, |eq| eq.alpha.len());
+                        cache.bytes -= old.equation.as_ref().map_or(0, math::Equation::bytes);
                         if let Some((_, pic)) = old.tinted {
                             stale.push(pic.image);
                         }
@@ -212,9 +246,10 @@ fn picture(formula: &Formula, window: &Window, cx: &mut App) -> Option<Picture> 
 }
 
 pub(super) fn editing_equation(
+    row: usize,
     source: &str,
     previous_height: gpui::Pixels,
-    window: &Window,
+    window: &mut Window,
     cx: &mut App,
 ) -> Option<impl IntoElement> {
     let tex = source.trim().strip_prefix("$$")?.strip_suffix("$$")?.trim();
@@ -223,9 +258,21 @@ pub(super) fn editing_equation(
     }
     let formula = Formula {
         tex: tex.to_owned().into(),
-        display: true,
+        mode: MathMode::Editing,
     };
-    if let Some(eq) = picture(&formula, window, cx) {
+    // Retain just a cache key for this block, scoped to its editing session.
+    // Looking up the image again also respects theme changes during an error.
+    let equation = window.with_global_id(("equation-history", row).into(), |id, window| {
+        window.with_element_state::<Option<Formula>, _>(id, |last, window| {
+            if let Some(eq) = picture(&formula, window, cx) {
+                return (Some(eq), Some(formula.clone()));
+            }
+            let last = last.flatten();
+            let fallback = last.as_ref().and_then(|f| picture(f, window, cx));
+            (fallback, last)
+        })
+    });
+    if let Some(eq) = equation {
         return Some(display_picture(eq, true, cx).into_any_element());
     }
     // Keep the next paragraph still between a keystroke and the new raster.
@@ -295,7 +342,11 @@ impl MarkdownPlugin for Math {
         }
         let formula = Formula {
             tex: tex.clone().into(),
-            display: self.is_block() || source.starts_with("$$"),
+            mode: if self.is_block() || source.starts_with("$$") {
+                MathMode::Display
+            } else {
+                MathMode::Inline
+            },
         };
         Some(MarkdownNode::new(self.name().to_owned(), formula).text(source.to_owned()))
     }

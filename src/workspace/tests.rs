@@ -447,6 +447,32 @@ fn markdown_heading_source_tracks_size_and_clicks(cx: &mut gpui::TestAppContext)
 }
 
 #[gpui::test]
+fn markdown_equation_fallback_stays_with_the_edited_block(cx: &mut gpui::TestAppContext) {
+    cx.update(gpui_component::init);
+    cx.update(bind_keys);
+    let mut doc = Document::untitled(crate::document::FileKind::Markdown);
+    let broken = r"\begin{notanenvironment}";
+    assert!(crate::notebook::math::render_editing(broken).is_none());
+    doc.saved = format!("$$x$$\n\n$${broken}$$").into();
+    let (view, cx) = cx.add_window_view(move |w, cx| Workspace::with_document(doc, w, cx));
+    let editor = view.read_with(cx, |w, _| w.editor.clone());
+    cx.run_until_parked();
+    let before = cx.debug_bounds("editing-equation-0").unwrap();
+    cx.update(|_, cx| editor.update(cx, |e, cx| e.set_selected_range(2..3, cx)));
+    cx.simulate_input(broken);
+    cx.run_until_parked();
+    assert_eq!(cx.debug_bounds("editing-equation-0"), Some(before));
+    assert_eq!(
+        editor.read_with(cx, |e, _| e.value().to_string()),
+        format!("$${broken}$$\n\n$${broken}$$")
+    );
+    cx.simulate_keystrokes("down down");
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("editing-equation-2").is_none());
+    assert!(cx.debug_bounds("display-math").is_none());
+}
+
+#[gpui::test]
 fn markdown_equation_preview_follows_edits_below_source(cx: &mut gpui::TestAppContext) {
     cx.update(gpui_component::init);
     cx.update(bind_keys);

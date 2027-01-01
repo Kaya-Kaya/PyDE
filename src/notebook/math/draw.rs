@@ -15,6 +15,14 @@ fn px(em: f64) -> f32 {
 }
 
 pub(super) fn rasterize(list: &DisplayList) -> Result<Equation> {
+    rasterize_items(list, false)
+}
+
+pub(super) fn rasterize_recovered(list: &DisplayList) -> Result<Equation> {
+    rasterize_items(list, true)
+}
+
+fn rasterize_items(list: &DisplayList, mark_errors: bool) -> Result<Equation> {
     let width = (px(list.width).ceil() + 2. * PAD) as u32;
     let height = (px(list.total_height()).ceil() + 2. * PAD) as u32;
     ensure!(
@@ -28,6 +36,8 @@ pub(super) fn rasterize(list: &DisplayList) -> Result<Equation> {
     );
     let mut image = Pixmap::new(width, height).context("Invalid equation dimensions")?;
     let mut paint = Paint::default();
+    let marker = mark_errors
+        .then(|| ratex_types::color::Color::from_hex(super::recovery::ERROR_MARKER).unwrap());
     for item in &list.items {
         let (x, y, color) = match item {
             DisplayItem::GlyphPath { x, y, color, .. }
@@ -35,7 +45,10 @@ pub(super) fn rasterize(list: &DisplayList) -> Result<Equation> {
             | DisplayItem::Rect { x, y, color, .. }
             | DisplayItem::Path { x, y, color, .. } => (px(*x) + PAD, px(*y) + PAD, color),
         };
-        paint.set_color_rgba8(0, 0, 0, (color.a * 255.).round() as u8);
+        // The premultiplied red channel tracks visible error coverage alongside total alpha.
+        let error = marker.as_ref() == Some(color);
+        let red = if error { 255 } else { 0 };
+        paint.set_color_rgba8(red, 0, 0, (color.a * 255.).round() as u8);
         match item {
             DisplayItem::GlyphPath {
                 scale,
@@ -107,11 +120,18 @@ pub(super) fn rasterize(list: &DisplayList) -> Result<Equation> {
             }
         }
     }
+    let pixels = image.pixels();
+    let error_alpha = if mark_errors && pixels.iter().any(|pixel| pixel.red() != 0) {
+        pixels.iter().map(|pixel| pixel.red()).collect()
+    } else {
+        Vec::new()
+    };
     Ok(Equation {
         width,
         height,
         baseline: (px(list.height) + PAD).round() as i32,
-        alpha: image.pixels().iter().map(|pixel| pixel.alpha()).collect(),
+        alpha: pixels.iter().map(|pixel| pixel.alpha()).collect(),
+        error_alpha,
     })
 }
 

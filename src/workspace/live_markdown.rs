@@ -242,7 +242,7 @@ impl Preview {
             let mut caret = None;
             let mut element = if count == 0 {
                 let Some(equation) =
-                    markdown::editing_equation(&source, area.size.height, window, cx)
+                    markdown::editing_equation(row, &source, area.size.height, window, cx)
                 else {
                     continue;
                 };

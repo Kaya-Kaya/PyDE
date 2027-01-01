@@ -1,10 +1,11 @@
 //! Offline notebook math. RaTeX lays out the expression in em units; the
 //! renderer produces a coverage mask that can be reused across themes.
 mod draw;
+mod recovery;
 
 use anyhow::{Result, ensure};
 use ratex_layout::{LayoutOptions, layout, to_display_list, validate_layout};
-use ratex_types::MathStyle;
+use ratex_types::{MathStyle, display_item::DisplayList};
 
 pub(crate) const EM: f32 = 48.;
 
@@ -13,6 +14,13 @@ pub(crate) struct Equation {
     pub height: u32,
     pub baseline: i32,
     pub alpha: Vec<u8>,
+    pub error_alpha: Vec<u8>,
+}
+
+impl Equation {
+    pub(crate) fn bytes(&self) -> usize {
+        self.alpha.len() + self.error_alpha.len()
+    }
 }
 
 pub(crate) fn supported(tex: &str) -> bool {
@@ -20,6 +28,22 @@ pub(crate) fn supported(tex: &str) -> bool {
 }
 
 pub(crate) fn render(tex: &str, display: bool) -> Result<Equation> {
+    draw::rasterize(&display_list(tex, display)?)
+}
+
+/// Only the temporary preview under editable display math may repair source.
+pub(crate) fn render_editing(tex: &str) -> Option<Equation> {
+    if !supported(tex) {
+        return None;
+    }
+    render(tex, true).ok().or_else(|| recovery::recover(tex))
+}
+
+fn render_recovered(tex: &str) -> Result<Equation> {
+    draw::rasterize_recovered(&display_list(tex, true)?)
+}
+
+fn display_list(tex: &str, display: bool) -> Result<DisplayList> {
     ensure!(supported(tex), "Empty or oversized equation");
     let nodes = ratex_parser::parse(tex)?;
     let options = LayoutOptions {
@@ -37,7 +61,7 @@ pub(crate) fn render(tex: &str, display: bool) -> Result<Equation> {
         !list.items.is_empty() && list.items.len() <= 4096,
         "Invalid equation size"
     );
-    draw::rasterize(&list)
+    Ok(list)
 }
 
 #[cfg(test)]
