@@ -32,6 +32,7 @@ pub(super) struct Preview {
     syntax: Rc<RefCell<SyntaxHighlighter>>,
     pub(super) headings: Entity<Rc<Vec<language::Heading>>>,
     pub(super) outline_scroll: gpui::UniformListScrollHandle,
+    pub(super) branches: super::outline::Branches,
     extra: Rc<ExtraRows>,
 }
 
@@ -49,7 +50,13 @@ impl Preview {
     ) -> Self {
         let syntax = Rc::new(RefCell::new(SyntaxHighlighter::new("markdown")));
         let headings = cx.new(|_| Rc::new(Vec::new()));
-        cx.observe(&headings, |_, _, cx| cx.notify()).detach();
+        cx.observe(&headings, |this, headings, cx| {
+            if let Some(preview) = &mut this.markdown {
+                preview.branches.refresh(headings.read(cx));
+                cx.notify();
+            }
+        })
+        .detach();
         let mut line = editor.read(cx).cursor_position().line;
         cx.observe(editor, move |this, editor, cx| {
             let next = editor.read(cx).cursor_position().line;
@@ -73,6 +80,7 @@ impl Preview {
             extra,
             headings,
             outline_scroll: Default::default(),
+            branches: Default::default(),
         }
     }
 

@@ -132,7 +132,8 @@ In Markdown files and editable Markdown cells, **Ctrl+B** toggles bold and
 
 Markdown files show an **Outline** in the right panel. It highlights the
 section containing the caret and updates as you edit. Click a heading to
-jump to it. With a project open, run controls and output remain below the outline.
+jump to it, or click its arrow to collapse or expand its subsections.
+With a project open, run controls and output remain below the outline.
 
 Tree-sitter highlights Markdown source while editing. It recognizes headings, emphasis,
 links, inline code, and Python syntax inside fenced `python` blocks.

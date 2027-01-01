@@ -4,6 +4,33 @@ use gpui::{App, px};
 use lsp_types::{Diagnostic, DiagnosticSeverity};
 
 #[gpui::test]
+fn markdown_outline_collapses_nested_sections_without_moving_caret(cx: &mut gpui::TestAppContext) {
+    cx.update(gpui_component::init);
+    let mut doc = Document::untitled(crate::document::FileKind::Markdown);
+    doc.saved = "# A\n## Part\n### Child\n## Peer\n# B\n## Part\n### Other".into();
+    let (view, cx) = cx.add_window_view(move |w, cx| Workspace::with_document(doc, w, cx));
+    cx.run_until_parked();
+    let toggle = |cx: &mut gpui::VisualTestContext, selector| {
+        let pos = cx.debug_bounds(selector).unwrap().center();
+        cx.simulate_click(pos, Default::default());
+        cx.run_until_parked();
+    };
+    assert!(cx.debug_bounds("outline-toggle-2").is_none());
+    toggle(cx, "outline-toggle-1");
+    assert!(cx.debug_bounds("markdown-heading-2").is_none());
+    assert!(cx.debug_bounds("markdown-heading-3").is_some());
+    assert!(cx.debug_bounds("markdown-heading-6").is_some());
+    toggle(cx, "outline-toggle-0");
+    assert!(cx.debug_bounds("markdown-heading-1").is_none());
+    assert!(cx.debug_bounds("markdown-heading-4").is_some());
+    toggle(cx, "outline-toggle-0");
+    assert!(cx.debug_bounds("markdown-heading-2").is_none());
+    toggle(cx, "outline-toggle-1");
+    assert!(cx.debug_bounds("markdown-heading-2").is_some());
+    assert_eq!(view.read_with(cx, |w, cx| w.editor.read(cx).cursor()), 0);
+}
+
+#[gpui::test]
 fn markdown_outline_navigates_and_tracks_edits(cx: &mut gpui::TestAppContext) {
     cx.update(gpui_component::init);
     cx.update(bind_keys);
