@@ -1,3 +1,4 @@
+mod grep;
 use super::{Tabs, Workspace, palette::Command, typography};
 use crate::workspace::explorer::Preview;
 use crate::{icons::Icon, workspace::FuzzyFind};
@@ -44,6 +45,7 @@ fn files(root: &Path) -> impl Iterator<Item = PathBuf> {
 
 enum Source {
     Files(PathBuf),
+    Grep { root: PathBuf, term: Option<String> },
     Actions(Vec<Command>),
 }
 
@@ -51,6 +53,8 @@ impl Source {
     fn label(&self) -> &'static str {
         match self {
             Self::Files(_) => "Search Files",
+            Self::Grep { term: None, .. } => "Grep",
+            Self::Grep { term: Some(_), .. } => "Filter Results",
             Self::Actions(_) => "Action Palette",
         }
     }
@@ -58,6 +62,7 @@ impl Source {
 
 enum Entry {
     File(PathBuf),
+    Hit(grep::Hit),
     Action(usize),
 }
 
@@ -70,7 +75,7 @@ pub(super) struct Finder {
     search: Nucleo<Entry>,
     highlights: Matcher,
     selected: usize,
-    preview_path: Option<PathBuf>,
+    preview_path: Option<(PathBuf, Option<usize>)>,
     preview: Preview,
     preview_scroll: gpui::ScrollHandle,
     preview_task: gpui::Task<()>,
@@ -79,7 +84,8 @@ pub(super) struct Finder {
     closing: bool,
     pending: bool,
     confirm: bool,
-    _scan: Arc<()>,
+    scan: Arc<()>,
+    transition: Option<(Instant, f32)>,
 }
 
 impl Tabs {
@@ -87,7 +93,10 @@ impl Tabs {
         tabs: WeakEntity<Self>,
         cx: &App,
     ) -> impl IntoElement {
-        let button = |id: &'static str, label: &'static str, icon: Icon, palette: bool| {
+        let button = |id: &'static str,
+                      label: &'static str,
+                      icon: Icon,
+                      open: fn(&mut Tabs, &mut Window, &mut Context<Tabs>)| {
             let tabs = tabs.clone();
             super::super::status_button(id, cx)
                 .debug_selector(move || id.into())
@@ -97,13 +106,7 @@ impl Tabs {
                     window.prevent_default()
                 })
                 .on_click(move |_, window, cx| {
-                    let _ = tabs.update(cx, |tabs, cx| {
-                        if palette {
-                            tabs.toggle_palette(&crate::workspace::ActionPalette, window, cx)
-                        } else {
-                            tabs.toggle_finder(&FuzzyFind, window, cx)
-                        }
-                    });
+                    let _ = tabs.update(cx, |tabs, cx| open(tabs, window, cx));
                 })
                 .child(icon.large())
         };
@@ -111,12 +114,22 @@ impl Tabs {
             .flex()
             .gap_1()
             .items_center()
-            .child(button("fuzzy-find", "Search Files", Icon::FileFind, false))
+            .child(button(
+                "fuzzy-find",
+                "Search Files",
+                Icon::FileFind,
+                |tabs, w, cx| tabs.toggle_finder(&FuzzyFind, w, cx),
+            ))
+            .child(button("grep", "Grep", Icon::Search, |tabs, w, cx| {
+                if let Some(root) = tabs.search_root(cx) {
+                    tabs.show_finder(Source::Grep { root, term: None }, w, cx);
+                }
+            }))
             .child(button(
                 "action-palette",
                 "Action Palette",
                 Icon::ActionPalette,
-                true,
+                |tabs, w, cx| tabs.toggle_palette(&crate::workspace::ActionPalette, w, cx),
             ))
     }
 
@@ -126,7 +139,7 @@ impl Tabs {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.show_finder(None, window, cx);
+        self.show_finder(Source::Actions(Vec::new()), window, cx);
     }
 
     pub(super) fn toggle_finder(
@@ -135,8 +148,13 @@ impl Tabs {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(root) = self
-            .project
+        if let Some(root) = self.search_root(cx) {
+            self.show_finder(Source::Files(root), window, cx);
+        }
+    }
+
+    fn search_root(&self, cx: &App) -> Option<PathBuf> {
+        self.project
             .clone()
             .or_else(|| {
                 self.files
@@ -150,17 +168,14 @@ impl Tabs {
                     .map(Path::to_owned)
             })
             .or_else(|| std::env::current_dir().ok())
-        else {
-            return;
-        };
-        self.show_finder(Some(root), window, cx);
     }
 
-    fn show_finder(&mut self, root: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
+    fn show_finder(&mut self, mut source: Source, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(finder) = &self.finder
             && !finder.read(cx).closing
         {
-            let same = matches!(finder.read(cx).source, Source::Files(_)) == root.is_some();
+            let same =
+                std::mem::discriminant(&finder.read(cx).source) == std::mem::discriminant(&source);
             finder.update(cx, |finder, cx| finder.close(window, cx));
             if same {
                 return;
@@ -169,10 +184,9 @@ impl Tabs {
         }
         self.explorer = None;
         self.show(false, window, cx);
-        let source = match root {
-            Some(root) => Source::Files(root),
-            None => Source::Actions(self.commands(window, cx)),
-        };
+        if let Source::Actions(commands) = &mut source {
+            *commands = self.commands(window, cx);
+        }
         let tabs = cx.weak_entity();
         self.finder = Some(cx.new(|cx| Finder::new(source, tabs, window, cx)));
         cx.notify();
@@ -193,7 +207,7 @@ impl Finder {
         let (wake, updates) = smol::channel::bounded(1);
         let config = match source {
             Source::Files(_) => Config::DEFAULT.match_paths(),
-            Source::Actions(_) => Config::DEFAULT,
+            Source::Actions(_) | Source::Grep { .. } => Config::DEFAULT,
         };
         let search = Nucleo::new(
             config.clone(),
@@ -206,6 +220,7 @@ impl Finder {
         let injector = search.injector();
         let alive = Arc::new(());
         match &source {
+            Source::Grep { .. } => (),
             Source::Actions(commands) => {
                 for (i, command) in commands.iter().enumerate() {
                     injector.push(Entry::Action(i), |_, cols| {
@@ -257,7 +272,13 @@ impl Finder {
             window,
             |this, input, event: &InputEvent, window, cx| match event {
                 InputEvent::Change => {
+                    if matches!(this.source, Source::Grep { term: None, .. }) {
+                        return;
+                    }
                     let query = input.read(cx).value().to_string();
+                    if query == this.query {
+                        return;
+                    }
                     this.search.pattern.reparse(
                         0,
                         &query,
@@ -294,8 +315,55 @@ impl Finder {
             closing: false,
             pending: false,
             confirm: false,
-            _scan: alive,
+            scan: alive,
+            transition: None,
         }
+    }
+
+    fn grep_stage(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Source::Grep { root, term } = &mut self.source else {
+            return;
+        };
+        let value = self.input.read(cx).value().to_string();
+        if forward && value.is_empty() {
+            return;
+        }
+        self.scan = Arc::new(());
+        self.search.restart(true);
+        self.search
+            .pattern
+            .reparse(0, "", CaseMatching::Smart, Normalization::Smart, false);
+        self.query.clear();
+        self.pending = false;
+        self.confirm = false;
+        self.scroll = UniformListScrollHandle::new();
+        let restored = if forward {
+            *term = Some(value.clone());
+            let directory = root.clone();
+            let alive = Arc::downgrade(&self.scan);
+            let injector = self.search.injector();
+            cx.background_executor()
+                .spawn(async move {
+                    grep::scan(&directory, &value, alive, |hit| {
+                        injector.push(Entry::Hit(hit), |entry, cols| {
+                            if let Entry::Hit(hit) = entry {
+                                cols[0] = hit.label.as_str().into();
+                            }
+                        });
+                    });
+                })
+                .detach();
+            String::new()
+        } else {
+            term.take().unwrap_or_default()
+        };
+        self.select(0, cx);
+        self.input.update(cx, |input, cx| {
+            input.set_placeholder(self.source.label(), window, cx);
+            input.set_value(restored, window, cx);
+        });
+        self.transition = Some((Instant::now(), if forward { 1. } else { -1. }));
+        cx.notify();
     }
 
     fn tick(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -323,13 +391,14 @@ impl Finder {
             .snapshot()
             .get_matched_item(self.selected as u32)
             .and_then(|item| match item.data {
-                Entry::File(path) => Some(path),
+                Entry::File(path) => Some((path.clone(), None)),
+                Entry::Hit(hit) => Some(((*hit.path).clone(), Some(hit.row))),
                 Entry::Action(_) => None,
             });
-        if path == self.preview_path.as_ref() {
+        if path == self.preview_path {
             return;
         }
-        self.preview_path = path.cloned();
+        self.preview_path = path;
         self.preview = Default::default();
         self.preview_scroll = gpui::ScrollHandle::new();
         self.preview_task = gpui::Task::ready(());
@@ -340,7 +409,7 @@ impl Finder {
             let (path, result) = cx
                 .background_executor()
                 .spawn(async move {
-                    let result = Preview::load(&path);
+                    let result = Preview::at_line(&path.0, path.1);
                     (path, result)
                 })
                 .await;
@@ -382,6 +451,14 @@ impl Finder {
                     });
                 });
             }
+            (_, Entry::Hit(hit)) => {
+                let path = (*hit.path).clone();
+                let location = (hit.row, hit.column);
+                self.close(window, cx);
+                let _ = self.tabs.update(cx, |tabs, cx| {
+                    tabs.open_file_at(path, Some(location), window, cx)
+                });
+            }
             (_, Entry::File(path)) => {
                 let path = path.clone();
                 self.close(window, cx);
@@ -398,6 +475,7 @@ impl Finder {
             return;
         }
         self.closing = true;
+        self.scan = Arc::new(());
         self.motion = Instant::now();
         let tabs = self.tabs.clone();
         let id = cx.entity_id();
@@ -431,6 +509,11 @@ impl Finder {
         let snapshot = self.search.snapshot();
         let item = snapshot.get_matched_item(index as u32)?;
         let (label, icon, shortcut) = match (&self.source, item.data) {
+            (_, Entry::Hit(hit)) => (
+                hit.label.clone(),
+                Some(Icon::for_file(Some(hit.path.as_path()), cx)),
+                None,
+            ),
             (Source::Files(root), Entry::File(path)) => (
                 path.strip_prefix(root).ok()?.to_string_lossy().into_owned(),
                 Some(Icon::for_file(Some(path), cx)),
@@ -518,7 +601,7 @@ impl Render for Finder {
         let view = cx.entity();
         let gap = px(8.);
         let available = (size.height - bar - font * 4. - px(60.) - gap).max(px(0.));
-        let preview_height = if matches!(self.source, Source::Files(_)) {
+        let preview_height = if !matches!(self.source, Source::Actions(_)) {
             (typography::editor(cx) * 28.).min(available * 0.84)
         } else {
             px(0.)
@@ -544,12 +627,20 @@ impl Render for Finder {
                 .occlude()
                 .overflow_hidden()
         };
+        let slide = self.transition.map_or(0., |(start, dir)| {
+            let t = (start.elapsed().as_secs_f32() / MOTION.as_secs_f32()).min(1.);
+            if t < 1. {
+                window.request_animation_frame();
+            }
+            dir * (1. - t).powi(2)
+        });
+        let term_stage = matches!(self.source, Source::Grep { term: None, .. });
         div()
             .id("file-finder")
             .debug_selector(|| "file-finder".into())
             .absolute()
             .bottom(bar + px(8.) - px(10.) * (1. - progress))
-            .left((size.width - width) / 2.)
+            .left((size.width - width) / 2. + width * 0.15 * slide)
             .w(width)
             .opacity(progress)
             .flex()
@@ -559,7 +650,7 @@ impl Render for Finder {
             .on_mouse_down_out(cx.listener(
                 move |this, event: &gpui::MouseDownEvent, window, cx| {
                     if event.position.y < size.height - bar
-                        || (event.position.x - size.width / 2.).abs() > window.rem_size() * 2.
+                        || (event.position.x - size.width / 2.).abs() > window.rem_size() * 3.
                     {
                         this.close(window, cx);
                     }
@@ -571,17 +662,30 @@ impl Render for Finder {
                     this.close(window, cx);
                 }),
             )
-            .capture_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
-                match event.keystroke.key.as_str() {
-                    "escape" => this.close(window, cx),
-                    "enter" => this.open(this.selected, window, cx),
-                    "up" => this.select(this.selected + 1, cx),
-                    "down" => this.select(this.selected.saturating_sub(1), cx),
-                    _ => return,
-                }
-                cx.stop_propagation();
-                cx.notify();
-            }))
+            .capture_action(cx.listener(
+                |this, _: &gpui_component::input::Backspace, window, cx| {
+                    if matches!(this.source, Source::Grep { term: Some(_), .. })
+                        && this.input.read(cx).value().is_empty()
+                    {
+                        cx.stop_propagation();
+                        this.grep_stage(false, window, cx);
+                    }
+                },
+            ))
+            .capture_key_down(
+                cx.listener(move |this, event: &gpui::KeyDownEvent, window, cx| {
+                    match event.keystroke.key.as_str() {
+                        "escape" => this.close(window, cx),
+                        "enter" if term_stage => this.grep_stage(true, window, cx),
+                        "enter" => this.open(this.selected, window, cx),
+                        "up" => this.select(this.selected + 1, cx),
+                        "down" => this.select(this.selected.saturating_sub(1), cx),
+                        _ => return,
+                    }
+                    cx.stop_propagation();
+                    cx.notify();
+                }),
+            )
             .when(count > 0 && preview_height > px(0.), |d| {
                 d.child(
                     panel()
@@ -625,12 +729,14 @@ impl Render for Finder {
                                         .aria_label(self.source.label()),
                                 ),
                             )
-                            .child(
-                                div()
-                                    .text_size(typography::secondary(cx))
-                                    .text_color(cx.theme().muted_foreground)
-                                    .child(count.to_string()),
-                            ),
+                            .when(!term_stage, |d| {
+                                d.child(
+                                    div()
+                                        .text_size(typography::secondary(cx))
+                                        .text_color(cx.theme().muted_foreground)
+                                        .child(count.to_string()),
+                                )
+                            }),
                     ),
             )
     }

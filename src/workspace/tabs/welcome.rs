@@ -118,6 +118,41 @@ fn recents_keep_files_and_projects_separate() -> anyhow::Result<()> {
     Ok(())
 }
 
+// Soft wrapping can change the visible buffer range after a tab's first
+// layout. Correct the scroll using the measured row rather than a line count.
+fn reveal_match(
+    editor: gpui::Entity<gpui_component::input::EditorState>,
+    row: usize,
+    attempts: u8,
+    window: &mut Window,
+) {
+    window.on_next_frame(move |window, cx| {
+        let done = editor.update(cx, |editor, cx| {
+            let Some(height) = editor.line_height() else {
+                return false;
+            };
+            let viewport = editor.input_bounds();
+            let delta = if let Some(bounds) = editor.row_bounds(row) {
+                viewport.center().y - bounds.top()
+            } else if let Some(visible) = editor.visible_row_range() {
+                let map = editor.display_map();
+                let current = map.buffer_line_to_display_row(visible.start);
+                let target = map.buffer_line_to_display_row(row);
+                viewport.size.height / 2. + height * (current as f32 - target as f32)
+            } else {
+                return false;
+            };
+            let mut offset = editor.scroll_offset();
+            offset.y = (offset.y + delta).min(gpui::px(0.));
+            editor.set_scroll_offset(offset, cx);
+            editor.row_bounds(row).is_some()
+        });
+        if !done && attempts > 1 {
+            reveal_match(editor, row, attempts - 1, window);
+        }
+    });
+}
+
 impl Tabs {
     fn open_terminal(&mut self, shell: &Shell, window: &mut Window, cx: &mut Context<Self>) {
         let page = self.active_page(cx);
@@ -244,6 +279,17 @@ impl Tabs {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.open_file_at(path, None, window, cx);
+    }
+
+    pub(super) fn open_file_at(
+        &mut self,
+        path: PathBuf,
+        location: Option<(usize, usize)>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use gpui_component::RopeExt;
         let page = self.active_page(cx);
         cx.spawn_in(window, async move |this, cx| {
             let result = cx
@@ -251,7 +297,24 @@ impl Tabs {
                 .spawn(async move { Document::open(&path) })
                 .await;
             let _ = this.update_in(cx, |this, window, cx| match result {
-                Ok(doc) => this.open_from_page(page, vec![doc], window, cx),
+                Ok(doc) => {
+                    this.open_from_page(page, vec![doc], window, cx);
+                    if let Some((row, column)) = location {
+                        let editor = this.files[this.active].workspace.read(cx).editor.clone();
+                        let row = editor.update(cx, |editor, cx| {
+                            let text = editor.text();
+                            let row = row.min(text.lines_len().saturating_sub(1));
+                            let line = text.slice_line(row).to_string();
+                            let offset =
+                                text.line_start_offset(row) + line.floor_char_boundary(column);
+                            let position = text.offset_to_position(offset);
+                            editor.unfold_at(position, cx);
+                            editor.set_cursor_position(position, window, cx);
+                            row
+                        });
+                        reveal_match(editor, row, 4, window);
+                    }
+                }
                 Err(err) => Self::welcome_error(err, window, cx),
             });
         })

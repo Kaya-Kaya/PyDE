@@ -65,7 +65,11 @@ impl Preview {
     }
 
     pub(super) fn load(path: &Path) -> Self {
-        let text = match preview(path) {
+        Self::at_line(path, None)
+    }
+
+    pub(super) fn at_line(path: &Path, row: Option<usize>) -> Self {
+        let text = match preview(path, row) {
             Ok(text) if text.is_empty() => return Self::plain("Empty file"),
             Ok(text) => text,
             Err(err) => return Self::plain(err.to_string()),
@@ -95,13 +99,18 @@ impl Preview {
     }
 }
 
-fn preview(path: &Path) -> anyhow::Result<String> {
+fn preview(path: &Path, row: Option<usize>) -> anyhow::Result<String> {
+    use std::io::{BufRead, BufReader};
     const LIMIT: usize = 64 * 1024;
     anyhow::ensure!(path.is_file(), "Not a regular file");
     let mut bytes = Vec::new();
-    fs::File::open(path)?
-        .take((LIMIT + 1) as u64)
-        .read_to_end(&mut bytes)?;
+    let mut file = BufReader::new(fs::File::open(path)?);
+    for _ in 0..row.unwrap_or(0).saturating_sub(4) {
+        if file.skip_until(b'\n')? == 0 {
+            break;
+        }
+    }
+    file.take((LIMIT + 1) as u64).read_to_end(&mut bytes)?;
     let truncated = bytes.len() > LIMIT;
     bytes.truncate(LIMIT);
     anyhow::ensure!(!bytes.contains(&0), "Binary file — no text preview");
