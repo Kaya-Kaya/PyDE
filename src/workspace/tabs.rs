@@ -947,6 +947,19 @@ impl Tabs {
     ) -> impl IntoElement {
         let colors = cx.theme();
         let hover = colors.accent;
+        // Docked tabs share the window tint. Floating tabs need their own
+        // surface over the editor, including during live transparency previews.
+        let background = if self.pinned {
+            crate::theme::panel_background(cx, colors.popover)
+        } else {
+            let opacity = colors
+                .tokens
+                .background
+                .background
+                .as_solid()
+                .map_or(1., |c| c.a);
+            colors.popover.opacity(opacity)
+        };
         let toggle_label = if self.pinned {
             "Show sidebar on hover"
         } else {
@@ -984,7 +997,7 @@ impl Tabs {
                 .occlude()
                 .rounded_lg()
                 .shadow_lg()
-                .bg(colors.popover)
+                .bg(background)
                 .text_color(colors.popover_foreground)
                 .border_1()
                 .border_color(colors.border)
