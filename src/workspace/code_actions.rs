@@ -74,6 +74,7 @@ impl Menu {
             }
             menu = menu.child(row);
         }
+        let controls = cx.entity();
         deferred(
             canvas(
                 move |_, window, cx| {
@@ -82,8 +83,13 @@ impl Menu {
                     let top = caret.y + geometry.scroll_offset().y;
                     let below = top + geometry.line_height() + px(4.);
                     let room = window.bounds().size;
-                    let above = top - px(8.);
-                    let remaining = room.height - below - px(4.);
+                    let area = controls.read(cx).overlay_area(
+                        geometry.input_bounds(),
+                        top,
+                        top + geometry.line_height(),
+                    )?;
+                    let above = top - area.top() - px(8.);
+                    let remaining = area.bottom() - below - px(4.);
                     let mut popup = menu
                         .max_w((room.width - px(8.)).min(font * 44.))
                         .max_h(above.max(remaining).min(font * 22.))
@@ -191,6 +197,7 @@ impl PythonEditor {
         } else {
             Pixels::ZERO
         };
+        let controls = cx.entity();
         Some(deferred(
             canvas(
                 move |_, window, cx| {
@@ -198,11 +205,11 @@ impl PythonEditor {
                     let line = state.row_bounds(row)?;
                     let height = state.line_height()?;
                     let origin = point(line.left() - inset, line.top());
-                    if origin.y < state.input_bounds().top()
-                        || origin.y + height > state.input_bounds().bottom()
-                    {
-                        return None;
-                    }
+                    controls.read(cx).overlay_area(
+                        state.input_bounds(),
+                        origin.y,
+                        origin.y + height,
+                    )?;
                     let target = editor.clone();
                     let mut button = div()
                         .id("code-actions")

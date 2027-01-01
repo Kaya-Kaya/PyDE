@@ -310,6 +310,7 @@ impl Menu {
         .track_scroll(&self.scroll)
         .w_full();
         let outside = cx.listener(|this, _, _, cx| this.close_completion(cx));
+        let controls = cx.entity();
         deferred(
             canvas(
                 move |_, window, cx| {
@@ -320,8 +321,13 @@ impl Menu {
                     let gap = px(4.);
                     let below = top + geometry.line_height() + gap;
                     let room = window.bounds().size;
-                    let above = top - gap * 2.;
-                    let remaining = room.height - below - gap;
+                    let area = controls.read(cx).overlay_area(
+                        geometry.input_bounds(),
+                        top,
+                        top + geometry.line_height(),
+                    )?;
+                    let above = top - area.top() - gap * 2.;
+                    let remaining = area.bottom() - below - gap;
                     let height = above.max(remaining).max(row_height);
                     let width = state
                         .lsp()
@@ -382,6 +388,9 @@ impl Menu {
                     } else {
                         below
                     };
+                    if y < area.top() || y + extent.height > area.bottom() {
+                        return None;
+                    }
                     popup.prepaint_at(point(x, y), window, cx);
                     Some(popup)
                 },

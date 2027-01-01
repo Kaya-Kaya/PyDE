@@ -16,6 +16,7 @@ use std::rc::Rc;
 
 pub(super) struct PythonEditor {
     pub(super) editor: Entity<EditorState>,
+    notebook_scroll: Option<gpui::ListState>,
     pub(super) client: Option<Ty>,
     pub(super) cell: Option<Rc<CellProvider>>,
     pub(super) actions: Rc<Actions>,
@@ -29,7 +30,33 @@ pub(super) struct PythonEditor {
 }
 
 impl PythonEditor {
-    pub(super) fn new(editor: &Entity<EditorState>, window: &Window, cx: &mut App) -> Entity<Self> {
+    // Deferred overlays escape the list's clip. Resolve the current viewport
+    // during prepaint, after scrolling and toolbar layout have settled.
+    pub(super) fn overlay_area(
+        &self,
+        input: gpui::Bounds<gpui::Pixels>,
+        top: gpui::Pixels,
+        bottom: gpui::Pixels,
+    ) -> Option<gpui::Bounds<gpui::Pixels>> {
+        let mut area = input;
+        if let Some(scroll) = &self.notebook_scroll {
+            let viewport = scroll.viewport_bounds();
+            area.origin.y = viewport.top();
+            area.size.height = viewport.size.height;
+        }
+        (top >= area.top()
+            && bottom <= area.bottom()
+            && top >= input.top()
+            && bottom <= input.bottom())
+        .then_some(area)
+    }
+
+    pub(super) fn new(
+        editor: &Entity<EditorState>,
+        notebook_scroll: Option<gpui::ListState>,
+        window: &Window,
+        cx: &mut App,
+    ) -> Entity<Self> {
         cx.new(|cx| {
             Self::track_snippets(editor, window, cx);
             Self::track_hover(editor, cx);
@@ -62,6 +89,7 @@ impl PythonEditor {
             .detach();
             Self {
                 editor: editor.clone(),
+                notebook_scroll,
                 client: None,
                 cell: None,
                 actions: Default::default(),
@@ -191,7 +219,7 @@ impl Render for PythonEditor {
                 (self.completion.is_none()
                     && self.action_menu.is_none()
                     && !self.signature.label.is_empty())
-                .then(|| self.signature_popup()),
+                .then(|| self.signature_popup(cx)),
             )
             .children(
                 self.hover

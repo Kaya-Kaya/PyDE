@@ -140,20 +140,41 @@ fn notebook_code_actions_use_the_python_menu_and_edit_only_the_target_cell(
     let controls = view.read_with(cx, |w, cx| {
         w.notebook.as_ref().unwrap().read(cx).cell_controls(1)
     });
-    let source = "import os\nprint(first)";
+    let body = "print(first)\n".repeat(100);
+    let source = format!("import os\n{body}");
     cx.update(|window, cx| {
         controls.update(cx, |controls, cx| {
             controls.editor.update(cx, |editor, cx| {
-                editor.set_value(source, window, cx);
+                editor.set_value(source.clone(), window, cx);
                 editor.set_selected_range(2..2, cx);
             });
-            controls.set_actions(crate::language::Actions::with_test_fix(source.into()), cx);
+            controls.set_actions(
+                crate::language::Actions::with_test_fix(source.as_str().into()),
+                cx,
+            );
         })
     });
     cx.run_until_parked();
     let bulb = cx.debug_bounds("code-actions").unwrap().center();
     cx.simulate_click(bulb, Default::default());
     cx.run_until_parked();
+    assert!(cx.debug_bounds("action-menu").is_some());
+    // Scroll the action's source line behind the notebook toolbar while the
+    // cell is still rendered, then bring it back into view.
+    let scroll = view.read_with(cx, |w, cx| {
+        w.notebook.as_ref().unwrap().read(cx).scroll.clone()
+    });
+    let distance = bulb.y - scroll.viewport_bounds().top() + px(6.);
+    let move_by = |cx: &mut gpui::VisualTestContext, delta| {
+        scroll.scroll_by(delta);
+        view.update(cx, |_, cx| cx.notify());
+        cx.run_until_parked();
+    };
+    move_by(cx, distance);
+    assert!(cx.debug_bounds("code-actions").is_none());
+    assert!(cx.debug_bounds("action-menu").is_none());
+    move_by(cx, -distance);
+    assert!(cx.debug_bounds("code-actions").is_some());
     assert!(cx.debug_bounds("action-menu").is_some());
     cx.simulate_keystrokes("escape");
     cx.run_until_parked();
@@ -170,10 +191,7 @@ fn notebook_code_actions_use_the_python_menu_and_edit_only_the_target_cell(
     view.read_with(cx, |w, cx| {
         let book = w.notebook.as_ref().unwrap().read(cx);
         assert_eq!(book.cell_editor(0).read(cx).value().as_ref(), "first = 42");
-        assert_eq!(
-            book.cell_editor(1).read(cx).value().as_ref(),
-            "print(first)"
-        );
+        assert_eq!(book.cell_editor(1).read(cx).value().as_ref(), body.as_str());
     });
 }
 

@@ -148,7 +148,7 @@ impl Workspace {
                     document.saved.to_string()
                 })
         });
-        let python_editor = python.then(|| PythonEditor::new(&editor, window, cx));
+        let python_editor = python.then(|| PythonEditor::new(&editor, None, window, cx));
         let (problem_highlight, hint_fades, breakpoints) = editor.update(cx, |editor, cx| {
             if let Some(controls) = &python_editor {
                 editor.set_highlighter_factory(crate::language::python_highlighter(), cx);

@@ -38,9 +38,10 @@ impl Cell {
     fn source(&self, cx: &App) -> String {
         self.editor.read(cx).text().to_string()
     }
-    fn configure(&mut self, window: &Window, cx: &mut Context<Notebook>) {
+    fn configure(&mut self, scroll: &ListState, window: &Window, cx: &mut Context<Notebook>) {
         let python = self.code();
-        self.controls = python.then(|| super::PythonEditor::new(&self.editor, window, cx));
+        self.controls = python
+            .then(|| super::PythonEditor::new(&self.editor, Some(scroll.clone()), window, cx));
         self.editor.update(cx, |e, cx| {
             *e.lsp_mut() = Default::default();
             e.set_highlighter(if python { "python" } else { "text" }, cx);
@@ -51,7 +52,12 @@ impl Cell {
             }
         });
     }
-    fn new(data: Value, window: &mut Window, cx: &mut Context<Notebook>) -> Self {
+    fn new(
+        data: Value,
+        scroll: &ListState,
+        window: &mut Window,
+        cx: &mut Context<Notebook>,
+    ) -> Self {
         let size = cx.global::<crate::settings::Settings>().tab_size();
         let editor = cx.new(|cx| {
             EditorState::new(window, cx)
@@ -106,7 +112,7 @@ impl Cell {
             controls: None,
             outputs: None,
         };
-        cell.configure(window, cx);
+        cell.configure(scroll, window, cx);
         cell
     }
 }
@@ -158,15 +164,15 @@ impl Notebook {
         let owner = cx.weak_entity();
         let book = cx.new(|cx| {
             let completions = Rc::new(execution::Completions::default());
-            let cells: Vec<_> = data
-                .into_iter()
-                .map(|data| Cell::new(data, window, cx))
-                .collect();
             let focus = cx.focus_handle();
             // Keep the trailing insertion bar as its own list item. Register
             // editor focus so scrolling away never drops keyboard input.
             let scroll =
                 ListState::new(1, gpui::ListAlignment::Top, typography::interface(cx) * 8.);
+            let cells: Vec<_> = data
+                .into_iter()
+                .map(|data| Cell::new(data, &scroll, window, cx))
+                .collect();
             scroll.splice_focusable(
                 0..0,
                 cells.iter().map(|cell| Some(cell.editor.focus_handle(cx))),

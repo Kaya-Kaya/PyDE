@@ -90,6 +90,7 @@ impl HoverPopup {
         cx: &Context<PythonEditor>,
     ) -> impl IntoElement {
         let workspace = cx.weak_entity();
+        let controls = cx.entity();
         let close = workspace.clone();
         let range = self.range.clone();
         let markdown = self.markdown.clone();
@@ -99,8 +100,13 @@ impl HoverPopup {
                     let state = editor.read(cx);
                     let anchor = state.range_to_bounds(&range)?;
                     let room = window.bounds().size;
-                    let above = anchor.top();
-                    let below = room.height - anchor.bottom();
+                    let area = controls.read(cx).overlay_area(
+                        state.input_bounds(),
+                        anchor.top(),
+                        anchor.bottom(),
+                    )?;
+                    let above = anchor.top() - area.top();
+                    let below = area.bottom() - anchor.bottom();
                     let max_height =
                         (above.max(below) - px(8.)).clamp(px(0.), window.rem_size() * 20.);
                     let (header, docs) = match markdown.split_once("\n```\n---\n") {

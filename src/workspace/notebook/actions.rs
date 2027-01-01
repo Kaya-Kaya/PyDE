@@ -100,7 +100,7 @@ impl Notebook {
         cx: &mut Context<Self>,
     ) {
         let index = index.min(self.cells.len());
-        let cell = Cell::new(self.format.cell(kind), window, cx);
+        let cell = Cell::new(self.format.cell(kind), &self.scroll, window, cx);
         self.scroll
             .splice_focusable(index..index, [Some(cell.editor.focus_handle(cx))]);
         self.cells.insert(index, cell);
@@ -146,7 +146,7 @@ impl Notebook {
             cell.outputs = None;
             cell.display_ids.clear();
         }
-        cell.configure(window, cx);
+        cell.configure(&self.scroll, window, cx);
         self.structure_changed(cx);
         self.modified = true;
         self.select(index, false, window, cx);
