@@ -11,8 +11,9 @@ anything outside that scope, including substituting a different design change.
 
 ## Source control
 
-The agent manages source control using Jujutsu (`jj`) with the colocated Git
-backend. Inspect `jj status`, `jj diff`, and `jj log` before making changes.
+The agent uses Jujutsu (`jj`) exclusively for source control. Never invoke
+`git` directly. Use `jj git` only when Git interoperability is required.
+Inspect `jj status`, `jj diff`, and `jj log` before making changes.
 Preserve the user's work and exclude unrelated changes and secrets.
 
 Commit verified work locally without asking for approval. Keep each logical
