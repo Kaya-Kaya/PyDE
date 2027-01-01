@@ -63,7 +63,8 @@ Paths inside the project are relative. `.pyde/.gitignore` excludes
 get independent IDs with the previous pin order. The last creation location
 is stored in `recents.json`. Run and Debug use the project directory as their
 working directory.
-New Tab shows the ten most recent files and projects separately, stored
+New Tab shows six recent files and six recent projects by default. Set **Recent entries per list**
+under **Settings → Appearance → New Tab** to show 1–10. Pyde keeps the last ten of each
 in `recents.json` beside the settings file.
 
 Click the file tree at the bottom left to open the floating file explorer. The

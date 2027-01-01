@@ -258,11 +258,16 @@ impl Tabs {
 
     fn recent_list(&self, projects: bool, cx: &Context<Self>) -> impl IntoElement {
         let history = self.history.borrow();
+        let limit = cx
+            .global::<crate::settings::Settings>()
+            .new_tab
+            .recent_limit;
         let (title, items, empty) = if projects {
             ("Recent Projects", &history.projects, "No recent projects")
         } else {
             ("Recent Files", &history.files, "No recent files")
         };
+        let items = &items[..items.len().min(limit)];
         let colors = cx.theme();
         let hover = colors.accent;
         div()
@@ -371,6 +376,7 @@ impl Tabs {
         let font = typography::interface(cx);
         let colors = cx.theme();
         let hover = colors.accent;
+        let button_background = crate::theme::panel_background(cx, colors.muted);
         let available = (room - colors.font_size * 2.).min(font * 48.);
         let visibility = &cx.global::<crate::settings::Settings>().new_tab;
         let mut files = [
@@ -420,6 +426,7 @@ impl Tabs {
                     .rounded_lg()
                     .border_1()
                     .border_color(colors.border)
+                    .bg(button_background)
                     .hover(move |b| b.bg(hover))
                     .when(creating, |d| {
                         d.tooltip(move |window, cx| Tooltip::new(label).build(window, cx))
@@ -458,6 +465,7 @@ impl Tabs {
                     .rounded_lg()
                     .border_1()
                     .border_color(colors.border)
+                    .bg(button_background)
                     .hover(move |b| b.bg(hover))
                     .child(shell.icon().at(15.).text_color(colors.primary))
                     .child(shell.name.clone())

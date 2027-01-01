@@ -106,6 +106,8 @@ pub(super) struct SettingsView {
     pub(super) transparency: Entity<gpui_component::slider::SliderState>,
     pub(super) radius: Entity<gpui_component::slider::SliderState>,
     pub(super) slider_input: Entity<InputState>,
+    pub(super) number_input: Entity<InputState>,
+    pub(super) editing_number: Option<super::number_box::NumberBox>,
     pub(super) editing_slider: Option<Entity<gpui_component::slider::SliderState>>,
     pub(super) path: Option<std::path::PathBuf>,
     pub(super) error: Option<String>,
@@ -133,6 +135,7 @@ impl SettingsView {
         }
         self.path = if self.local { path } else { Settings::path() };
         self.editing_slider = None;
+        self.editing_number = None;
         self.recording = None;
         let settings = Self::values(self.local, cx);
         let width = settings.tab_size().to_string();
@@ -202,6 +205,8 @@ impl SettingsView {
             width: Self::width_input(window, cx, &initial),
             fonts: super::fonts::FontControls::new(window, cx, &initial),
             slider_input: Self::new_slider_input(window, cx),
+            number_input: Self::new_number_input(window, cx),
+            editing_number: None,
             editing_slider: None,
             transparency: Self::background_slider(
                 window,

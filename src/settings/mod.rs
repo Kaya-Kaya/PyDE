@@ -2,6 +2,7 @@ mod appearance;
 mod editor;
 mod fonts;
 mod new_tab;
+mod number_box;
 mod shortcuts;
 mod window;
 
@@ -330,6 +331,12 @@ impl Settings {
             "tab_size",
             self.tab_size() as i64
         );
+        if self.new_tab.recent_limit != old.new_tab.recent_limit {
+            changes.push((
+                vec!["appearance".into(), "new_tab".into(), "recent_limit".into()],
+                Some(Value::Integer(self.new_tab.recent_limit as i64)),
+            ));
+        }
         for (key, value) in self.new_tab.changes(&old.new_tab) {
             changes.push((
                 vec!["appearance".into(), "new_tab".into(), key],

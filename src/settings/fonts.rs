@@ -1,4 +1,4 @@
-use super::{Settings, window::SettingsView};
+use super::{Settings, number_box::NumberBox, window::SettingsView};
 use gpui::{
     App, AppContext, Context, Entity, IntoElement, ParentElement, SharedString, Styled, Window,
     div, px,
@@ -90,9 +90,7 @@ impl SearchableListItem for FontOption {
 type Picker = Entity<SelectState<SearchableVec<FontOption>>>;
 pub(super) struct FontControls {
     editor: Picker,
-    editor_size: Picker,
     interface: Picker,
-    interface_size: Picker,
 }
 
 const DEFAULT: &str = "Default";
@@ -160,7 +158,6 @@ impl FontControls {
             .detach();
             state
         };
-        let sizes = |range: Sizes| (range.0..=range.1).map(|n| n.to_string()).collect();
         Self {
             editor: picker(
                 families.clone(),
@@ -174,23 +171,17 @@ impl FontControls {
                 Some(interface_default),
                 |s, v| s.interface_font = (v != DEFAULT).then(|| v.to_owned()),
             ),
-            editor_size: picker(
-                sizes(EDITOR_SIZES),
-                &settings.editor_font_size.to_string(),
-                None,
-                |s, v| s.editor_font_size = v.parse().unwrap(),
-            ),
-            interface_size: picker(
-                sizes(INTERFACE_SIZES),
-                &settings.interface_font_size.to_string(),
-                None,
-                |s, v| s.interface_font_size = v.parse().unwrap(),
-            ),
         }
     }
+}
 
-    pub(super) fn render(&self, cx: &App) -> impl IntoElement {
-        let row = |label: &'static str, family: &Picker, size: &Picker| {
+impl SettingsView {
+    pub(super) fn font_controls(
+        &self,
+        settings: &Settings,
+        cx: &Context<Self>,
+    ) -> impl IntoElement {
+        let row = |label: &'static str, family: &Picker, size: NumberBox| {
             div()
                 .flex()
                 .items_center()
@@ -206,15 +197,7 @@ impl FontControls {
                             .accessibility_label(label),
                     ),
                 )
-                .child(
-                    div().w(cx.theme().font_size * 4.).flex_shrink_0().child(
-                        Select::new(size)
-                            .small()
-                            .w_full()
-                            .menu_max_h(px(156.))
-                            .accessibility_label(format!("{label} size")),
-                    ),
-                )
+                .child(self.number_box(size, cx))
                 .child("px")
         };
         div()
@@ -227,8 +210,28 @@ impl FontControls {
             .pt_2()
             .border_t_1()
             .border_color(cx.theme().border)
-            .child(row("Editor font", &self.editor, &self.editor_size))
-            .child(row("Interface font", &self.interface, &self.interface_size))
+            .child(row(
+                "Editor font",
+                &self.fonts.editor,
+                NumberBox {
+                    label: "Editor font size",
+                    min: EDITOR_SIZES.0,
+                    max: EDITOR_SIZES.1,
+                    value: settings.editor_font_size,
+                    set: |s, n| s.editor_font_size = n,
+                },
+            ))
+            .child(row(
+                "Interface font",
+                &self.fonts.interface,
+                NumberBox {
+                    label: "Interface font size",
+                    min: INTERFACE_SIZES.0,
+                    max: INTERFACE_SIZES.1,
+                    value: settings.interface_font_size,
+                    set: |s, n| s.interface_font_size = n,
+                },
+            ))
     }
 }
 
@@ -251,13 +254,8 @@ fn font_changes_survive_palette_changes_and_reload(cx: &mut gpui::TestAppContext
         view.path = Some(file);
         view
     });
-    let (editor, interface, size, ui_size) = view.read_with(cx, |v, _| {
-        (
-            v.fonts.editor.clone(),
-            v.fonts.interface.clone(),
-            v.fonts.editor_size.clone(),
-            v.fonts.interface_size.clone(),
-        )
+    let (editor, interface) = view.read_with(cx, |v, _| {
+        (v.fonts.editor.clone(), v.fonts.interface.clone())
     });
     let mut choose = |picker: &Picker, value: &str| {
         cx.update(|_, cx| {
@@ -270,8 +268,38 @@ fn font_changes_survive_palette_changes_and_reload(cx: &mut gpui::TestAppContext
     };
     choose(&editor, "Test Mono");
     choose(&interface, "Test Sans");
-    choose(&size, "19");
-    choose(&ui_size, "16");
+    cx.run_until_parked();
+    for (label, value) in [("Editor font size", "19"), ("Interface font size", "16")] {
+        let viewport = cx.debug_bounds("appearance-scroll").unwrap();
+        let center = cx.debug_bounds(label).unwrap().center();
+        cx.simulate_event(gpui::ScrollEvent {
+            position: viewport.center(),
+            delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), viewport.center().y - center.y)),
+            ..Default::default()
+        });
+        cx.run_until_parked();
+        let position = cx.debug_bounds(label).unwrap().center();
+        cx.simulate_event(gpui::MouseDownEvent {
+            position,
+            button: gpui::MouseButton::Left,
+            click_count: 2,
+            ..Default::default()
+        });
+        cx.simulate_event(gpui::MouseUpEvent {
+            position,
+            button: gpui::MouseButton::Left,
+            click_count: 2,
+            ..Default::default()
+        });
+        cx.run_until_parked();
+        assert!(
+            view.read_with(cx, |v, _| v.editing_number.is_some()),
+            "{label} {position:?} {viewport:?}"
+        );
+        cx.simulate_input(value);
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+    }
     cx.update(|_, cx| {
         view.update(cx, |v, cx| {
             v.change(cx, |s| {

@@ -11,8 +11,11 @@ use gpui_component::{ActiveTheme, Sizable, checkbox::Checkbox};
 use std::collections::BTreeMap;
 use toml::{Table, Value};
 
+const MAX_RECENTS: usize = 10;
+
 #[derive(Clone, PartialEq)]
 pub(crate) struct Visibility {
+    pub recent_limit: usize,
     visible: BTreeMap<String, bool>,
     pub(super) order: BTreeMap<String, Vec<String>>,
 }
@@ -23,7 +26,9 @@ impl Visibility {
         for source in [&*DEFAULTS, user] {
             if let Some(items) = get(source, &["appearance", "new_tab"]).and_then(Value::as_table) {
                 for (key, value) in items {
-                    if let Some(visible) = value.as_bool() {
+                    if key != "recent_limit"
+                        && let Some(visible) = value.as_bool()
+                    {
                         values.insert(key.clone(), visible);
                     }
                 }
@@ -36,6 +41,14 @@ impl Visibility {
             .filter_map(|(key, value)| Some((key.clone(), value.clone().try_into().ok()?)))
             .collect();
         Self {
+            recent_limit: get(user, &["appearance", "new_tab", "recent_limit"])
+                .and_then(Value::as_integer)
+                .unwrap_or_else(|| {
+                    DEFAULTS["appearance"]["new_tab"]["recent_limit"]
+                        .as_integer()
+                        .unwrap()
+                })
+                .clamp(1, MAX_RECENTS as i64) as usize,
             visible: values,
             order,
         }
@@ -220,6 +233,25 @@ impl SettingsView {
                     .bg(cx.theme().muted)
                     .overflow_hidden()
                     .child(rows),
+            )
+            .child(
+                div()
+                    .mt_2()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .child(div().flex_1().child("Recent entries per list"))
+                    .children(self.reset("appearance.new_tab.recent_limit", cx))
+                    .child(self.number_box(
+                        super::number_box::NumberBox {
+                            label: "Recent entries per list",
+                            min: 1,
+                            max: MAX_RECENTS as u8,
+                            value: visibility.recent_limit as u8,
+                            set: |s, n| s.new_tab.recent_limit = usize::from(n),
+                        },
+                        cx,
+                    )),
             )
     }
 

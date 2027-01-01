@@ -478,7 +478,7 @@ impl SettingsView {
                     .children(self.reset("appearance.theme", cx)),
             )
             .child(cards)
-            .child(self.fonts.render(cx))
+            .child(self.font_controls(&settings, cx))
             .child(self.background_controls(cx))
             .child(self.new_tab_controls(&settings, cx))
             .when(self.local, |panel| {

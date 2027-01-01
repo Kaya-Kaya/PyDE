@@ -11,6 +11,7 @@ blur = true
 blur_radius = 20
 
 [appearance.new_tab]
+recent_limit = 6
 python = true
 notebook = true
 text = true
