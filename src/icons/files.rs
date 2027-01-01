@@ -43,6 +43,6 @@ impl Icon {
             "mp4" | "mov" | "webm" | "mkv" => (Self::Video, theme.magenta),
             _ => (Self::File, theme.muted_foreground),
         };
-        icon.at(14.).text_color(color)
+        icon.normal().text_color(color)
     }
 }

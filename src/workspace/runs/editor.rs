@@ -393,7 +393,7 @@ impl Render for Form {
                                     .items_center()
                                     .gap_2()
                                     .py_2()
-                                    .child(Icon::disclosure(self.advanced).at(12.))
+                                    .child(Icon::disclosure(self.advanced).compact())
                                     .child("Advanced")
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.advanced = !this.advanced;

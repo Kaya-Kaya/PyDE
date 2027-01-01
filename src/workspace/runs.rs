@@ -37,7 +37,7 @@ pub(super) fn selector(profiles: &Entity<Profiles>, cx: &Context<Workspace>) -> 
                 .gap_1()
                 .text_size(font)
                 .child(div().max_w(font * 8.).truncate().child(active))
-                .child(Icon::Down.at(11.)),
+                .child(Icon::Down.small()),
         )
         .dropdown_menu_with_anchor(gpui::Anchor::TopRight, move |mut menu, _, cx| {
             let state = profiles.read(cx);
@@ -59,7 +59,11 @@ pub(super) fn selector(profiles: &Entity<Profiles>, cx: &Context<Workspace>) -> 
                             .items_center()
                             .gap_2()
                             .text_size(typography::interface(cx))
-                            .child(Icon::Check.at(12.).when(!selected, |icon| icon.invisible()))
+                            .child(
+                                Icon::Check
+                                    .compact()
+                                    .when(!selected, |icon| icon.invisible()),
+                            )
                             .child(div().min_w_0().truncate().child(label.clone()))
                     })
                     .accessibility_label(title)

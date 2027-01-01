@@ -1,5 +1,5 @@
 //! Shared Symbols Nerd Font glyphs. Run `python3 assets/build_icons.py` after additions.
-use gpui::{App, ParentElement, Styled, div, px};
+use gpui::{App, ParentElement, Styled, div, rems};
 mod files;
 mod search;
 pub(crate) use search::SearchAssets;
@@ -157,26 +157,51 @@ impl Icon {
         }
     }
 
-    pub fn at(self, size: f32) -> gpui::Div {
+    pub fn dot(self) -> gpui::Div {
+        self.scaled(0.5)
+    }
+    pub fn small(self) -> gpui::Div {
+        self.scaled(0.75)
+    }
+    pub fn compact(self) -> gpui::Div {
+        self.scaled(0.875)
+    }
+    pub fn normal(self) -> gpui::Div {
+        self.scaled(1.)
+    }
+    pub fn medium(self) -> gpui::Div {
+        self.scaled(1.0625)
+    }
+    pub fn large(self) -> gpui::Div {
+        self.scaled(1.25)
+    }
+    pub fn display(self) -> gpui::Div {
+        self.scaled(1.625)
+    }
+
+    // The root rem follows typography::component_base. Scale the glyph and
+    // its line box together so changes apply even in nested text styles.
+    fn scaled(self, factor: f32) -> gpui::Div {
+        let size = factor * 0.875;
         div()
             .flex_shrink_0()
             .font_family(FAMILY)
             .font_weight(gpui::FontWeight::NORMAL)
-            .text_size(px(size))
-            .line_height(px(size + 2.))
-            .w(px(size + 2.))
+            .text_size(rems(size))
+            .line_height(rems(size + 0.125))
+            .w(rems(size + 0.125))
             .text_center()
             .child(self.glyph())
     }
 
-    pub fn paint(
+    pub fn paint_marker(
         self,
         center: gpui::Point<gpui::Pixels>,
-        size: gpui::Pixels,
         color: gpui::Hsla,
         window: &mut gpui::Window,
         cx: &mut App,
     ) {
+        let size = crate::workspace::typography::interface(cx) * 0.75;
         let glyph = self.glyph();
         let mut run = window.text_style().to_run(glyph.len());
         run.font = gpui::font(FAMILY);

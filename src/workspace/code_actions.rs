@@ -209,7 +209,7 @@ impl Workspace {
                         .w(WIDTH)
                         .h(height)
                         .text_color(cx.theme().yellow)
-                        .child(Icon::Lightbulb.at(14.).w(WIDTH))
+                        .child(Icon::Lightbulb.normal().w(WIDTH))
                         .tooltip(|window, cx| Tooltip::new("Code Actions").build(window, cx))
                         .on_mouse_down(gpui::MouseButton::Left, |_, window, cx| {
                             window.prevent_default();

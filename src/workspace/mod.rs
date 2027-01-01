@@ -685,7 +685,7 @@ fn window_frame(cx: &App) -> gpui::Div {
 }
 
 fn status_button_height(cx: &App) -> Pixels {
-    (typography::interface(cx) * 1.5).max(px(17.)) + cx.theme().font_size * 0.25
+    typography::interface(cx) * 1.5 + cx.theme().font_size * 0.25
 }
 
 fn status_button(id: &'static str, cx: &App) -> gpui::Stateful<gpui::Div> {

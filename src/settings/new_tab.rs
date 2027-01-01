@@ -335,7 +335,7 @@ impl SettingsView {
                                 preview
                             }
                         })
-                        .child(Icon::DragHandle.at(12.)),
+                        .child(Icon::DragHandle.compact()),
                 )
                 .child(
                     div()
@@ -351,7 +351,7 @@ impl SettingsView {
                                     "{} {key}",
                                     if expanded { "Collapse" } else { "Expand" }
                                 ))
-                                .child(Icon::disclosure(expanded).at(12.))
+                                .child(Icon::disclosure(expanded).compact())
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     if !this.collapsed_new_tab_groups.remove(key) {
                                         this.collapsed_new_tab_groups.insert(key);

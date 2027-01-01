@@ -63,7 +63,7 @@ impl<const N: usize> FieldList<N> {
                     .w(px(182.))
                     .min_h(px(24.))
                     .flex_shrink_0()
-                    .child(Icon::disclosure(!collapsed).at(12.))
+                    .child(Icon::disclosure(!collapsed).compact())
                     .child(label)
                     .on_click(move |_, _, cx| {
                         toggle.update(cx, |list, cx| {
@@ -184,7 +184,7 @@ impl<const N: usize> Render for FieldList<N> {
             .small()
             .ghost()
             .accessibility_label("Add row")
-            .child(Icon::Plus.at(13.))
+            .child(Icon::Plus.compact())
             .on_click(cx.listener(|this, _, window, cx| {
                 this.push(std::array::from_fn(|_| String::new()), false, window, cx);
                 this.rows.last().unwrap().inputs[0].update(cx, |field, cx| field.focus(window, cx));
@@ -228,7 +228,7 @@ impl<const N: usize> Render for FieldList<N> {
                                 let masked=value.read(cx).presentation().is_masked();
                                 d.child(Button::new("reveal").small().ghost()
                                     .accessibility_label(if masked {"Reveal value"}else{"Hide value"})
-                                    .child(Icon::Watch.at(13.))
+                                    .child(Icon::Watch.compact())
                                     .on_click(move |_,window,cx|value.update(cx,|field,cx|field.toggle_masked(window,cx))))
                             })
                             .when(N == 2, |d| {
@@ -258,7 +258,7 @@ impl<const N: usize> Render for FieldList<N> {
                                     .small()
                                     .ghost()
                                     .accessibility_label("Remove row")
-                                    .child(Icon::Close.at(13.))
+                                    .child(Icon::Close.compact())
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.rows.remove(index);
                                         cx.notify();

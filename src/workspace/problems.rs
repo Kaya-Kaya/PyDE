@@ -311,7 +311,7 @@ pub(super) fn counters(status: &crate::language::DiagnosticStatus, cx: &gpui::Ap
                         hidden.push(severity);
                     }
                 })
-                .child(icon.at(15.).when(!hidden, |icon| icon.text_color(color)))
+                .child(icon.medium().when(!hidden, |icon| icon.text_color(color)))
                 .child(count.to_string())
         }))
 }
@@ -360,7 +360,7 @@ impl Workspace {
                         .gap_1()
                         .text_size(super::typography::secondary(cx))
                         .text_color(color)
-                        .child(icon.at(14.))
+                        .child(icon.normal())
                         .child(format!(
                             "{label} · Ln {}, Col {}",
                             start.line + 1,
@@ -389,7 +389,7 @@ impl Workspace {
                                     .flex()
                                     .items_center()
                                     .gap_1()
-                                    .child(crate::icons::Icon::disclosure(expanded).at(10.))
+                                    .child(crate::icons::Icon::disclosure(expanded).small())
                                     .child(format!("Details ({})", details.len())),
                             )
                             .when(expanded, |section| {

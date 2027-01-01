@@ -596,7 +596,7 @@ impl Render for Form {
                                 .flex()
                                 .items_center()
                                 .gap_2()
-                                .child(Icon::disclosure(self.advanced).at(12.))
+                                .child(Icon::disclosure(self.advanced).compact())
                                 .child("Advanced options")
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.advanced = !this.advanced;

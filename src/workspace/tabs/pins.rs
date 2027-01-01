@@ -80,7 +80,7 @@ impl Tabs {
                 cx.stop_propagation();
                 this.toggle_pin(index, cx);
             }))
-            .child(Icon::Pin.at(13.))
+            .child(Icon::Pin.compact())
     }
 
     pub(super) fn switch_pin(

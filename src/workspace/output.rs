@@ -300,7 +300,7 @@ impl Workspace {
                                 .build(window, cx)
                         })
                     })
-                    .child(icon.at(15.))
+                    .child(icon.medium())
             };
         div()
             .size_full()
@@ -426,7 +426,7 @@ impl Workspace {
                                 cx.notify();
                             }
                         }))
-                        .child(icon.at(17.))
+                        .child(icon.large())
                 }),
             )
     }

@@ -25,7 +25,7 @@ pub(super) fn button(tabs: WeakEntity<Tabs>, cx: &App) -> impl IntoElement {
         .on_click(move |_, window, cx| {
             let _ = tabs.update(cx, |tabs, cx| tabs.toggle_explorer(window, cx));
         })
-        .child(Icon::FileExplorer.at(18.))
+        .child(Icon::FileExplorer.large())
 }
 
 struct Entry {
@@ -341,7 +341,7 @@ impl Explorer {
                                     r.bg(colors.accent).text_color(colors.accent_foreground)
                                 })
                                 .child(if folder {
-                                    Icon::Folder.at(13.).text_color(colors.primary)
+                                    Icon::Folder.compact().text_color(colors.primary)
                                 } else {
                                     Icon::for_file(Some(&path), cx)
                                 })
@@ -353,7 +353,7 @@ impl Explorer {
                                         .child(entry.name.clone()),
                                 )
                                 .when(folder, |r| {
-                                    r.child(Icon::Right.at(10.).text_color(colors.muted_foreground))
+                                    r.child(Icon::Right.small().text_color(colors.muted_foreground))
                                 })
                                 .on_click(move |event, window, cx| {
                                     let _ = handle.update(cx, |this, cx| {
@@ -444,7 +444,7 @@ impl Render for Explorer {
                             } else {
                                 "Parent folder"
                             })
-                            .child(Icon::PreviousMatch.at(15.))
+                            .child(Icon::PreviousMatch.medium())
                             .when(!can_go_back, |d| d.opacity(0.4))
                             .when(can_go_back, |d| {
                                 d.cursor_pointer()
@@ -465,7 +465,7 @@ impl Render for Explorer {
                             .id("explorer-close")
                             .aria_label("Close file explorer")
                             .cursor_pointer()
-                            .child(Icon::Close.at(13.))
+                            .child(Icon::Close.compact())
                             .on_click(cx.listener(|this, _, window, cx| this.close(window, cx))),
                     ),
             )

@@ -605,7 +605,7 @@ impl Tabs {
                 cx.stop_propagation();
                 this.close_project(&crate::workspace::CloseProject, window, cx);
             }))
-            .child(crate::icons::Icon::Close.at(11.))
+            .child(crate::icons::Icon::Close.small())
     }
 
     pub(super) fn project_pages(

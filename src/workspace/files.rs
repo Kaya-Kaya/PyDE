@@ -200,17 +200,17 @@ impl Workspace {
     pub(super) fn file_icon(&self, cx: &App) -> gpui::Div {
         use crate::{document::FileKind, icons::Icon};
         if let Some(terminal) = &self.terminal {
-            return terminal.read(cx).icon.at(14.).text_color(cx.theme().green);
+            return terminal.read(cx).icon.normal().text_color(cx.theme().green);
         }
         if self.welcome {
-            return Icon::Plus.at(14.);
+            return Icon::Plus.normal();
         }
         if self.document.path.is_none() {
             match self.document.untitled_kind {
                 FileKind::Text => {
-                    return Icon::Text.at(14.).text_color(cx.theme().muted_foreground);
+                    return Icon::Text.normal().text_color(cx.theme().muted_foreground);
                 }
-                FileKind::Notebook => return Icon::Notebook.at(14.).text_color(cx.theme().yellow),
+                FileKind::Notebook => return Icon::Notebook.normal().text_color(cx.theme().yellow),
                 FileKind::Python => (),
             }
         }
@@ -254,7 +254,7 @@ impl Workspace {
                             .items_center()
                             .gap_1()
                             .text_color(cx.theme().yellow)
-                            .child(crate::icons::Icon::Circle.at(8.))
+                            .child(crate::icons::Icon::Circle.dot())
                             .child("Unsaved")
                     }),
             )

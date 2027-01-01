@@ -77,7 +77,7 @@ impl Tabs {
             .on_click(move |_, window, cx| {
                 let _ = tabs.update(cx, |tabs, cx| tabs.toggle_finder(&FuzzyFind, window, cx));
             })
-            .child(Icon::FileFind.at(18.))
+            .child(Icon::FileFind.large())
     }
 
     pub(super) fn toggle_finder(
@@ -489,7 +489,11 @@ impl Render for Finder {
                             .when(count > 0, |d| {
                                 d.mt_1().border_t_1().border_color(cx.theme().border)
                             })
-                            .child(Icon::Search.at(15.).text_color(cx.theme().muted_foreground))
+                            .child(
+                                Icon::Search
+                                    .medium()
+                                    .text_color(cx.theme().muted_foreground),
+                            )
                             .child(
                                 div().flex_1().min_w_0().child(
                                     Input::new(&self.input)

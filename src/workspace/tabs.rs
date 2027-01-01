@@ -954,12 +954,12 @@ impl Tabs {
                         .when(dirty, |button| {
                             button.child(
                                 Icon::Circle
-                                    .at(7.)
+                                    .dot()
                                     .absolute()
                                     .group_hover("tab-close", |s| s.invisible()),
                             )
                         })
-                        .child(Icon::Close.at(11.).when(dirty, |icon| {
+                        .child(Icon::Close.small().when(dirty, |icon| {
                             icon.invisible().group_hover("tab-close", |s| s.visible())
                         })),
                 )
@@ -1012,7 +1012,7 @@ impl Tabs {
                 .min_w_0()
                 .when(active, |b| b.bg(hover).text_color(colors.primary))
                 .hover(move |s| s.bg(hover))
-                .child(icon.at(16.))
+                .child(icon.medium())
         };
         gpui::deferred(
             div()
@@ -1157,7 +1157,7 @@ impl Tabs {
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.new_tab(&NewTab, window, cx);
                     }))
-                    .child(Icon::Plus.at(14.)),
+                    .child(Icon::Plus.normal()),
             )
             .child(
                 div()
@@ -1316,7 +1316,7 @@ impl Render for Tabs {
                             .on_click(|_, window, cx| {
                                 window.dispatch_action(Box::new(crate::settings::OpenSettings), cx);
                             })
-                            .child(Icon::Gear.at(15.)),
+                            .child(Icon::Gear.medium()),
                     ),
             )
             .children(

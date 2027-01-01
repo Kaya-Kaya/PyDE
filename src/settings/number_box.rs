@@ -167,7 +167,7 @@ impl SettingsView {
                             }
                         }))
                 })
-                .child(if up { Icon::Up } else { Icon::Down }.at(12.))
+                .child(if up { Icon::Up } else { Icon::Down }.compact())
         };
         div()
             .flex()

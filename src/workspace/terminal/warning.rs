@@ -60,7 +60,7 @@ impl Exited {
                         .items_center()
                         .gap_2()
                         .text_size(typography::interface(cx))
-                        .child(Icon::Warning.at(16.).text_color(cx.theme().yellow))
+                        .child(Icon::Warning.medium().text_color(cx.theme().yellow))
                         .child("Terminal exited unexpectedly"),
                 )
                 .description(

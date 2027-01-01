@@ -6,8 +6,7 @@ use gpui::{
 use gpui_component::ActiveTheme;
 use gpui_component::input::{EditorState, GutterColumn, GutterDecoration, InputHitArea, RopeExt};
 
-const DOT_SIZE: Pixels = px(10.);
-pub(super) const WIDTH: Pixels = DOT_SIZE;
+pub(super) const WIDTH: Pixels = px(10.);
 
 #[derive(Clone, Copy, PartialEq)]
 struct GutterHover {
@@ -177,7 +176,7 @@ impl Workspace {
                         let Some(row) = editor.read(cx).row_bounds(index) else {
                             continue;
                         };
-                        let radius = DOT_SIZE / 2.;
+                        let radius = WIDTH / 2.;
                         let center = point(
                             row.left() + code_actions::GUTTER_WIDTH + radius,
                             row.top() + height / 2.,
@@ -190,7 +189,7 @@ impl Workspace {
                             } else {
                                 cx.theme().muted_foreground
                             };
-                            crate::icons::Icon::Circle.paint(center, DOT_SIZE, color, window, cx);
+                            crate::icons::Icon::Circle.paint_marker(center, color, window, cx);
                         }
                     }
                 }

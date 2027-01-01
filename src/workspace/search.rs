@@ -194,7 +194,7 @@ impl Workspace {
                     };
                     Tooltip::new(text).build(window, cx)
                 })
-                .child(icon.at(15.))
+                .child(icon.medium())
         };
         let query = Input::new(&self.search.query)
             .small()

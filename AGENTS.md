@@ -56,6 +56,8 @@ open a PR, or rewrite published history when explicitly requested.
 - Use `crate::icons::Icon` for all Pyde UI icons. Add glyphs to `src/icons.rs`
   from Symbols Nerd Font, regenerate with `python3 assets/build_icons.py`,
   and commit the updated subset. Keep accessible labels on icon-only buttons.
+  All icons must scale with the interface font. Use the shared relative sizes
+  in `src/icons.rs` for glyphs and canvas icons, never fixed pixel sizes.
 - Keep backgrounds and dividers edge-to-edge. Add `Workspace::edge_inset` to
   normal content padding only where content touches the window's left, right,
   or bottom edge. It compensates for the native border (one logical pixel on

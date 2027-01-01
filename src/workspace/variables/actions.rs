@@ -247,7 +247,7 @@ impl Workspace {
                         .id("cancel-expression")
                         .cursor_pointer()
                         .aria_label("Cancel expression")
-                        .child(Icon::Close.at(12.))
+                        .child(Icon::Close.compact())
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.cancel_entry(window, cx);
                         })),
@@ -267,7 +267,7 @@ impl Workspace {
                         .tooltip(|window, cx| {
                             gpui_component::tooltip::Tooltip::new("Add watch").build(window, cx)
                         })
-                        .child(Icon::Watch.at(14.))
+                        .child(Icon::Watch.normal())
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.open_entry(Entry::Watch, window, cx)
                         }))

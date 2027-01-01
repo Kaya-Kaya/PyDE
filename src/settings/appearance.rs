@@ -201,7 +201,7 @@ impl SettingsView {
                 .debug_selector(move || format!("variants-{}", theme.key()))
                 .accessibility_label(label.clone())
                 .tooltip(label)
-                .child(Icon::Gear.at(14.))
+                .child(Icon::Gear.normal())
                 .dropdown_menu_with_anchor(gpui::Anchor::TopRight, move |mut menu, _, cx| {
                     menu = menu
                         .scrollable(true)
@@ -225,7 +225,7 @@ impl SettingsView {
                                         .child(name.clone())
                                         .child(
                                             Icon::Check
-                                                .at(12.)
+                                                .compact()
                                                 .when(!selected, |icon| icon.invisible()),
                                         )
                                 })
@@ -298,7 +298,7 @@ impl SettingsView {
                                 this.change(cx, |s| s.appearance = mode)
                             }))
                     })
-                    .child(icon.at(23.))
+                    .child(icon.display())
                     .child(label)
             }));
         let cards = div()
@@ -338,7 +338,7 @@ impl SettingsView {
                             .h(px(34.))
                             .child(div().flex_1().min_w_0().truncate().child(title))
                             .when(selected == theme, |b| {
-                                b.child(Icon::Check.at(14.).text_color(colors.primary))
+                                b.child(Icon::Check.normal().text_color(colors.primary))
                             })
                             .children(Self::variant_button(theme, active, cx)),
                     )

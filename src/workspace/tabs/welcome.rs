@@ -295,7 +295,7 @@ impl Tabs {
                 let full = path.display().to_string();
                 let location = self.home_relative_path(path);
                 let icon = if projects {
-                    Icon::Folder.at(14.).text_color(colors.primary)
+                    Icon::Folder.normal().text_color(colors.primary)
                 } else {
                     Icon::for_file(Some(path), cx)
                 };
@@ -433,7 +433,7 @@ impl Tabs {
                     .when(creating, |d| {
                         d.tooltip(move |window, cx| Tooltip::new(label).build(window, cx))
                     })
-                    .child(icon.at(15.).text_color(colors.primary))
+                    .child(icon.medium().text_color(colors.primary))
                     .child(label)
                     .on_click(cx.listener(move |this, _, window, cx| match kind {
                         Some(kind) => this.open_from_page(
@@ -469,7 +469,7 @@ impl Tabs {
                     .border_color(colors.border)
                     .bg(button_background)
                     .hover(move |b| b.bg(hover))
-                    .child(shell.icon().at(15.).text_color(colors.primary))
+                    .child(shell.icon().medium().text_color(colors.primary))
                     .child(shell.name.clone())
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.open_terminal(&shell, window, cx)

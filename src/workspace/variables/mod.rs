@@ -25,7 +25,7 @@ impl Workspace {
         let indent = px(5. + 10. * var.depth.min(6) as f32);
         let arrow = var
             .expanded
-            .map(|open| Icon::disclosure(open).at(10.).mr_1());
+            .map(|open| Icon::disclosure(open).small().mr_1());
         let hover = cx.theme().secondary;
         let editing = self.editing_value(row);
         let line = div()
@@ -88,7 +88,7 @@ impl Workspace {
                     .flex()
                     .items_center()
                     .when(var.recursive, |cell| {
-                        cell.child(Icon::CircularReference.at(10.).mr_1())
+                        cell.child(Icon::CircularReference.small().mr_1())
                     })
                     .child(div().min_w_0().truncate().child(var.value.clone()))
                     .when(var.changed, |cell| cell.bg(cx.theme().yellow.opacity(0.25)))

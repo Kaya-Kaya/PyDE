@@ -34,7 +34,7 @@ impl FrameLabel {
             .items_center()
             .gap_1()
             .text_size(typography::secondary(cx))
-            .child(Icon::Circle.at(7.).text_color(self.color))
+            .child(Icon::Circle.dot().text_color(self.color))
             .child(
                 div()
                     .flex_1()
@@ -102,7 +102,7 @@ impl Workspace {
             .h(typography::secondary(cx) * 1.5 + px(8.))
             .debug_selector(|| "frame-selector".into())
             .tooltip(format!("{} · {}", current.name, current.location))
-            .child(current.row(cx).child(Icon::Down.at(10.)));
+            .child(current.row(cx).child(Icon::Down.small()));
         Some(
             div()
                 .flex_shrink_0()
@@ -130,7 +130,7 @@ impl Workspace {
                                     .debug_selector(|| format!("frame-option-{index}"))
                                     .child(
                                         Icon::Check
-                                            .at(11.)
+                                            .small()
                                             .when(!selected, |icon| icon.invisible()),
                                     )
                             })
