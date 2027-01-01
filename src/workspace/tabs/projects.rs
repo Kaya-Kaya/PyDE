@@ -397,7 +397,7 @@ impl Projects {
             .chain(tabs.welcome_panel.iter())
             .any(|w| {
                 let w = w.read(cx);
-                w.run_task.is_some() || w.terminal.as_ref().is_some_and(|t| t.read(cx).running())
+                w.running(cx) || w.terminal.as_ref().is_some_and(|t| t.read(cx).running())
             });
         if dirty.is_empty() && !running {
             return self.remove_project(target, window, cx);
@@ -556,12 +556,9 @@ impl Tabs {
             return;
         }
         match self.files.get(self.active) {
-            Some(tab) if !tab.workspace.read(cx).welcome => tab
-                .workspace
-                .read(cx)
-                .editor
-                .focus_handle(cx)
-                .focus(window, cx),
+            Some(tab) if !tab.workspace.read(cx).welcome => {
+                tab.workspace.read(cx).document_focus(cx).focus(window, cx)
+            }
             Some(_) => self.focus_page(window, cx),
             None => self.focus_empty(window, cx),
         }

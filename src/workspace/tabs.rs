@@ -96,7 +96,7 @@ struct Tab {
 impl Tab {
     fn dirty(&self, cx: &App) -> bool {
         let file = self.workspace.read(cx);
-        file.document.is_dirty(file.editor.read(cx).text())
+        file.is_dirty(cx)
     }
 
     fn name(&self, cx: &App) -> String {
@@ -340,7 +340,7 @@ impl Tabs {
             {
                 workspace.connect(cx);
             }
-            workspace.editor.focus_handle(cx).focus(window, cx);
+            workspace.document_focus(cx).focus(window, cx);
             cx.notify();
         });
         self.reveal_tab(index, cx);
@@ -506,7 +506,7 @@ impl Tabs {
 
     fn close(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         let tab = &self.files[index];
-        if tab.dirty(cx) || tab.workspace.read(cx).run_task.is_some() {
+        if tab.dirty(cx) || tab.workspace.read(cx).running(cx) {
             let target = tab.workspace.clone();
             let answer = window.prompt(
                 PromptLevel::Warning,

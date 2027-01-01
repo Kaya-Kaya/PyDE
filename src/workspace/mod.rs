@@ -10,6 +10,7 @@ mod files;
 mod hover_popup;
 #[cfg(target_os = "macos")]
 mod macos;
+mod notebook;
 mod output;
 mod problems;
 mod runs;
@@ -71,6 +72,7 @@ gpui::actions!(
 
 pub(crate) struct Workspace {
     welcome: bool,
+    notebook: Option<Entity<notebook::Notebook>>,
     terminal: Option<Entity<terminal::Terminal>>,
     tabs: Option<gpui::WeakEntity<Tabs>>,
     edge_inset: Pixels,
@@ -134,6 +136,7 @@ impl Workspace {
         let welcome = document.is_none();
         let document = document.unwrap_or_default();
         let python = !welcome && document.is_python();
+        let notebook = notebook::Notebook::open(&document, window, cx);
         let editor = cx.new(|cx| {
             EditorState::new(window, cx)
                 .language(if python { "python" } else { "text" })
@@ -145,7 +148,11 @@ impl Workspace {
                 .line_number(true)
                 .scroll_beyond_last_line(Some(0))
                 .gutter_decorations_width(breakpoints::WIDTH + code_actions::GUTTER_WIDTH)
-                .default_value(document.saved.to_string())
+                .default_value(if notebook.is_some() {
+                    String::new()
+                } else {
+                    document.saved.to_string()
+                })
         });
         let method_name = Rc::new(std::cell::Cell::new(None));
         let (problem_highlight, hint_fades, breakpoints) = editor.update(cx, |editor, cx| {
@@ -158,7 +165,7 @@ impl Workspace {
                     method_name: method_name.clone(),
                 }));
             }
-            if !welcome {
+            if !welcome && notebook.is_none() {
                 editor.focus(window, cx);
             }
             (
@@ -209,6 +216,7 @@ impl Workspace {
         }
         Self {
             welcome,
+            notebook,
             terminal: None,
             tabs: None,
             edge_inset: Pixels::ZERO,
@@ -350,6 +358,9 @@ impl Workspace {
     }
 
     fn start_services(&mut self, cx: &mut Context<Self>) {
+        if self.notebook.is_some() {
+            return;
+        }
         self.connect(cx);
         let editor = &self.editor;
         cx.subscribe(editor, |this, _, event, cx| {
@@ -560,7 +571,7 @@ impl Workspace {
     }
 
     fn panes(&self, output_width: Pixels, cx: &Context<Self>) -> impl IntoElement {
-        if self.folder.is_none() && !self.document.is_python() {
+        if self.notebook.is_none() && self.folder.is_none() && !self.document.is_python() {
             return self.editor_pane(cx).into_any_element();
         }
         let split = self
@@ -568,6 +579,15 @@ impl Workspace {
             .as_ref()
             .and_then(|tabs| tabs.upgrade())
             .and_then(|tabs| tabs.read(cx).split_state(cx));
+        if let Some(book) = &self.notebook {
+            return Self::split_panes(
+                book.clone(),
+                book.read(cx).variables_panel(cx),
+                output_width,
+                split,
+            )
+            .into_any_element();
+        }
         Self::split_panes(
             self.editor_pane(cx),
             self.right_panel(cx),
@@ -764,7 +784,7 @@ impl Render for Workspace {
                     .pl(sidebar)
                     .child(self.panes(output_width, cx)),
             )
-            .child(self.scroll_guard(cx))
+            .children(self.notebook.is_none().then(|| self.scroll_guard(cx)))
             .child(
                 status_bar(cx).child(
                     div()
@@ -824,6 +844,7 @@ impl Render for Workspace {
 }
 
 pub(crate) fn bind_keys(cx: &mut App) {
+    notebook::bind_keys(cx);
     tabs::bind_pin_keys(cx);
     cx.bind_keys([
         // Let the terminal's key handler send these to the PTY instead of moving focus.

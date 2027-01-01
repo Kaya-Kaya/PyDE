@@ -32,6 +32,13 @@ fn format_offsets(source: &str, formatted: &str) -> Vec<usize> {
 }
 
 impl Workspace {
+    pub(super) fn is_dirty(&self, cx: &App) -> bool {
+        self.notebook.as_ref().map_or_else(
+            || self.document.is_dirty(self.editor.read(cx).text()),
+            |book| book.read(cx).dirty(cx),
+        )
+    }
+
     pub(super) fn save(&mut self, _: &Save, window: &mut Window, cx: &mut Context<Self>) {
         if self.choosing_path {
             return;
@@ -83,10 +90,16 @@ impl Workspace {
         self.format_task = None;
         // Commit the requested save even if Ruff is unavailable or the window closes.
         let first_save = self.document.path.is_none();
-        let snapshot = self.editor.read(cx).text().clone();
+        let snapshot = self.notebook.as_ref().map_or_else(
+            || self.editor.read(cx).text().clone(),
+            |book| book.read(cx).snapshot(cx),
+        );
         match self.document.save(path.clone(), &snapshot) {
             Ok(()) => {
                 self.save_error = None;
+                if let Some(book) = &self.notebook {
+                    book.update(cx, |book, cx| book.saved(cx));
+                }
                 if first_save {
                     if let Some(tabs) = &self.tabs {
                         let owner = tabs.clone();
@@ -105,6 +118,12 @@ impl Workspace {
                             .ok()
                             .flatten();
                     }
+                }
+                if self.notebook.is_some() {
+                    cx.notify();
+                    return;
+                }
+                if first_save {
                     if self.document.is_python() {
                         self.connect(cx);
                     } else {
@@ -243,19 +262,15 @@ impl Workspace {
             .gap_2()
             .child(self.file_icon(cx))
             .child(div().min_w_0().truncate().child(name))
-            .children(
-                self.document
-                    .is_dirty(self.editor.read(cx).text())
-                    .then(|| {
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_1()
-                            .text_color(cx.theme().yellow)
-                            .child(crate::icons::Icon::Circle.dot())
-                            .child("Unsaved")
-                    }),
-            )
+            .children(self.is_dirty(cx).then(|| {
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .text_color(cx.theme().yellow)
+                    .child(crate::icons::Icon::Circle.dot())
+                    .child("Unsaved")
+            }))
             .children(
                 self.save_error
                     .clone()

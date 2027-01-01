@@ -18,43 +18,48 @@ pub(super) struct Image {
     height: f32,
 }
 
+pub(in crate::workspace) fn decode_bitmap(encoded: &[u8]) -> Option<(Arc<RenderImage>, u32, u32)> {
+    let bytes = STANDARD.decode(encoded).ok()?;
+    let format = image::guess_format(&bytes).ok()?;
+    if !matches!(
+        format,
+        ImageFormat::Png
+            | ImageFormat::Jpeg
+            | ImageFormat::Gif
+            | ImageFormat::WebP
+            | ImageFormat::Bmp
+    ) {
+        return None;
+    }
+    let mut reader = ImageReader::with_format(Cursor::new(bytes), format);
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(4096);
+    limits.max_image_height = Some(4096);
+    limits.max_alloc = Some(CACHE_BYTES as u64);
+    reader.limits(limits);
+    let mut decoder = reader.into_decoder().ok()?;
+    if decoder.total_bytes() > CACHE_BYTES as u64 {
+        return None;
+    }
+    let orientation = decoder.orientation().ok()?;
+    let mut image = image::DynamicImage::from_decoder(decoder).ok()?;
+    image.apply_orientation(orientation);
+    let mut rgba = image.into_rgba8();
+    let (width, height) = rgba.dimensions();
+    if width == 0 || height == 0 {
+        return None;
+    }
+    // GPUI's texture atlas takes BGRA bytes.
+    for pixel in rgba.chunks_exact_mut(4) {
+        pixel.swap(0, 2);
+    }
+    let data = Arc::new(RenderImage::new([image::Frame::new(rgba)]));
+    Some((data, width, height))
+}
+
 impl Image {
     fn decode(options: Options, encoded: &[u8]) -> Option<Self> {
-        let bytes = STANDARD.decode(encoded).ok()?;
-        let format = image::guess_format(&bytes).ok()?;
-        if !matches!(
-            format,
-            ImageFormat::Png
-                | ImageFormat::Jpeg
-                | ImageFormat::Gif
-                | ImageFormat::WebP
-                | ImageFormat::Bmp
-        ) {
-            return None;
-        }
-        let mut reader = ImageReader::with_format(Cursor::new(bytes), format);
-        let mut limits = image::Limits::default();
-        limits.max_image_width = Some(4096);
-        limits.max_image_height = Some(4096);
-        limits.max_alloc = Some(CACHE_BYTES as u64);
-        reader.limits(limits);
-        let mut decoder = reader.into_decoder().ok()?;
-        if decoder.total_bytes() > CACHE_BYTES as u64 {
-            return None;
-        }
-        let orientation = decoder.orientation().ok()?;
-        let mut image = image::DynamicImage::from_decoder(decoder).ok()?;
-        image.apply_orientation(orientation);
-        let mut rgba = image.into_rgba8();
-        let (width, height) = rgba.dimensions();
-        if width == 0 || height == 0 {
-            return None;
-        }
-        // GPUI's texture atlas takes BGRA bytes.
-        for pixel in rgba.chunks_exact_mut(4) {
-            pixel.swap(0, 2);
-        }
-        let data = Arc::new(RenderImage::new([image::Frame::new(rgba)]));
+        let (data, width, height) = decode_bitmap(encoded)?;
         Some(Self {
             options,
             data,

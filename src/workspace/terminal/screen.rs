@@ -25,7 +25,7 @@ impl Grid {
 
 // Map the shell's ANSI palette to the theme; extended and true colors are
 // supplied by terminal programs, not part of the IDE's chrome.
-fn color(value: Color, default: Hsla, cx: &App) -> Hsla {
+pub(in crate::workspace) fn color(value: Color, default: Hsla, cx: &App) -> Hsla {
     let theme = cx.theme();
     match value {
         Color::Default => default,

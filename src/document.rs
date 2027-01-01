@@ -48,6 +48,15 @@ impl Document {
         document
     }
 
+    pub(crate) fn is_notebook(&self) -> bool {
+        self.path
+            .as_ref()
+            .map_or(matches!(self.untitled_kind, FileKind::Notebook), |path| {
+                path.extension()
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("ipynb"))
+            })
+    }
+
     pub fn is_python(&self) -> bool {
         self.path.as_deref().map_or(
             matches!(self.untitled_kind, FileKind::Python),

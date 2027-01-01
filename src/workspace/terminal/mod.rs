@@ -2,6 +2,8 @@
 mod images;
 mod input;
 mod screen;
+pub(super) use images::decode_bitmap;
+pub(super) use screen::color as ansi_color;
 mod session;
 mod shells;
 mod warning;

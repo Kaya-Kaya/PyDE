@@ -20,6 +20,7 @@ enum Group {
     Movement,
     Selection,
     Deletion,
+    Notebook,
 }
 
 impl Group {
@@ -33,6 +34,7 @@ impl Group {
             Self::Movement => "Cursor Movement",
             Self::Selection => "Selection",
             Self::Deletion => "Deletion",
+            Self::Notebook => "Notebook",
         }
     }
 }
@@ -128,6 +130,9 @@ impl Shortcut {
 
     fn group(&self) -> Option<Group> {
         let action = self.original.action().name();
+        if self.context.starts_with("Notebook") {
+            return Some(Group::Notebook);
+        }
         if action == "ui::Confirm" && self.context == "PopupMenu" {
             return Some(Group::General);
         }

@@ -12,6 +12,7 @@ pub(super) enum Operation {
     Bound(std::rc::Rc<dyn Action>),
     Explorer,
     NewProject,
+    Notebook(crate::workspace::notebook::Control),
     Run { debug: bool, stop: bool },
 }
 
@@ -45,7 +46,22 @@ impl Tabs {
         add("New Project", Operation::NewProject);
         if let Some(tab) = self.files.get(self.active) {
             let workspace = tab.workspace.read(cx);
-            if workspace.run_task.is_some() {
+            if let Some(book) = &workspace.notebook {
+                add(
+                    "Run All Cells",
+                    Operation::Notebook(crate::workspace::notebook::Control::RunAll),
+                );
+                add(
+                    "Restart Kernel",
+                    Operation::Notebook(crate::workspace::notebook::Control::Restart),
+                );
+                if book.read(cx).busy() {
+                    add(
+                        "Interrupt Kernel",
+                        Operation::Notebook(crate::workspace::notebook::Control::Interrupt),
+                    );
+                }
+            } else if workspace.run_task.is_some() {
                 add(
                     "Stop",
                     Operation::Run {
@@ -85,6 +101,15 @@ impl Tabs {
             Operation::Bound(action) => window.dispatch_action(action.boxed_clone(), cx),
             Operation::Explorer => self.toggle_explorer(window, cx),
             Operation::NewProject => self.new_project(window, cx),
+            Operation::Notebook(control) => {
+                if let Some(book) = self
+                    .files
+                    .get(self.active)
+                    .and_then(|tab| tab.workspace.read(cx).notebook.clone())
+                {
+                    book.update(cx, |book, cx| book.control(control, window, cx));
+                }
+            }
             Operation::Run { debug, stop } => {
                 if let Some(tab) = self.files.get(self.active) {
                     tab.workspace.update(cx, |workspace, cx| {

@@ -2,6 +2,7 @@ mod document;
 mod editor;
 mod icons;
 mod language;
+mod notebook;
 mod project;
 mod python;
 mod settings;

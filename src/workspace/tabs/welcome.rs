@@ -299,7 +299,13 @@ impl Tabs {
             let _ = this.update_in(cx, |this, window, cx| match result {
                 Ok(doc) => {
                     this.open_from_page(page, vec![doc], window, cx);
-                    if let Some((row, column)) = location {
+                    if let Some((row, column)) = location
+                        && this.files[this.active]
+                            .workspace
+                            .read(cx)
+                            .notebook
+                            .is_none()
+                    {
                         let editor = this.files[this.active].workspace.read(cx).editor.clone();
                         let row = editor.update(cx, |editor, cx| {
                             let text = editor.text();

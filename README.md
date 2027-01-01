@@ -115,8 +115,48 @@ Click the magnifying glass to filter
 open tabs by filename. **Enter** switches to the first match and **Esc** clears
 the search. Click **+** or press **Cmd+N** / **Ctrl+N** to open **New Tab**.
 Under **New…**, choose **Python** (`.py`), **Jupyter** (`.ipynb`),
-or **Markdown** (`.md`). Notebooks start with one empty Python code cell and
-open as editable notebook JSON.
+or **Markdown** (`.md`). Notebooks start with one empty Python code cell.
+
+### Jupyter notebooks
+
+Open a version 4 `.ipynb` file or choose **Jupyter** on New Tab. Pyde shows
+code, rendered Markdown and raw cells. Opening a notebook does not execute it.
+Double-click Markdown to edit it. The source stays visible until you run the
+cell or use **Run All**. Use **+ Code** or **+ Markdown** between cells
+to insert one, and drag the handle on the left to reorder. **Cmd+S** / **Ctrl+S**
+saves the cells, execution counts, outputs and metadata. Files that cannot be
+read as version 4 notebooks open in the text editor.
+
+The first run starts a separate IPython kernel for this tab. It uses the project
+interpreter or, outside a project, `python3` (`python` on Windows). Click the
+Python selector to choose another executable for this tab. Changing interpreters
+or restarting the kernel clears in-memory state. Switching tabs keeps it alive.
+Closing the notebook shuts it down. The working directory is the notebook’s
+folder, or the project or launch directory for an unsaved notebook.
+
+Execution needs `ipykernel` and `jupyter_client`. If absent, Pyde uses `uv` to
+provide them in an isolated environment for the selected Python version. The
+first run may download packages. Install libraries used by your cells, such as
+Matplotlib, in the selected environment. No Jupyter server is needed.
+
+| Shortcut | Notebook action |
+| --- | --- |
+| Ctrl+Enter | Run the selected cell |
+| Shift+Enter | Run and advance, adding a cell at the end |
+| Alt+Enter | Run and insert a code cell below |
+| Escape / Enter | Switch to command mode / edit the selected cell |
+| ↑ / ↓ | Select previous / next cell in command mode |
+| A / B | Insert above / below in command mode |
+| D D | Delete the selected cell in command mode |
+| M / Y | Convert to Markdown / code in command mode |
+
+The toolbar provides **Run All**, **Interrupt**, and **Restart Kernel**. Run All
+stops at the first error. **Variables** shows a snapshot of the kernel namespace.
+Use **Ctrl+Space** for kernel completions after startup. Inline results support
+text, ANSI colors, tracebacks, Markdown, PNG and JPEG, including Matplotlib
+plots. Outputs can be collapsed or cleared. New output is limited to 16 MiB per
+execution. HTML, LaTeX and widgets use text fallbacks where available; original
+MIME data is preserved when saving. Only Python kernels are supported.
 
 In **Settings → Appearance → New Tab**, check or uncheck groups, individual
 file types, shells, actions and recent lists.
@@ -556,6 +596,8 @@ the live ty and Ruff integration tests using the same launch options.
   `src/snippets/` expands placeholders and tracks tab stops;
   `src/workspace/snippets.rs` connects them to the editor.
 - `src/document.rs` handles file I/O and tracks the saved version.
+- `src/notebook/` handles nbformat data and the local Jupyter kernel bridge.
+- `src/workspace/notebook/` implements notebook cells, commands, execution and inline outputs.
 - `src/editor.rs` handles indentation and pointer-to-text hit testing.
 - `src/python.rs` runs Python and manages debugger commands. `src/python/debugger.py`
   handles stepping, tracebacks and frame selection. `src/workspace/call_stack.rs`

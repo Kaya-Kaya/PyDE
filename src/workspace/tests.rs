@@ -4,6 +4,49 @@ use gpui::{App, px};
 use lsp_types::{Diagnostic, DiagnosticSeverity};
 
 #[gpui::test]
+fn notebook_edits_round_trip_without_starting_a_kernel(cx: &mut gpui::TestAppContext) {
+    cx.update(gpui_component::init);
+    cx.update(bind_keys);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("test.ipynb");
+    let source = serde_json::json!({"nbformat":4,"nbformat_minor":5,"metadata":{"custom":true},"cells":[
+        {"id":"first","cell_type":"code","execution_count":3,"metadata":{},"source":["x = 1"],
+         "outputs":[{"output_type":"stream","name":"stdout","text":"saved"}]}
+    ]});
+    std::fs::write(&path, source.to_string()).unwrap();
+    let doc = Document::open(&path).unwrap();
+    let (view, cx) = cx.add_window_view(move |w, cx| Workspace::with_document(doc, w, cx));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("run-cell-0").is_some());
+    cx.simulate_keystrokes("b");
+    cx.run_until_parked();
+    cx.simulate_input("# Notes");
+    cx.simulate_keystrokes("escape m");
+    cx.run_until_parked();
+    assert!(view.read_with(cx, |w, cx| w.is_dirty(cx) && !w.running(cx)));
+    cx.dispatch_action(super::Save);
+    cx.run_until_parked();
+    let saved: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(saved["metadata"], source["metadata"]);
+    assert_eq!(saved["cells"][0], source["cells"][0]);
+    assert_eq!(saved["cells"][1]["cell_type"], "markdown");
+    assert_eq!(saved["cells"][1]["source"][0], "# Notes");
+    assert!(!view.read_with(cx, |w, cx| w.is_dirty(cx)));
+    cx.simulate_keystrokes("up");
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("cell-editor-1").is_some());
+    let run = cx.debug_bounds("run-cell-1").unwrap().center();
+    cx.simulate_click(run, Default::default());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("cell-editor-1").is_none());
+    assert!(!view.read_with(cx, |w, cx| w.is_dirty(cx) || w.running(cx)));
+    cx.simulate_keystrokes("d d");
+    cx.run_until_parked();
+    assert!(view.read_with(cx, |w, cx| w.is_dirty(cx)));
+}
+
+#[gpui::test]
 fn project_new_tab_preferences_control_open_and_last_close(cx: &mut gpui::TestAppContext) {
     cx.update(gpui_component::init);
     cx.update(bind_keys);
