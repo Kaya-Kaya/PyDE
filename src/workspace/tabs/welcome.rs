@@ -148,15 +148,12 @@ impl Tabs {
         .detach();
         let workspace = self.page_panel(window, cx);
         workspace.update(cx, |workspace, _| workspace.terminal = Some(terminal));
-        self.files.insert(
-            self.pin_count,
-            Tab {
-                workspace,
-                started: false,
-            },
-        );
-        self.activate(self.pin_count, window, cx);
-        self.dismiss_page(page, window, cx);
+        let previous = self.files.len();
+        self.files.push(Tab {
+            workspace,
+            started: false,
+        });
+        self.place_new_tabs(previous, page, window, cx);
     }
 
     pub(in crate::workspace) fn record_save(&mut self, document: &Document) {

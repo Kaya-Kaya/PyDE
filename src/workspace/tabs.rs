@@ -377,8 +377,48 @@ impl Tabs {
         if documents.is_empty() {
             return;
         }
-        self.open_tabs(documents, window, cx);
-        self.dismiss_page(page, window, cx);
+        self.explorer = None;
+        self.history.borrow_mut().files(&documents);
+        let previous = self.files.len();
+        let mut first = None;
+        for doc in documents {
+            first.get_or_insert(self.add(doc, window, cx));
+        }
+        if self.files.len() > previous {
+            self.place_new_tabs(previous, page, window, cx);
+        } else if let Some(index) = first {
+            // Reuse an already open editor, including its unsaved changes.
+            self.activate(index, window, cx);
+            self.dismiss_page(page, window, cx);
+        }
+    }
+
+    fn place_new_tabs(
+        &mut self,
+        previous: usize,
+        page: Option<gpui::EntityId>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mut target = self.pin_count;
+        let mut insertion = self.pin_count;
+        if let Some(page) = page
+            && let Some(index) = self.files[..previous]
+                .iter()
+                .position(|tab| tab.workspace.entity_id() == page)
+            && self.files[index].workspace.read(cx).run_task.is_none()
+        {
+            self.files[index] = self.files.remove(previous);
+            target = index;
+            insertion = self.pin_count.max(index + 1);
+            if index < self.pin_count {
+                self.save_pins(cx);
+            }
+        }
+        if previous < self.files.len() {
+            self.files[insertion..].rotate_left(previous - insertion);
+        }
+        self.activate(target, window, cx);
     }
 
     pub(super) fn open_tabs(
@@ -387,20 +427,7 @@ impl Tabs {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.explorer = None;
-        self.history.borrow_mut().files(&documents);
-        let previous = self.files.len();
-        let mut first = None;
-        for doc in documents {
-            first.get_or_insert(self.add(doc, window, cx));
-        }
-        // New files go immediately below the pinned group.
-        if self.files.len() > previous {
-            self.files[self.pin_count..].rotate_left(previous - self.pin_count);
-            self.activate(self.pin_count, window, cx);
-        } else if let Some(index) = first {
-            self.activate(index, window, cx);
-        }
+        self.open_from_page(None, documents, window, cx);
     }
 
     pub(super) fn environment_for(

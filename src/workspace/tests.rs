@@ -234,6 +234,18 @@ fn pinned_shortcuts_follow_sidebar_order_and_preserve_focus(cx: &mut gpui::TestA
     assert_eq!(current(cx), "a.py");
     click(cx, "pinned-tab-2");
     assert_eq!(current(cx), "b.py");
+    cx.dispatch_action(super::NewTab);
+    cx.run_until_parked();
+    reveal(cx);
+    click(cx, "pin-tab-2");
+    click(cx, "Text");
+    let replacement = tabs.read_with(cx, |t, cx| t.active_editor(cx));
+    click(cx, "pinned-tab-2");
+    assert_eq!(current(cx), "b.py");
+    click(cx, "pinned-tab-3");
+    assert!(tabs.read_with(cx, |t, cx| t.active_editor(cx) == replacement));
+    reveal(cx);
+    click(cx, "close-tab-2");
     let first = if cfg!(target_os = "macos") {
         "cmd-1"
     } else {
