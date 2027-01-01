@@ -1,14 +1,14 @@
 use super::typography;
 use crate::notebook::math;
 use gpui::{
-    App, InteractiveElement, IntoElement, ParentElement, RenderImage, SharedString, Styled, Window,
-    div, img,
+    App, InteractiveElement, IntoElement, ParentElement, RenderImage, SharedString,
+    StyleRefinement, Styled, Window, div, img, prelude::FluentBuilder, rems,
 };
 use gpui_component::{
     ActiveTheme,
     text::{
         InlineElement, InlineRenderContext, MarkdownNode, MarkdownParseContext, MarkdownPlugin,
-        TextView, markdown_ast::Node,
+        TextView, TextViewStyle, markdown_ast::Node,
     },
 };
 use std::{
@@ -17,9 +17,29 @@ use std::{
 };
 
 pub(super) fn markdown_view(id: &'static str, source: SharedString, cx: &App) -> TextView {
-    crate::workspace::hover_popup::markdown_view(id, source, cx)
-        .plugin(Math { block: false })
-        .plugin(Math { block: true })
+    super::hover_popup::markdown_view(id, source, cx)
+        .plugin(Math::Inline)
+        .plugin(Math::Display)
+}
+
+/// Each row must supply a unique parent element ID for the text view's state.
+pub(super) fn preview(source: SharedString, cx: &App) -> TextView {
+    let size = typography::editor(cx);
+    let style = TextViewStyle::default()
+        .paragraph_gap(rems(0.))
+        .code_block(StyleRefinement::default().py_0().text_size(size))
+        .table_cell(StyleRefinement::default().py_0());
+    TextView::markdown("markdown-preview", source)
+        .style(style)
+        .text_size(size)
+        .py_0()
+        .selectable(false)
+        .scrollable(false)
+        .code_block_actions(|_, _, _| gpui::Empty)
+        .image_source(|_| gpui::ImageSource::Custom(Arc::new(|_, _| None)))
+        .on_link_click(|_, _, _, _| {})
+        .plugin(Math::Inline)
+        .plugin(Math::PreviewDisplay)
 }
 
 #[derive(Clone, PartialEq)]
@@ -179,31 +199,33 @@ fn picture(node: &MarkdownNode, window: &Window, cx: &mut App) -> Option<Picture
     None
 }
 
-struct Math {
-    block: bool,
+enum Math {
+    Inline,
+    Display,
+    PreviewDisplay,
 }
 impl MarkdownPlugin for Math {
     fn name(&self) -> &str {
-        if self.block {
+        if self.is_block() {
             "display-math"
         } else {
             "inline-math"
         }
     }
     fn is_block(&self) -> bool {
-        self.block
+        !matches!(self, Self::Inline)
     }
     fn parse(&self, node: &Node, cx: &MarkdownParseContext<'_>) -> Option<MarkdownNode> {
         let source = cx.node_source(node)?;
         let tex = match node {
-            Node::Math(math) if self.block && source.trim_end().ends_with("$$") => &math.value,
-            Node::Paragraph(p) if self.block && source.starts_with("$$") => {
+            Node::Math(math) if self.is_block() && source.trim_end().ends_with("$$") => &math.value,
+            Node::Paragraph(p) if self.is_block() && source.starts_with("$$") => {
                 let [Node::InlineMath(math)] = p.children.as_slice() else {
                     return None;
                 };
                 &math.value
             }
-            Node::InlineMath(math) if !self.block => {
+            Node::InlineMath(math) if !self.is_block() => {
                 if source.ends_with(" $") || source.starts_with("$ ") {
                     return None;
                 }
@@ -216,7 +238,7 @@ impl MarkdownPlugin for Math {
         }
         let formula = Formula {
             tex: tex.clone().into(),
-            display: self.block || source.starts_with("$$"),
+            display: self.is_block() || source.starts_with("$$"),
         };
         Some(MarkdownNode::new(self.name().to_owned(), formula).text(source.to_owned()))
     }
@@ -224,15 +246,21 @@ impl MarkdownPlugin for Math {
         let Some(eq) = picture(node, window, cx) else {
             return node.as_text().to_owned().into_any_element();
         };
+        let preview = matches!(self, Self::PreviewDisplay);
+        let em = if preview {
+            typography::editor(cx)
+        } else {
+            typography::interface(cx)
+        };
         div()
             .debug_selector(|| "display-math".into())
             .w_full()
             .flex()
             .justify_center()
-            .py_2()
+            .when(!preview, |d| d.py_2())
             .child(
                 img(eq.image)
-                    .w(typography::interface(cx) * eq.width)
+                    .w(em * eq.width)
                     .max_w_full()
                     .aspect_ratio(eq.width / eq.height),
             )

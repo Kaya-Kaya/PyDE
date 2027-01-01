@@ -327,6 +327,68 @@ fn notebook_tab_completes_in_focused_cell_and_saves_local_edits(cx: &mut gpui::T
 }
 
 #[gpui::test]
+fn standalone_markdown_follows_the_caret(cx: &mut gpui::TestAppContext) {
+    cx.update(gpui_component::init);
+    cx.update(bind_keys);
+    let source = "# Heading\n\nSome **bold** text\nAnother *line*\n\n$$\nx^2\n$$\n";
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("notes.md");
+    std::fs::write(&path, source).unwrap();
+    let doc = Document::open(&path).unwrap();
+    let (view, cx) = cx.add_window_view(move |w, cx| Workspace::with_document(doc, w, cx));
+    cx.run_until_parked();
+    let editor = view.read_with(cx, |w, _| w.editor.clone());
+    assert!(cx.debug_bounds("markdown-preview-0").is_none());
+    assert!(cx.debug_bounds("markdown-preview-2").is_some());
+    assert!(cx.debug_bounds("markdown-preview-5").is_some());
+    let pos = cx.debug_bounds("markdown-preview-2").unwrap().origin + gpui::point(px(15.), px(6.));
+    cx.simulate_mouse_move(pos, None, Default::default());
+    cx.simulate_click(pos, Default::default());
+    cx.run_until_parked();
+    assert_eq!(editor.read_with(cx, |e, _| e.cursor_position().line), 2);
+    assert!(cx.debug_bounds("markdown-preview-0").is_some());
+    assert!(cx.debug_bounds("markdown-preview-2").is_none());
+    cx.simulate_keystrokes("down");
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("markdown-preview-2").is_some());
+    assert!(cx.debug_bounds("markdown-preview-3").is_none());
+    assert_eq!(editor.read_with(cx, |e, _| e.value().to_string()), source);
+    assert!(!view.read_with(cx, |w, cx| w.is_dirty(cx)));
+    cx.simulate_input("edited");
+    cx.run_until_parked();
+    let edited = editor.read_with(cx, |e, _| e.value().to_string());
+    assert_eq!(edited.replace("edited", ""), source);
+    assert_ne!(edited, source);
+    cx.dispatch_action(super::Save);
+    cx.run_until_parked();
+    assert_eq!(std::fs::read_to_string(path).unwrap(), edited);
+    cx.simulate_keystrokes(if cfg!(target_os = "macos") {
+        "cmd-z"
+    } else {
+        "ctrl-z"
+    });
+    cx.run_until_parked();
+    assert_eq!(editor.read_with(cx, |e, _| e.value().to_string()), source);
+}
+
+#[gpui::test]
+fn first_save_as_markdown_previews_existing_lines(cx: &mut gpui::TestAppContext) {
+    cx.update(gpui_component::init);
+    cx.update(bind_keys);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("notes.md");
+    let (_view, cx) =
+        cx.add_window_view(|window, cx| Workspace::with_document(Document::default(), window, cx));
+    cx.simulate_input("# Title\n\nBody");
+    cx.dispatch_action(super::Save);
+    cx.simulate_new_path_selection(|_| Some(path.clone()));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("markdown-preview-0").is_some());
+    assert!(cx.debug_bounds("markdown-preview-2").is_none());
+    assert_eq!(std::fs::read_to_string(path).unwrap(), "# Title\n\nBody");
+}
+
+#[gpui::test]
 fn markdown_documents_use_markdown_syntax(cx: &mut gpui::TestAppContext) {
     cx.update(gpui_component::init);
     let dir = tempfile::tempdir().unwrap();

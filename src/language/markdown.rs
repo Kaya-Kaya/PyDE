@@ -1,0 +1,169 @@
+//! Buffer rows that can be replaced by independent Markdown previews.
+use gpui_component::input::{Rope, RopeExt};
+use std::ops::{Range, RangeInclusive};
+use tree_sitter::{Node, Point, Tree};
+
+pub(crate) fn preview_blocks(
+    tree: &Tree,
+    text: &Rope,
+    mut visible: Range<usize>,
+    active: &[RangeInclusive<usize>],
+) -> Vec<Range<usize>> {
+    visible.end = visible.end.min(text.lines_len());
+    let mut blocks = Vec::new();
+    if !visible.is_empty() {
+        visit(tree.root_node(), text, &visible, &mut |rows| {
+            if rows.start < visible.end
+                && rows.end > visible.start
+                && !active.iter().any(|selection| {
+                    *selection.start() < rows.end && *selection.end() >= rows.start
+                })
+            {
+                blocks.push(rows);
+            }
+        });
+    }
+    blocks
+}
+
+fn visit(
+    parent: Node<'_>,
+    text: &Rope,
+    visible: &Range<usize>,
+    emit: &mut impl FnMut(Range<usize>),
+) {
+    // Seek past offscreen siblings even in documents with many sections or list items.
+    let mut cursor = parent.walk();
+    if cursor
+        .goto_first_child_for_point(Point::new(visible.start, 0))
+        .is_none()
+    {
+        return;
+    }
+    loop {
+        let node = cursor.node();
+        let start = node.start_position().row;
+        if start >= visible.end {
+            break;
+        }
+        if node.is_named() && !node.is_error() && !node.byte_range().is_empty() {
+            let end = node.end_position();
+            // Block nodes normally include their terminating newline.
+            let mut stop = (end.row + usize::from(end.column != 0)).min(text.lines_len());
+            match node.kind() {
+                "section" | "list" => visit(node, text, visible, emit),
+                "paragraph" => paragraph(node, text, start..stop, visible, emit),
+                // Keep each list item and quote intact, including nested code.
+                _ => {
+                    while stop > start && text.slice_line(stop - 1).to_string().trim().is_empty() {
+                        stop -= 1;
+                    }
+                    if start < stop {
+                        emit(start..stop);
+                    }
+                }
+            }
+        }
+        if !cursor.goto_next_sibling() {
+            break;
+        }
+    }
+}
+
+fn paragraph(
+    node: Node<'_>,
+    text: &Rope,
+    rows: Range<usize>,
+    visible: &Range<usize>,
+    emit: &mut impl FnMut(Range<usize>),
+) {
+    let mut next = rows.start.max(visible.start);
+    let stop = rows.end.min(visible.end);
+    // The block grammar exposes punctuation under `inline`, but has no math
+    // block. Look only at dollar-bearing lines, including offscreen delimiters.
+    if rows.len() > 1
+        && let Some(inline) = node.named_child(0)
+    {
+        let mut cursor = inline.walk();
+        let mut previous = None;
+        let mut opening: Option<usize> = None;
+        for token in inline.children(&mut cursor) {
+            if token.kind() != "$" {
+                continue;
+            }
+            let row = token.start_position().row;
+            if row >= rows.end || (row >= stop && opening.is_none()) {
+                break;
+            }
+            if previous.replace(row) == Some(row) {
+                continue;
+            }
+            let line = text.slice_line(row).to_string();
+            let line = line.trim();
+            if let Some(start) = opening {
+                if line.ends_with("$$") {
+                    for i in next..start.min(stop) {
+                        emit(i..i + 1);
+                    }
+                    emit(start..row + 1);
+                    next = next.max(row + 1);
+                    opening = None;
+                }
+            } else if let Some(rest) = line.strip_prefix("$$")
+                && !rest.contains("$$")
+            {
+                opening = Some(row);
+            }
+        }
+    }
+    for i in next..stop {
+        emit(i..i + 1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui_component::highlighter::SyntaxHighlighter;
+
+    fn blocks(
+        source: &str,
+        visible: Range<usize>,
+        active: &[RangeInclusive<usize>],
+    ) -> Vec<Range<usize>> {
+        let text = Rope::from(source);
+        let mut syntax = SyntaxHighlighter::new("markdown");
+        assert!(syntax.update(None, &text, None));
+        preview_blocks(syntax.tree().unwrap(), &text, visible, active)
+    }
+
+    #[test]
+    fn previews_visible_paragraph_lines_except_selections_and_blanks() {
+        let source = "# Title\n\none\ntwo\nthree\nfour\n  \n## More\nlast";
+        assert_eq!(blocks(source, 2..9, &[3..=4, 7..=7]), [2..3, 5..6, 8..9]);
+    }
+
+    #[test]
+    fn keeps_whole_blocks_across_viewport_edges_and_selection_boundaries() {
+        let source = "Title\n=====\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n```\n# raw\n\n$$\n```";
+        assert_eq!(blocks(source, 1..9, &[]), [0..2, 3..6, 7..12]);
+        assert_eq!(blocks(source, 1..9, &[0..=0, 10..=10]), [3..6]);
+        assert!(blocks(source, 4..5, &[5..=5]).is_empty());
+    }
+
+    #[test]
+    fn groups_only_paired_display_math_within_prose() {
+        let source = "before\n$$\nx + y\n$$\nafter\n$$z$$\n$$\nlast";
+        assert_eq!(blocks(source, 2..3, &[]), [1..4]);
+        assert_eq!(
+            blocks(source, 0..8, &[2..=2]),
+            [0..1, 4..5, 5..6, 6..7, 7..8]
+        );
+    }
+
+    #[test]
+    fn edits_one_list_item_without_splitting_quotes_or_indented_code() {
+        let source = "- one\n- two\n  continued\n\n> quote\n> more\n\n    # raw\n    **raw**";
+        assert_eq!(blocks(source, 0..9, &[0..=0]), [1..3, 4..6, 7..9]);
+    }
+}

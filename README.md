@@ -117,8 +117,12 @@ the search. Click **+** or press **Cmd+N** / **Ctrl+N** to open **New Tab**.
 Under **New…**, choose **Python** (`.py`), **Jupyter** (`.ipynb`),
 or **Markdown** (`.md`). Notebooks start with one empty Python code cell.
 
-Tree-sitter highlights Markdown source in `.md`, `.markdown`, and `.mdx` files
-and in notebook Markdown cells while editing. It recognizes headings, emphasis,
+In `.md`, `.markdown`, and `.mdx` files, move the caret to a line to edit its
+source. Surrounding lines render in place. Selections and search matches show
+source, and multiline elements such as tables, fenced code, and display equations
+open as a unit. Notebook Markdown cells keep their separate edit and preview modes.
+
+Tree-sitter highlights Markdown source while editing. It recognizes headings, emphasis,
 links, inline code, and Python syntax inside fenced `python` blocks.
 
 ### Jupyter notebooks
@@ -630,7 +634,9 @@ the live ty and Ruff integration tests using the same launch options.
   `src/workspace/snippets.rs` connects them to the editor.
 - `src/document.rs` handles file I/O and tracks the saved version.
 - `src/notebook/` handles nbformat data and the local Jupyter kernel bridge.
-  `math.rs` renders equations with RaTeX for `src/workspace/notebook/markdown.rs`.
+  `math.rs` renders equations with RaTeX for `src/workspace/markdown.rs`.
+- `src/workspace/live_markdown.rs` renders inactive lines in standalone files using
+  the Tree-sitter block ranges in `src/language/markdown.rs`.
   [The Tectonic archive](archive/tectonic/README.md) preserves the previous
   renderer and its build configuration.
 - `src/language/notebook.rs` maps code cells to Python language-service positions and edits.

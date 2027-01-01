@@ -32,6 +32,19 @@ pub(crate) fn highlighter() -> InputHighlighterFactory {
     })
 }
 
+// Standalone Markdown uses the editor's incremental parse to group preview
+// rows. Notebook cells continue to use the ordinary highlighter.
+pub(crate) fn markdown_highlighter(
+    syntax: Rc<RefCell<SyntaxHighlighter>>,
+) -> InputHighlighterFactory {
+    Rc::new(move |_| {
+        Some(Box::new(EditorHighlighter {
+            syntax: syntax.clone(),
+            pending: None,
+        }))
+    })
+}
+
 struct EditorHighlighter {
     syntax: Rc<RefCell<SyntaxHighlighter>>,
     pending: Option<Task<()>>,

@@ -1,11 +1,10 @@
 mod actions;
 mod execution;
 mod language;
-mod markdown;
 mod output;
 mod search;
 mod view;
-use super::{Workspace, typography};
+use super::{Workspace, markdown, typography};
 use crate::{
     document::Document,
     notebook::{Format, multiline, with_source},

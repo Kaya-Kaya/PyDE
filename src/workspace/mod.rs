@@ -8,8 +8,10 @@ mod execution_line;
 mod explorer;
 mod files;
 mod hover_popup;
+mod live_markdown;
 #[cfg(target_os = "macos")]
 mod macos;
+mod markdown;
 mod notebook;
 mod output;
 mod problems;
@@ -77,6 +79,7 @@ pub(crate) struct Workspace {
     tabs: Option<gpui::WeakEntity<Tabs>>,
     edge_inset: Pixels,
     editor: Entity<EditorState>,
+    markdown: Option<live_markdown::Preview>,
     python_editor: Option<Entity<PythonEditor>>,
     search: search::SearchBar,
     breakpoints: GutterDecorationCollection,
@@ -153,8 +156,12 @@ impl Workspace {
                 })
         });
         let python_editor = python.then(|| PythonEditor::new(&editor, None, window, cx));
+        let markdown = (document.editor_language() == "markdown")
+            .then(|| live_markdown::Preview::attach(&editor, window, cx));
         let (problem_highlight, hint_fades, breakpoints) = editor.update(cx, |editor, cx| {
-            editor.set_highlighter_factory(crate::language::highlighter(), cx);
+            if markdown.is_none() {
+                editor.set_highlighter_factory(crate::language::highlighter(), cx);
+            }
             if let Some(controls) = &python_editor {
                 editor.lsp_mut().completion_menu.max_width = typography::completion_width(cx);
                 editor.lsp_mut().completion_provider = Some(Rc::new(Completions {
@@ -211,6 +218,7 @@ impl Workspace {
             tabs: None,
             edge_inset: Pixels::ZERO,
             editor,
+            markdown,
             python_editor,
             search,
             breakpoints,
@@ -299,6 +307,14 @@ impl Workspace {
             editor.set_folding(false, window, cx);
             editor.set_highlighter(self.document.editor_language(), cx);
         });
+        if self.document.editor_language() == "markdown" && self.markdown.is_none() {
+            self.markdown = Some(live_markdown::Preview::attach(&self.editor, window, cx));
+        } else if self.document.editor_language() != "markdown" && self.markdown.take().is_some() {
+            self.editor.update(cx, |editor, cx| {
+                editor.set_spacer_provider(None, cx);
+                editor.set_highlighter_factory(crate::language::highlighter(), cx);
+            });
+        }
     }
 
     fn connect(&mut self, cx: &mut Context<Self>) {
@@ -437,7 +453,11 @@ impl Workspace {
                 .h_full()
                 .appearance(false)
                 .gutter_style(gpui_component::input::GutterStyle::default().with_gap(px(24.)));
-            return surface.pr(self.edge_inset).child(input);
+            return surface.pr(self.edge_inset).child(input).children(
+                self.markdown
+                    .as_ref()
+                    .map(|preview| preview.layer(&self.editor)),
+            );
         };
         surface
             .capture_action(cx.listener(|this, _: &Escape, _, cx| {
