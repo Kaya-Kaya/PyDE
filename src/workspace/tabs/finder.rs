@@ -718,9 +718,12 @@ impl Render for Finder {
                                 d.mt_1().border_t_1().border_color(cx.theme().border)
                             })
                             .child(
-                                Icon::Search
-                                    .medium()
-                                    .text_color(cx.theme().muted_foreground),
+                                match self.source {
+                                    Source::Actions(_) => Icon::ActionPrompt,
+                                    _ => Icon::Search,
+                                }
+                                .medium()
+                                .text_color(cx.theme().muted_foreground),
                             )
                             .child(
                                 div().flex_1().min_w_0().child(
