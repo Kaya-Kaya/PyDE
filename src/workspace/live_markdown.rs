@@ -154,7 +154,16 @@ impl Preview {
             }
         }
         let syntax = self.syntax.borrow();
-        let tree = syntax.tree()?;
+        let temporary;
+        let tree = if let Some(tree) = syntax
+            .tree()
+            .filter(|tree| tree.root_node().named_child_count() > 0)
+        {
+            tree
+        } else {
+            temporary = language::viewport_tree(&text, visible.clone())?;
+            &temporary
+        };
         let mut ranges = language::preview_blocks(tree, &text, visible.clone(), &active);
         let cursor = state.cursor();
         let current = text.offset_to_point(cursor).row;
@@ -178,7 +187,10 @@ impl Preview {
         for range in ranges {
             let last = range.end - 1;
             let start = map.buffer_line_to_display_row(range.start);
-            let end = map.buffer_line_to_display_row_range(last)?.end;
+            let Some(display) = map.buffer_line_to_display_row_range(last) else {
+                continue;
+            };
+            let end = display.end;
             let top = anchor + height * (start as isize - first as isize) as f32;
             let extra = self.extra.0.borrow().get(&last).copied().unwrap_or(0);
             let area = Bounds::new(

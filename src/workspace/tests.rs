@@ -342,6 +342,51 @@ fn markdown_list_continuations_keep_their_own_lines(cx: &mut gpui::TestAppContex
 }
 
 #[gpui::test]
+fn large_markdown_previews_each_scroll_frame_while_parse_is_pending(cx: &mut gpui::TestAppContext) {
+    cx.update(gpui_component::init);
+    let mut doc = Document::untitled(crate::document::FileKind::Markdown);
+    doc.saved = "## Heading\n**Body** with `code`\n- item\n\n"
+        .repeat(1000)
+        .into();
+    let (view, cx) = cx.add_window_view(move |w, cx| {
+        let workspace = Workspace::with_document(doc, w, cx);
+        // Hold the shared tree empty without relying on parser timing.
+        workspace.editor.update(cx, |e, cx| {
+            e.set_highlighter_factory(std::rc::Rc::new(|_| None), cx);
+        });
+        workspace
+    });
+    let editor = view.read_with(cx, |w, _| w.editor.clone());
+    for y in [0., 1359., 56023., 3040.] {
+        cx.update(|window, cx| {
+            editor.update(cx, |e, cx| {
+                e.set_scroll_offset(gpui::point(px(0.), px(-y)), cx)
+            });
+            window.draw(cx).clear(cx);
+            let state = editor.read(cx);
+            let input = state.input_bounds().scale(window.scale_factor());
+            let left = (state.text_bounds().unwrap().left() + state.text_origin_offset().unwrap())
+                .scale(window.scale_factor())
+                .round();
+            let quads = window.painted_quads();
+            for row in state.visible_row_range().unwrap().filter(|r| r % 4 != 3) {
+                let b = state.row_bounds(row).unwrap().scale(window.scale_factor());
+                let mid = b.center().y;
+                if mid > input.top() && mid < input.bottom() {
+                    assert!(
+                        quads.iter().any(|q| q.bounds.left() == left
+                            && q.bounds.right() == input.right()
+                            && q.bounds.top() <= mid
+                            && q.bounds.bottom() > mid),
+                        "missing preview for row {row} at scroll offset {y}"
+                    );
+                }
+            }
+        });
+    }
+}
+
+#[gpui::test]
 fn markdown_preview_covers_partially_scrolled_rows(cx: &mut gpui::TestAppContext) {
     cx.update(gpui_component::init);
     let mut doc = Document::untitled(crate::document::FileKind::Markdown);

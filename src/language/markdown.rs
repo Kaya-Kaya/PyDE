@@ -3,6 +3,55 @@ use gpui_component::input::{Rope, RopeExt};
 use std::ops::{Range, RangeInclusive};
 use tree_sitter::{Node, Point, Tree};
 
+/// A cancelled initial parse leaves an empty document tree until the background
+/// retry completes. Parse just the viewport with a little surrounding context.
+/// Included ranges keep byte offsets and row numbers in document coordinates.
+pub(crate) fn viewport_tree(text: &Rope, visible: Range<usize>) -> Option<Tree> {
+    if visible.is_empty() || visible.end > text.lines_len() || text.len() == 0 {
+        return None;
+    }
+    let start = text.line_start_offset(visible.start);
+    let end = text.line_end_offset(visible.end - 1);
+    if end.saturating_sub(start) > 128 * 1024 {
+        return None;
+    }
+    let before = text.line_start_offset(visible.start.saturating_sub(32));
+    let after = text.line_end_offset((visible.end + 31).min(text.lines_len() - 1));
+    let start = if start - before <= 16384 {
+        before
+    } else {
+        start
+    };
+    let end = if after - end <= 16384 { after } else { end };
+    let point = |offset| {
+        let p = text.offset_to_point(offset);
+        Point::new(p.row, p.column)
+    };
+    let grammar =
+        gpui_component::highlighter::LanguageRegistry::singleton().language("markdown")?;
+    let mut parser = tree_sitter::Parser::new();
+    parser.set_language(&grammar.language?).ok()?;
+    parser
+        .set_included_ranges(&[tree_sitter::Range {
+            start_byte: start,
+            end_byte: end,
+            start_point: point(start),
+            end_point: point(end),
+        }])
+        .ok()?;
+    parser.parse_with_options(
+        &mut |offset, _| {
+            if offset >= end {
+                return &[][..];
+            }
+            let (chunk, base) = text.chunk(offset);
+            &chunk.as_bytes()[offset - base..]
+        },
+        None,
+        None,
+    )
+}
+
 /// Use the block grammar so a `#` inside a code fence stays ordinary source.
 pub(crate) fn heading_level(tree: &Tree, row: usize, bytes: Range<usize>) -> Option<u8> {
     let mut node = tree
@@ -206,6 +255,28 @@ mod tests {
         let mut syntax = SyntaxHighlighter::new("markdown");
         assert!(syntax.update(None, &text, None));
         preview_blocks(syntax.tree().unwrap(), &text, visible, active)
+    }
+
+    #[test]
+    fn viewport_parse_preserves_document_offsets_before_full_parse() {
+        let source = "## Résumé\n\n- item\n  continued\n\n```python\n# code\n```\n\n".repeat(1000);
+        let text = Rope::from(source.as_str());
+        for row in [0, 4500, 8991] {
+            let visible = row..row + 8;
+            let tree = viewport_tree(&text, visible.clone()).unwrap();
+            assert_eq!(
+                preview_blocks(&tree, &text, visible, &[]),
+                [row..row + 1, row + 2..row + 4, row + 5..row + 8]
+            );
+            assert_eq!(
+                heading_level(
+                    &tree,
+                    row,
+                    text.line_start_offset(row)..text.line_end_offset(row)
+                ),
+                Some(2)
+            );
+        }
     }
 
     #[test]
