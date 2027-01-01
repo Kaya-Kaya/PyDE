@@ -203,7 +203,7 @@ impl Workspace {
             return terminal.read(cx).icon.normal().text_color(cx.theme().green);
         }
         if self.welcome {
-            return Icon::Plus.normal();
+            return Icon::NewTab.normal();
         }
         if self.document.path.is_none() {
             match self.document.untitled_kind {
