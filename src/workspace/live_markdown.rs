@@ -3,8 +3,9 @@
 use super::{markdown, typography};
 use crate::language;
 use gpui::{
-    AnyElement, App, AvailableSpace, Bounds, ContentMask, Entity, InteractiveElement, IntoElement,
-    ParentElement, Pixels, Styled, Window, canvas, div, fill, point, px, size,
+    AnyElement, App, AvailableSpace, Bounds, ContentMask, Entity, Focusable, InteractiveElement,
+    IntoElement, MouseButton, ParentElement, Pixels, Styled, StyledText, TextLayout, Window,
+    canvas, div, fill, point, px, size,
 };
 use gpui_component::{
     ActiveTheme,
@@ -35,6 +36,7 @@ pub(super) struct Preview {
 struct Block {
     bounds: Bounds<Pixels>,
     element: AnyElement,
+    caret: Option<(TextLayout, usize, Pixels)>,
 }
 
 impl Preview {
@@ -51,6 +53,7 @@ impl Preview {
 
     pub(super) fn layer(&self, editor: &Entity<EditorState>) -> impl IntoElement + use<> {
         let preview = self.clone();
+        let focus = editor.clone();
         let editor = editor.clone();
         canvas(
             move |bounds, window, cx| {
@@ -58,7 +61,7 @@ impl Preview {
                     .layout(&editor, bounds, window, cx)
                     .unwrap_or_default()
             },
-            |_, blocks, window, cx| {
+            move |_, blocks, window, cx| {
                 let background = cx
                     .theme()
                     .highlight_theme
@@ -67,12 +70,26 @@ impl Preview {
                     .unwrap_or(cx.theme().background);
                 for mut block in blocks {
                     window.paint_quad(fill(block.bounds, background));
+                    if block.caret.is_some()
+                        && let Some(color) = cx.theme().highlight_theme.style.editor_active_line
+                    {
+                        window.paint_quad(fill(block.bounds, color));
+                    }
                     window.with_content_mask(
                         Some(ContentMask {
                             bounds: block.bounds,
                         }),
                         |window| {
                             block.element.paint(window, cx);
+                            if let Some((layout, index, height)) = block.caret
+                                && focus.focus_handle(cx).is_focused(window)
+                                && let Some(origin) = layout.position_for_index(index)
+                            {
+                                window.paint_quad(fill(
+                                    Bounds::new(origin, size(px(1.5), height)),
+                                    cx.theme().caret,
+                                ));
+                            }
                         },
                     );
                 }
@@ -101,9 +118,9 @@ impl Preview {
             return None;
         }
         let text = state.text().clone();
-        let mut active: Vec<_> = state
-            .selections()
-            .into_iter()
+        let selections = state.selections();
+        let mut active: Vec<_> = selections
+            .iter()
             .map(|(r, _)| text.offset_to_point(r.start).row..=text.offset_to_point(r.end).row)
             .collect();
         let search = state.search_session();
@@ -117,7 +134,23 @@ impl Preview {
             }
         }
         let syntax = self.syntax.borrow();
-        let ranges = language::preview_blocks(syntax.tree()?, &text, visible.clone(), &active);
+        let tree = syntax.tree()?;
+        let mut ranges = language::preview_blocks(tree, &text, visible.clone(), &active);
+        let cursor = state.cursor();
+        let current = text.offset_to_point(cursor).row;
+        let heading = if visible.contains(&current)
+            && !state.is_composing()
+            && matches!(selections.as_slice(), [(r,_)] if r.is_empty())
+            && !active[1..].iter().any(|rows| rows.contains(&current))
+        {
+            let bytes = text.line_start_offset(current)..text.line_end_offset(current);
+            language::heading_level(tree, current, bytes)
+        } else {
+            None
+        };
+        if heading.is_some() {
+            ranges.push(current..current + 1);
+        }
         let map = state.display_map();
         let anchor = state.row_bounds(visible.start)?.top();
         let first = map.buffer_line_to_display_row(visible.start);
@@ -138,25 +171,71 @@ impl Preview {
                     .clone()
                     .map(|i| map.visible_wrap_row_count_for_buffer_line(i))
                     .sum();
-                rows.push((range, count, area, text.slice(bytes).to_string()));
+                rows.push((
+                    range,
+                    count,
+                    area,
+                    text.slice(bytes.clone()).to_string(),
+                    bytes,
+                ));
             }
         }
-        drop(syntax);
-
         let mut blocks = Vec::new();
         let mut extra = self.extra.0.borrow_mut();
         let mut measured = BTreeMap::new();
-        for (range, count, area, source) in rows {
+        for (range, count, area, source, bytes) in rows {
             let row = range.start;
-            let mut element = div()
-                .id(("markdown-row", row))
-                .debug_selector(move || format!("markdown-preview-{row}"))
-                .w(width)
-                .text_size(typography::editor(cx))
-                .line_height(height)
-                .text_color(cx.theme().foreground)
-                .child(markdown::preview(source.into(), cx))
-                .into_any_element();
+            let mut caret = None;
+            let mut element = if let Some(level) = heading.filter(|_| row == current) {
+                let font_size = markdown::heading_size(level, typography::editor(cx));
+                let line_height = font_size * if level == 1 { 1.25 } else { 1.35 };
+                let start = bytes.start;
+                let styles = syntax.styles(&bytes, &*cx.theme().highlight_theme);
+                let title = StyledText::new(source).with_highlights(styles.into_iter().filter_map(
+                    |(r, s)| {
+                        let clipped = r.start.max(start)..r.end.min(bytes.end);
+                        (!clipped.is_empty())
+                            .then(|| (clipped.start - start..clipped.end - start, s))
+                    },
+                ));
+                let layout = title.layout().clone();
+                caret = Some((layout.clone(), cursor - start, line_height));
+                let target = editor.clone();
+                div()
+                    .id(("markdown-source", row))
+                    .debug_selector(move || format!("markdown-source-{row}"))
+                    .w(width)
+                    .font_family(cx.theme().mono_font_family.clone())
+                    .text_size(font_size)
+                    .line_height(line_height)
+                    .text_color(cx.theme().foreground)
+                    .on_mouse_down(MouseButton::Left, move |event, _, cx| {
+                        if event.click_count == 1 && event.modifiers == Default::default() {
+                            let offset = start
+                                + layout
+                                    .index_for_position(event.position)
+                                    .unwrap_or_else(|i| i);
+                            let target = target.clone();
+                            cx.defer(move |cx| {
+                                target.update(cx, |state, cx| {
+                                    state.set_selected_range(offset..offset, cx)
+                                })
+                            });
+                        }
+                    })
+                    .child(title)
+                    .into_any_element()
+            } else {
+                div()
+                    .id(("markdown-row", row))
+                    .debug_selector(move || format!("markdown-preview-{row}"))
+                    .w(width)
+                    .text_size(typography::editor(cx))
+                    .line_height(height)
+                    .text_color(cx.theme().foreground)
+                    .child(markdown::preview(source.into(), cx))
+                    .into_any_element()
+            };
             let measured_size = element.layout_as_root(
                 size(AvailableSpace::Definite(width), AvailableSpace::MinContent),
                 window,
@@ -171,13 +250,21 @@ impl Preview {
             // reach the editor, including over links and code blocks.
             window.with_content_mask(
                 Some(ContentMask {
-                    bounds: Bounds::default(),
+                    bounds: if caret.is_some() {
+                        bounds
+                    } else {
+                        Bounds::default()
+                    },
                 }),
                 |window| {
                     element.prepaint_at(area.origin, window, cx);
                 },
             );
-            blocks.push(Block { bounds, element });
+            blocks.push(Block {
+                bounds,
+                element,
+                caret,
+            });
         }
         // Only replace measurements in the viewport. Retaining earlier heights
         // keeps scrolling stable when an expanded heading goes off screen.

@@ -3,6 +3,37 @@ use gpui_component::input::{Rope, RopeExt};
 use std::ops::{Range, RangeInclusive};
 use tree_sitter::{Node, Point, Tree};
 
+/// Use the block grammar so a `#` inside a code fence stays ordinary source.
+pub(crate) fn heading_level(tree: &Tree, row: usize, bytes: Range<usize>) -> Option<u8> {
+    let mut node = tree
+        .root_node()
+        .named_descendant_for_byte_range(bytes.start, bytes.end)?;
+    loop {
+        match node.kind() {
+            "atx_heading" => {
+                return node
+                    .named_child(0)?
+                    .kind()
+                    .strip_prefix("atx_h")?
+                    .strip_suffix("_marker")?
+                    .parse()
+                    .ok();
+            }
+            "setext_heading" => {
+                let underline = node.named_child(1)?;
+                return (row < underline.start_position().row).then_some(
+                    if underline.kind() == "setext_h1_underline" {
+                        1
+                    } else {
+                        2
+                    },
+                );
+            }
+            _ => node = node.parent()?,
+        }
+    }
+}
+
 pub(crate) fn preview_blocks(
     tree: &Tree,
     text: &Rope,
@@ -135,6 +166,24 @@ mod tests {
         let mut syntax = SyntaxHighlighter::new("markdown");
         assert!(syntax.update(None, &text, None));
         preview_blocks(syntax.tree().unwrap(), &text, visible, active)
+    }
+
+    #[test]
+    fn heading_source_sizes_follow_block_structure() {
+        let text = Rope::from("  ## Heading\n\nTitle\n===\n\n```\n# comment\n```\n");
+        let mut syntax = SyntaxHighlighter::new("markdown");
+        assert!(syntax.update(None, &text, None));
+        let level = |row| {
+            heading_level(
+                syntax.tree().unwrap(),
+                row,
+                text.line_start_offset(row)..text.line_end_offset(row),
+            )
+        };
+        assert_eq!(level(0), Some(2));
+        assert_eq!(level(2), Some(1));
+        assert_eq!(level(3), None);
+        assert_eq!(level(6), None);
     }
 
     #[test]

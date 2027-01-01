@@ -327,6 +327,30 @@ fn notebook_tab_completes_in_focused_cell_and_saves_local_edits(cx: &mut gpui::T
 }
 
 #[gpui::test]
+fn markdown_heading_source_tracks_size_and_clicks(cx: &mut gpui::TestAppContext) {
+    cx.update(gpui_component::init);
+    cx.update(bind_keys);
+    let mut doc = Document::untitled(crate::document::FileKind::Markdown);
+    doc.saved = "intro\n## Heading\n".into();
+    let (view, cx) = cx.add_window_view(move |w, cx| Workspace::with_document(doc, w, cx));
+    cx.run_until_parked();
+    let preview = cx.debug_bounds("markdown-preview-1").unwrap();
+    cx.simulate_keystrokes("down");
+    cx.run_until_parked();
+    let source = cx.debug_bounds("markdown-source-1").unwrap();
+    assert_eq!(source.size.height, preview.size.height);
+    let pos = source.origin + gpui::point(px(1.), source.size.height / 2.);
+    cx.simulate_click(pos, Default::default());
+    cx.simulate_input("#");
+    cx.run_until_parked();
+    assert_eq!(
+        view.read_with(cx, |w, cx| w.editor.read(cx).value().to_string()),
+        "intro\n### Heading\n"
+    );
+    assert!(cx.debug_bounds("markdown-source-1").unwrap().size.height < source.size.height);
+}
+
+#[gpui::test]
 fn standalone_markdown_follows_the_caret(cx: &mut gpui::TestAppContext) {
     cx.update(gpui_component::init);
     cx.update(bind_keys);
@@ -339,6 +363,8 @@ fn standalone_markdown_follows_the_caret(cx: &mut gpui::TestAppContext) {
     cx.run_until_parked();
     let editor = view.read_with(cx, |w, _| w.editor.clone());
     assert!(cx.debug_bounds("markdown-preview-0").is_none());
+    let heading = cx.debug_bounds("markdown-source-0").unwrap();
+    assert!(heading.size.height > editor.read_with(cx, |e, _| e.line_height().unwrap()));
     assert!(cx.debug_bounds("markdown-preview-2").is_some());
     assert!(cx.debug_bounds("markdown-preview-5").is_some());
     let pos = cx.debug_bounds("markdown-preview-2").unwrap().origin + gpui::point(px(15.), px(6.));
@@ -347,6 +373,10 @@ fn standalone_markdown_follows_the_caret(cx: &mut gpui::TestAppContext) {
     cx.run_until_parked();
     assert_eq!(editor.read_with(cx, |e, _| e.cursor_position().line), 2);
     assert!(cx.debug_bounds("markdown-preview-0").is_some());
+    assert_eq!(
+        cx.debug_bounds("markdown-preview-0").unwrap().size.height,
+        heading.size.height
+    );
     assert!(cx.debug_bounds("markdown-preview-2").is_none());
     cx.simulate_keystrokes("down");
     cx.run_until_parked();

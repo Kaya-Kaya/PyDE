@@ -22,10 +22,23 @@ pub(super) fn markdown_view(id: &'static str, source: SharedString, cx: &App) ->
         .plugin(Math::Display)
 }
 
+// Match GPUI's Markdown heading scale in both the preview and editable source.
+pub(super) fn heading_size(level: u8, base: gpui::Pixels) -> gpui::Pixels {
+    base * match level {
+        1 => 1.8,
+        2 => 4. / 3.,
+        3 => 17. / 15.,
+        4 => 1.,
+        5 => 14. / 15.,
+        _ => 13. / 15.,
+    }
+}
+
 /// Each row must supply a unique parent element ID for the text view's state.
 pub(super) fn preview(source: SharedString, cx: &App) -> TextView {
     let size = typography::editor(cx);
     let style = TextViewStyle::default()
+        .heading_font_size(move |level, _| heading_size(level, size))
         .paragraph_gap(rems(0.))
         .code_block(StyleRefinement::default().py_0().text_size(size))
         .table_cell(StyleRefinement::default().py_0());

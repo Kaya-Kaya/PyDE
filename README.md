@@ -118,7 +118,8 @@ Under **New…**, choose **Python** (`.py`), **Jupyter** (`.ipynb`),
 or **Markdown** (`.md`). Notebooks start with one empty Python code cell.
 
 In `.md`, `.markdown`, and `.mdx` files, move the caret to a line to edit its
-source. Surrounding lines render in place. Selections and search matches show
+source. Headings keep their font size while you type. Surrounding lines render
+in place. Selections and search matches show
 source, and multiline elements such as tables, fenced code, and display equations
 open as a unit. Notebook Markdown cells keep their separate edit and preview modes.
 
