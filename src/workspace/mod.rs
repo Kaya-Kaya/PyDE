@@ -3,6 +3,7 @@ mod breakpoints;
 mod call_stack;
 mod code_actions;
 mod completion_popup;
+mod dialog;
 mod execution_line;
 mod explorer;
 mod files;
@@ -17,6 +18,8 @@ mod search;
 mod signature_popup;
 mod snippets;
 mod tabs;
+mod terminal;
+pub(crate) use tabs::Projects;
 pub(crate) use tabs::Tabs;
 #[cfg(test)]
 mod tests;
@@ -53,6 +56,7 @@ gpui::actions!(
         OpenFolder,
         NewTab,
         CloseTab,
+        CloseProject,
         ToggleComment,
         MoveLinesUp,
         MoveLinesDown
@@ -60,6 +64,8 @@ gpui::actions!(
 );
 
 pub(crate) struct Workspace {
+    welcome: bool,
+    terminal: Option<Entity<terminal::Terminal>>,
     tabs: Option<gpui::WeakEntity<Tabs>>,
     edge_inset: Pixels,
     editor: Entity<EditorState>,
@@ -113,9 +119,15 @@ pub(crate) struct Workspace {
 
 impl Workspace {
     fn with_document(document: Document, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        Self::new_view(Some(document), window, cx)
+    }
+
+    fn new_view(document: Option<Document>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let tab_size = cx.default_global::<crate::settings::Settings>().tab_size();
         Self::track_filters(cx);
-        let python = document.is_python();
+        let welcome = document.is_none();
+        let document = document.unwrap_or_default();
+        let python = !welcome && document.is_python();
         let editor = cx.new(|cx| {
             EditorState::new(window, cx)
                 .language(if python { "python" } else { "text" })
@@ -140,7 +152,9 @@ impl Workspace {
                     method_name: method_name.clone(),
                 }));
             }
-            editor.focus(window, cx);
+            if !welcome {
+                editor.focus(window, cx);
+            }
             (
                 editor.create_range_decorations_collection(Vec::new(), cx),
                 editor.create_decorations_collection(Vec::new(), cx),
@@ -188,6 +202,8 @@ impl Workspace {
             Self::track_completions(&editor, cx);
         }
         Self {
+            welcome,
+            terminal: None,
             tabs: None,
             edge_inset: Pixels::ZERO,
             editor,
@@ -248,7 +264,8 @@ impl Workspace {
     }
 
     fn refresh_interpreter(&mut self, cx: &mut Context<Self>) {
-        if self.ty_python.is_none()
+        if !self.welcome
+            && self.ty_python.is_none()
             && self
                 .environment
                 .as_ref()
@@ -537,9 +554,14 @@ impl Workspace {
     }
 
     fn panes(&self, output_width: Pixels, cx: &Context<Self>) -> impl IntoElement {
-        if !self.document.is_python() {
+        if self.folder.is_none() && !self.document.is_python() {
             return self.editor_pane(cx).into_any_element();
         }
+        Self::split_panes(self.editor_pane(cx), self.right_panel(cx), output_width)
+            .into_any_element()
+    }
+
+    fn right_panel(&self, cx: &Context<Self>) -> gpui::AnyElement {
         let debugging = self.debug_commands.is_some();
         let output = if debugging {
             blue_divider(v_resizable("debug-split"))
@@ -559,7 +581,7 @@ impl Workspace {
         } else {
             self.output_pane(cx).into_any_element()
         };
-        let sidebar = if let Some(problems) = self.problems_pane(cx) {
+        if let Some(problems) = self.problems_pane(cx) {
             blue_divider(v_resizable("sidebar-split"))
                 .with_state(&self.sidebar_split)
                 .child(
@@ -576,21 +598,34 @@ impl Workspace {
                 .into_any_element()
         } else {
             output
-        };
+        }
+    }
 
+    fn split_panes(
+        left: impl IntoElement,
+        right: impl IntoElement,
+        output_width: Pixels,
+    ) -> impl IntoElement {
         blue_divider(h_resizable("workspace-split"))
             .child(
                 resizable_panel()
                     .size_range(px(220.)..Pixels::MAX)
-                    .child(self.editor_pane(cx)),
+                    .child(left),
             )
             .child(
                 resizable_panel()
                     .size(output_width)
                     .size_range(px(200.)..Pixels::MAX)
-                    .child(sidebar),
+                    .child(right),
             )
-            .into_any_element()
+    }
+
+    fn output_width(window: &Window, sidebar: Pixels) -> Pixels {
+        if sidebar > Pixels::ZERO {
+            ((window.viewport_size().width - sidebar) * 0.36).clamp(px(200.), px(346.))
+        } else {
+            px(346.)
+        }
     }
 }
 
@@ -650,6 +685,9 @@ fn status_bar(cx: &App) -> gpui::Div {
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.edge_inset = Self::window_inset(window);
+        if self.welcome {
+            return self.right_panel(cx);
+        }
         if !self.document.is_python() {
             // GPUI reserves three digits. Let additional digits use the unused
             // breakpoint and lightbulb space before widening the gutter.
@@ -676,11 +714,7 @@ impl Render for Workspace {
                 tabs.read(cx).reserved_width(window, cx)
             });
         // With docked tabs, base the initial split on the remaining workspace.
-        let output_width = if sidebar > Pixels::ZERO {
-            ((window.viewport_size().width - sidebar) * 0.36).clamp(px(200.), px(346.))
-        } else {
-            px(346.)
-        };
+        let output_width = Self::output_width(window, sidebar);
         window_frame(cx)
             .on_action(cx.listener(Self::save))
             .child(
@@ -726,6 +760,7 @@ impl Render for Workspace {
                         .child(problems::counters(&self.status, cx)),
                 ),
             )
+            .into_any_element()
     }
 }
 
@@ -736,6 +771,8 @@ pub(crate) fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-n", NewTab, Some("PydeTabs")),
         KeyBinding::new("cmd-w", CloseTab, Some("PydeTabs")),
         KeyBinding::new("ctrl-w", CloseTab, Some("PydeTabs")),
+        KeyBinding::new("cmd-shift-w", CloseProject, Some("PydeTabs")),
+        KeyBinding::new("ctrl-shift-w", CloseProject, Some("PydeTabs")),
         KeyBinding::new("cmd-o", OpenFiles, Some("PydeTabs")),
         KeyBinding::new("cmd-shift-o", OpenFolder, Some("PydeTabs")),
         KeyBinding::new("ctrl-shift-o", OpenFolder, Some("PydeTabs")),

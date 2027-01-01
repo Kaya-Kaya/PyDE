@@ -47,15 +47,21 @@ impl Tabs {
         self.opening_project = true;
         let parent = window.window_handle();
         let tabs = cx.weak_entity();
+        let page = self.active_page(cx);
         let location = self
             .history
+            .borrow()
             .last_project_location
             .clone()
             .filter(|p| p.is_dir())
             .or_else(|| dirs::document_dir().filter(|p| p.is_dir()))
             .or_else(dirs::home_dir)
             .unwrap_or_default();
-        let bounds = Bounds::centered(None, size(px(570.), px(538.)), cx);
+        let bounds = Bounds::centered(
+            None,
+            size(px(570.), if setup.is_some() { px(340.) } else { px(460.) }),
+            cx,
+        );
         #[cfg(target_os = "macos")]
         let options = gpui_component::TitleBar::window_options();
         #[cfg(not(target_os = "macos"))]
@@ -75,7 +81,7 @@ impl Tabs {
                 } else {
                     "New Project"
                 });
-                let view = cx.new(|cx| Form::new(tabs, parent, location, setup, window, cx));
+                let view = cx.new(|cx| Form::new(tabs, parent, location, setup, page, window, cx));
                 cx.new(|cx| Root::new(view, window, cx))
             },
         );
@@ -94,6 +100,8 @@ impl Tabs {
 }
 
 struct Form {
+    page: Option<gpui::EntityId>,
+    height: crate::workspace::dialog::Height,
     setup: Option<PathBuf>,
     detected: project::environment::Detection,
     install: bool,
@@ -155,9 +163,11 @@ impl Form {
         parent: AnyWindowHandle,
         location: PathBuf,
         setup: Option<PathBuf>,
+        page: Option<gpui::EntityId>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        let height = crate::workspace::dialog::watch(window, cx);
         let name = cx.new(|cx| InputState::new(window, cx).placeholder("my-project"));
         let location =
             cx.new(|cx| InputState::new(window, cx).default_value(location.display().to_string()));
@@ -206,6 +216,8 @@ impl Form {
         })
         .detach();
         Self {
+            page,
+            height,
             tabs,
             parent,
             name,
@@ -399,6 +411,20 @@ impl Form {
                     let _ = s.tabs.update(cx, |tabs, cx| {
                         if tabs.project.as_ref() == Some(&root) {
                             tabs.refresh_setup_files(parent, cx);
+                            if let Some(profiles) = &tabs.profiles {
+                                match project::runs::Profiles::load_for_session(
+                                    &root,
+                                    tabs.session.clone(),
+                                ) {
+                                    Ok(updated) => profiles.update(cx, |state, cx| {
+                                        *state = updated;
+                                        cx.notify();
+                                    }),
+                                    Err(err) => {
+                                        eprintln!("Cannot reload run configurations: {err:#}")
+                                    }
+                                }
+                            }
                             tabs.reload_environment(cx);
                         }
                     });
@@ -437,7 +463,7 @@ impl Form {
                     Ok((project, doc)) => {
                         let _ = this.parent.update(cx, |_, parent, cx| {
                             let _ = this.tabs.update(cx, |tabs, cx| {
-                                tabs.created_project(project, doc, parent, cx)
+                                tabs.created_project(project, doc, this.page, parent, cx)
                             });
                             parent.activate_window();
                         });
@@ -508,7 +534,6 @@ impl Render for Form {
         };
         let body = div()
             .id("project-options")
-            .flex_1()
             .min_h_0()
             .overflow_y_scroll()
             .px(padding)
@@ -579,7 +604,8 @@ impl Render for Form {
                                 })),
                         )
                         .when(self.advanced, |body| {
-                            body.when(self.pin, |body| {
+                            body.child(div().flex().flex_col().gap_3().pl_5()
+                                .when(self.pin, |body| {
                                     body.child(switch("Pin exact version", self.exact, |s, v| {
                                         s.exact = v
                                     }))
@@ -596,15 +622,11 @@ impl Render for Form {
                                         "Build backend",
                                         select("Build backend", &self.backend),
                                     ))
-                                }))
+                                })))
                         })
                     ),
             );
-        let frame = div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .text_size(typography::interface(cx));
+        let frame = div().flex().flex_col().text_size(typography::interface(cx));
         #[cfg(target_os = "macos")]
         let frame = frame.child(crate::workspace::title_bar(
             if setup {
@@ -614,12 +636,12 @@ impl Render for Form {
             },
             cx,
         ));
-        frame
+        let frame = frame
             .when(!self.busy, |d| d.child(body))
             .when(self.busy, |d| {
                 d.child(
                     div()
-                        .flex_1()
+                        .py_6()
                         .flex()
                         .items_center()
                         .justify_center()
@@ -632,6 +654,7 @@ impl Render for Form {
             })
             .child(
                 div()
+                    .flex_shrink_0()
                     .border_t_1()
                     .border_color(colors.border)
                     .px(padding)
@@ -693,6 +716,7 @@ impl Render for Form {
                                     ),
                             ),
                     ),
-            )
+            );
+        crate::workspace::dialog::fit(frame, window, cx, &self.height)
     }
 }

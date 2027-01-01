@@ -1,4 +1,5 @@
 //! Project scaffolding and interpreter selection, independent of the UI.
+mod credentials;
 pub(crate) mod environment;
 pub(crate) mod metadata;
 pub(crate) mod runs;
@@ -186,7 +187,10 @@ impl Options {
                 }
                 run(cmd.arg(&root))?;
                 let entry = if kind == KINDS[0] {
-                    root.join("main.py")
+                    fs::create_dir(root.join("src"))?;
+                    let entry = root.join("src/main.py");
+                    fs::rename(root.join("main.py"), &entry)?;
+                    entry
                 } else {
                     fs::read_dir(root.join("src"))?
                         .filter_map(Result::ok)
@@ -204,7 +208,8 @@ impl Options {
                 } else {
                     interpreter
                 };
-                let entry = root.join("main.py");
+                fs::create_dir(root.join("src"))?;
+                let entry = root.join("src/main.py");
                 fs::File::create_new(&entry)?;
                 (Runtime::Python(python), entry)
             }
@@ -218,6 +223,7 @@ impl Options {
         }
         let project = Project { root, runtime };
         metadata::configure(&project, requirement.as_deref(), base.as_deref())?;
+        runs::initialize_default(&project.root, &entry)?;
         Ok((project, Document::open(&entry)?))
     }
 }
@@ -343,7 +349,16 @@ mod tests {
                 },
             }
             .create()?;
-            assert!(entry.path.unwrap().is_file());
+            let entry = entry.path.unwrap();
+            assert!(entry.is_file() && entry.starts_with(project.root.join("src")));
+            let profiles = runs::Profiles::load(&project.root)?;
+            assert_eq!(profiles.run.len(), 1);
+            let launch = profiles.current().unwrap().launch(&project.root, false)?;
+            if index == 1 {
+                assert!(launch.entry_point.is_some());
+            } else {
+                assert_eq!(launch.script, Some(entry));
+            }
             assert_eq!(
                 metadata::load(&project.root)?,
                 Some(project.runtime.clone())

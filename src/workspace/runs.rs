@@ -1,5 +1,6 @@
 //! Run and Debug share the same selected project configuration.
 mod editor;
+mod fields;
 
 use super::{Workspace, typography};
 use crate::{
@@ -125,14 +126,13 @@ impl Workspace {
         let Some(profile) = state.current() else {
             return self.start_run(debug, Launch::default(), window, cx);
         };
-        let mut config = match profile.launch(&state.root, debug) {
-            Ok(launch) => launch,
-            Err(err) => return report(err, window, cx),
+        let Some(tabs) = self.tabs.as_ref().and_then(|tabs| tabs.upgrade()) else {
+            return;
         };
-        if !state.trusted {
+        if !tabs.read(cx).runs_trusted() {
             let profile = profile.clone();
             let detail = format!(
-                "{}\n\nConfigurations can execute commands and load environment files. Review .pyde/project.toml before trusting this project for this session.\n\nSelected: {}",
+                "{}\n\nConfigurations can execute commands and load environment files. Review .pyde/project.toml before trusting this project. Pyde will remember your approval on this machine.\n\nSelected: {}",
                 state.root.display(),
                 profile.name
             );
@@ -155,7 +155,11 @@ impl Workspace {
                             && this.profiles.as_ref() == Some(&profiles)
                             && profiles.read(cx).current() == Some(&profile)
                         {
-                            profiles.update(cx, |state, _| state.trusted = true);
+                            if let Err(error) =
+                                tabs.update(cx, |tabs, cx| tabs.trust_runs(&profiles.read(cx).root))
+                            {
+                                return report(error, window, cx);
+                            }
                             this.launch_selected(debug, window, cx);
                         }
                     });
@@ -164,6 +168,13 @@ impl Workspace {
             .detach();
             return;
         }
+        let mut config = match state
+            .resolve(profile)
+            .and_then(|p| p.launch(&state.root, debug))
+        {
+            Ok(launch) => launch,
+            Err(err) => return report(err, window, cx),
+        };
         if let Some(script) = &config.script {
             match script.canonicalize() {
                 Ok(path) if Some(&path) == self.document.path.as_ref() => {
@@ -186,7 +197,8 @@ impl Workspace {
                     return report(anyhow::anyhow!("{}: {err}", script.display()), window, cx);
                 }
             }
-        } else if config.module.is_none() && config.shell.is_none() {
+        } else if config.module.is_none() && config.entry_point.is_none() && config.shell.is_none()
+        {
             config.script = self.document.path.clone();
         }
         self.start_run(debug, config, window, cx);

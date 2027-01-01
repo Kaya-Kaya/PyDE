@@ -35,7 +35,7 @@ pub(super) fn button(tabs: WeakEntity<Tabs>, cx: &App) -> impl IntoElement {
         .on_click(move |_, window, cx| {
             let _ = tabs.update(cx, |tabs, cx| tabs.toggle_explorer(window, cx));
         })
-        .child(Icon::Folder.at(14.))
+        .child(Icon::FileExplorer.at(14.))
 }
 
 struct Entry {
@@ -194,6 +194,10 @@ impl Explorer {
         let Some(path) = self.selected.clone() else {
             return;
         };
+        let page = self
+            .tabs
+            .upgrade()
+            .and_then(|tabs| tabs.read(cx).active_page(cx));
         self.task = cx.spawn_in(window, async move |this, cx| {
             let result = cx
                 .background_executor()
@@ -201,9 +205,9 @@ impl Explorer {
                 .await;
             let _ = this.update_in(cx, |this, window, cx| match result {
                 Ok(doc) => {
-                    let _ = this
-                        .tabs
-                        .update(cx, |tabs, cx| tabs.open_tabs(vec![doc], window, cx));
+                    let _ = this.tabs.update(cx, |tabs, cx| {
+                        tabs.open_from_page(page, vec![doc], window, cx)
+                    });
                 }
                 Err(err) => {
                     this.preview = format!("Cannot open file: {err}").into();

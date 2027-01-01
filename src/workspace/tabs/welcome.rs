@@ -1,6 +1,10 @@
-//! Empty-window actions and recent documents. A project is a directory on disk.
-use super::{NewTab, OpenFiles, Tabs, typography};
-use crate::{document::Document, icons::Icon};
+//! New Tab actions and recent documents. A project is a directory on disk.
+use super::{OpenFiles, Tab, Tabs, typography};
+use crate::workspace::terminal::{Exited, Shell, Terminal};
+use crate::{
+    document::{Document, FileKind},
+    icons::Icon,
+};
 use gpui::{
     App, Context, InteractiveElement, IntoElement, ParentElement, PathPromptOptions, PromptLevel,
     StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder,
@@ -12,6 +16,8 @@ use std::{
     io::Write,
     path::{Path, PathBuf},
 };
+
+const NEW_ITEMS_PER_ROW: u16 = 4;
 
 #[derive(Default, Deserialize, Serialize)]
 #[serde(default)]
@@ -25,7 +31,9 @@ pub(super) struct History {
 
 impl History {
     pub(super) fn load() -> Self {
-        let storage = dirs::config_dir().map(|dir| dir.join("pyde/recents.json"));
+        let storage = dirs::config_dir()
+            .filter(|_| !cfg!(test))
+            .map(|dir| dir.join("pyde/recents.json"));
         let mut history: Self = storage
             .as_ref()
             .and_then(|p| fs::read(p).ok())
@@ -99,11 +107,51 @@ fn recents_keep_files_and_projects_separate() -> anyhow::Result<()> {
 }
 
 impl Tabs {
+    fn open_terminal(&mut self, shell: &Shell, window: &mut Window, cx: &mut Context<Self>) {
+        let page = self.active_page(cx);
+        let Some(directory) = self.project.as_ref().or(self.home.as_ref()) else {
+            return;
+        };
+        let terminal = match Terminal::open(shell, directory, cx) {
+            Ok(terminal) => terminal,
+            Err(error) => return Self::welcome_error(error, window, cx),
+        };
+        cx.subscribe_in(
+            &terminal,
+            window,
+            |tabs, terminal, _: &Exited, window, cx| {
+                if let Some(index) = tabs
+                    .files
+                    .iter()
+                    .position(|tab| tab.workspace.read(cx).terminal.as_ref() == Some(&terminal))
+                {
+                    // A shell can exit while a different project owns keyboard focus.
+                    tabs.remove_tab(index, tabs.is_foreground(cx), window, cx);
+                }
+            },
+        )
+        .detach();
+        let workspace = self.page_panel(window, cx);
+        workspace.update(cx, |workspace, _| workspace.terminal = Some(terminal));
+        self.files.insert(
+            self.pin_count,
+            Tab {
+                workspace,
+                started: false,
+            },
+        );
+        self.activate(self.pin_count, window, cx);
+        self.dismiss_page(page, window, cx);
+    }
+
     pub(in crate::workspace) fn record_save(&mut self, document: &Document) {
-        self.history.files(std::slice::from_ref(document));
+        self.history
+            .borrow_mut()
+            .files(std::slice::from_ref(document));
     }
 
     pub(super) fn choose_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let page = self.active_page(cx);
         let prompt = cx.prompt_for_paths(PathPromptOptions {
             files: false,
             directories: true,
@@ -117,7 +165,7 @@ impl Tabs {
                 .flatten()
                 .map(|paths| paths.and_then(|mut paths| paths.pop()));
             let _ = this.update_in(cx, |this, window, cx| match result {
-                Ok(Some(path)) => this.open_project(path, window, cx),
+                Ok(Some(path)) => this.open_project(path, page, window, cx),
                 Ok(None) => (),
                 Err(err) => Self::welcome_error(err, window, cx),
             });
@@ -139,14 +187,26 @@ impl Tabs {
         &mut self,
         project: crate::project::Project,
         doc: Document,
+        page: Option<gpui::EntityId>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.history.last_project_location = project.root.parent().map(Path::to_owned);
-        self.switch_folder(project.root, Some(doc), window, cx);
+        if let Err(err) = crate::project::session::Session::open(&project.root)
+            .and_then(|mut session| session.trust_runs())
+        {
+            eprintln!("Cannot save trust for the new project: {err}");
+        }
+        self.history.borrow_mut().last_project_location = project.root.parent().map(Path::to_owned);
+        self.switch_folder(project.root, Some(doc), page, window, cx);
     }
 
-    fn open_project(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+    fn open_project(
+        &mut self,
+        path: PathBuf,
+        page: Option<gpui::EntityId>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         cx.spawn_in(window, async move |this, cx| {
             let result = cx
                 .background_executor()
@@ -158,7 +218,7 @@ impl Tabs {
                 .await;
             let _ = this.update_in(cx, |this, window, cx| match result {
                 Ok(path) => {
-                    this.switch_folder(path, None, window, cx);
+                    this.switch_folder(path, None, page, window, cx);
                 }
                 Err(err) => Self::welcome_error(err, window, cx),
             });
@@ -167,13 +227,14 @@ impl Tabs {
     }
 
     fn recent_file(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        let page = self.active_page(cx);
         cx.spawn_in(window, async move |this, cx| {
             let result = cx
                 .background_executor()
                 .spawn(async move { Document::open(&path) })
                 .await;
             let _ = this.update_in(cx, |this, window, cx| match result {
-                Ok(doc) => this.open_tabs(vec![doc], window, cx),
+                Ok(doc) => this.open_from_page(page, vec![doc], window, cx),
                 Err(err) => Self::welcome_error(err, window, cx),
             });
         })
@@ -181,14 +242,11 @@ impl Tabs {
     }
 
     fn recent_list(&self, projects: bool, cx: &Context<Self>) -> impl IntoElement {
+        let history = self.history.borrow();
         let (title, items, empty) = if projects {
-            (
-                "Recent Projects",
-                &self.history.projects,
-                "No recent projects",
-            )
+            ("Recent Projects", &history.projects, "No recent projects")
         } else {
-            ("Recent Files", &self.history.files, "No recent files")
+            ("Recent Files", &history.files, "No recent files")
         };
         let colors = cx.theme();
         let hover = colors.accent;
@@ -212,8 +270,8 @@ impl Tabs {
                     .unwrap_or(path.as_os_str())
                     .to_string_lossy()
                     .into_owned();
-                let parent = path.parent().unwrap_or(path).display().to_string();
                 let full = path.display().to_string();
+                let location = self.home_relative_path(path);
                 let icon = if projects {
                     Icon::Folder.at(14.).text_color(colors.primary)
                 } else {
@@ -242,12 +300,12 @@ impl Tabs {
                                     .truncate()
                                     .text_size(typography::secondary(cx))
                                     .text_color(colors.muted_foreground)
-                                    .child(parent),
+                                    .child(location),
                             ),
                     )
                     .on_click(cx.listener(move |this, _, window, cx| {
                         if projects {
-                            this.open_project(path.clone(), window, cx);
+                            this.open_project(path.clone(), this.active_page(cx), window, cx);
                         } else {
                             this.recent_file(path.clone(), window, cx);
                         }
@@ -255,55 +313,159 @@ impl Tabs {
             }))
     }
 
-    pub(super) fn welcome(&self, window: &Window, cx: &Context<Self>) -> impl IntoElement {
+    pub(super) fn page_layout(
+        &self,
+        active: Option<&Tab>,
+        window: &Window,
+        cx: &Context<Self>,
+    ) -> impl IntoElement {
         let sidebar = self.reserved_width(window, cx);
-        let font = typography::interface(cx);
         let room = window.viewport_size().width - sidebar;
+        let body = div().flex_1().min_h_0().pl(sidebar);
+        let page = |width| {
+            if let Some(terminal) = active.and_then(|tab| tab.workspace.read(cx).terminal.clone()) {
+                terminal.into_any_element()
+            } else if active.is_some() {
+                self.welcome(window, width, cx).into_any_element()
+            } else {
+                div()
+                    .id("empty-workspace")
+                    .debug_selector(|| "empty-workspace".into())
+                    .size_full()
+                    .into_any_element()
+            }
+        };
+        if self.project.is_some()
+            && let Some(panel) = active
+                .map(|tab| &tab.workspace)
+                .or(self.welcome_panel.as_ref())
+        {
+            let width = super::Workspace::output_width(window, sidebar);
+            body.child(super::Workspace::split_panes(
+                page(room - width),
+                panel.clone(),
+                width,
+            ))
+        } else {
+            body.flex().flex_col().child(page(room))
+        }
+    }
+
+    fn welcome(&self, window: &Window, room: gpui::Pixels, cx: &Context<Self>) -> impl IntoElement {
+        let font = typography::interface(cx);
         let colors = cx.theme();
         let hover = colors.accent;
-        let actions = div()
-            .grid()
-            .grid_cols(if room > font * 42. {
-                4
-            } else if room > font * 22. {
-                2
-            } else {
-                1
-            })
-            .gap_2()
-            .children(
-                [
-                    ("Open File", Icon::OpenFolder),
-                    ("Open Folder", Icon::Folder),
-                    ("New File", Icon::Plus),
-                    ("New Project", Icon::Code),
-                ]
-                .into_iter()
-                .map(|(label, icon)| {
+        let available = (room - colors.font_size * 2.).min(font * 48.);
+        let columns = (3 + self.shells.len()).min(usize::from(NEW_ITEMS_PER_ROW)) as u16;
+        let compact = available < font * (12. * f32::from(columns));
+        let tight = available < font * (4. * f32::from(columns));
+        let buttons = |items: [(&'static str, Icon, Option<FileKind>); 3]| {
+            let creating = items[0].2.is_some();
+            div()
+                .id(if creating { "new-items" } else { "open-items" })
+                .when(creating, |d| {
+                    d.grid()
+                        .grid_cols(columns)
+                        .w_full()
+                        .gap_1()
+                        .when(tight, |d| d.gap_0p5())
+                        .overflow_x_scroll()
+                })
+                .when(!creating, |d| {
+                    d.grid()
+                        .grid_cols(if room > font * 35. { 3 } else { 1 })
+                        .gap_2()
+                })
+                .children(items.into_iter().map(|(label, icon, kind)| {
                     div()
                         .id(label)
                         .debug_selector(move || label.into())
+                        .aria_label(label)
                         .cursor_pointer()
                         .flex()
                         .items_center()
                         .justify_center()
                         .gap_2()
-                        .py_3()
+                        .when(!creating, |d| d.py_3())
+                        .when(creating, |d| {
+                            d.flex_grow_1()
+                                .flex_shrink_0()
+                                .px_1()
+                                .when(tight, |d| d.px_0())
+                                .py_2()
+                                .whitespace_nowrap()
+                        })
                         .rounded_lg()
                         .border_1()
                         .border_color(colors.border)
                         .bg(colors.muted)
                         .hover(move |b| b.bg(hover))
                         .child(icon.at(15.).text_color(colors.primary))
-                        .child(label)
-                        .on_click(cx.listener(move |this, _, window, cx| match label {
-                            "Open File" => this.open(&OpenFiles, window, cx),
-                            "New File" => this.new_tab(&NewTab, window, cx),
-                            "New Project" => this.new_project(window, cx),
-                            _ => this.choose_folder(window, cx),
+                        .when(creating && compact, |d| {
+                            d.tooltip(move |window, cx| Tooltip::new(label).build(window, cx))
+                        })
+                        .when(!creating || !compact, |d| d.child(label))
+                        .on_click(cx.listener(move |this, _, window, cx| match kind {
+                            Some(kind) => this.open_from_page(
+                                this.active_page(cx),
+                                vec![Document::untitled(kind)],
+                                window,
+                                cx,
+                            ),
+                            None if label == "Open File" => this.open(&OpenFiles, window, cx),
+                            None if label == "New Project" => this.new_project(window, cx),
+                            None => this.choose_folder(window, cx),
                         }))
-                }),
-            );
+                }))
+        };
+        let actions = div()
+            .child(div().px_2().pb_2().font_semibold().child("New…"))
+            .child(
+                buttons([
+                    ("Python File", Icon::Python, Some(FileKind::Python)),
+                    ("Jupyter Notebook", Icon::Notebook, Some(FileKind::Notebook)),
+                    ("Text File", Icon::Text, Some(FileKind::Text)),
+                ])
+                .children(self.shells.iter().cloned().enumerate().map(
+                    |(index, shell)| {
+                        let path = shell.path.display().to_string();
+                        div()
+                            .id(("shell", index))
+                            .debug_selector(move || format!("shell-{index}"))
+                            .aria_label(format!("Open {} terminal", shell.name))
+                            .tooltip(move |window, cx| Tooltip::new(path.clone()).build(window, cx))
+                            .cursor_pointer()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .gap_1()
+                            .flex_grow_1()
+                            .flex_shrink_0()
+                            .whitespace_nowrap()
+                            .px_1()
+                            .when(tight, |d| d.px_0())
+                            .py_2()
+                            .rounded_lg()
+                            .border_1()
+                            .border_color(colors.border)
+                            .bg(colors.muted)
+                            .hover(move |b| b.bg(hover))
+                            .when(!compact, |d| {
+                                d.child(Icon::Terminal.at(15.).text_color(colors.primary))
+                            })
+                            .when(compact, |d| d.text_size(typography::secondary(cx)))
+                            .child(shell.name.clone())
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.open_terminal(&shell, window, cx)
+                            }))
+                    },
+                )),
+            )
+            .child(div().mt_6().child(buttons([
+                ("Open File", Icon::OpenFolder, None),
+                ("Open Folder", Icon::Folder, None),
+                ("New Project", Icon::Code, None),
+            ])));
         let lists = div()
             .grid()
             .grid_cols(if room > font * 32. { 2 } else { 1 })
@@ -312,11 +474,11 @@ impl Tabs {
             .child(self.recent_list(false, cx))
             .child(self.recent_list(true, cx));
         div()
-            .id("empty-workspace")
-            .debug_selector(|| "empty-workspace".into())
+            .id("new-tab-page")
+            .debug_selector(|| "new-tab-page".into())
             .flex_1()
             .min_h_0()
-            .ml(sidebar)
+            .size_full()
             .overflow_y_scroll()
             .child(
                 div()

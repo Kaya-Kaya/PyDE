@@ -1,18 +1,21 @@
 # Pyde
 
 Open a UTF-8 Python file with `cargo run -- path/to/script.py` or `pyde path/to/script.py`.
-Run `cargo run` without a path to see the welcome screen. **Open File** and
-**New File** open tabs. `pyde` starts without a folder; file-only launches use
+By default, when Pyde starts or a project opens without any files or restored pins, it opens
+**New Tab** with actions and recents. `pyde` starts without a folder; file-only launches use
 global settings and session-only pins. `pyde .` or `pyde path/to/project` opens
 a folder and restores its pins. `pyde . main.py` also focuses the named file.
 **Open Folder** (**Cmd+Shift+O** / **Ctrl+Shift+O**) and **Recent Projects**
-switch workspaces. Pyde asks before closing unsaved tabs or stopping scripts.
-Use the bottom-left folder button to browse files. The status bar shows paths
+open projects in the same window. Each retains its tabs, edits and running scripts.
+Use the bottom-left file tree button to browse files. The status bar shows paths
 relative to the folder, then relative to `~/` where possible.
-Untitled buffers and `.py`, `.pyw`, `.pyi`, `.pyx`, and `.pxd` files use Python
-tools. Other files open as full-width plain text without Output, Diagnostics,
-or format on save. Error, warning, and info counts stay visible at zero on
-the welcome screen and in plain-text tabs. You can toggle the filters there too;
+Untitled Python buffers and `.py`, `.pyw`, `.pyi`, `.pyx`, and `.pxd` files use Python
+tools. Other files use plain text without Python diagnostics or format on save.
+With a folder open, the right panel stays visible so you can run project
+configurations from any tab or the empty workspace, even after closing the last
+file. Standalone text files use the full editor width.
+Error, warning, and info counts stay visible at zero on
+New Tab, the empty workspace and plain-text tabs. You can toggle the filters there too;
 your choices apply across tabs for the current session.
 **New Project** opens a setup window. Choose a name and parent directory;
 Pyde previews the destination and remembers the last successful location.
@@ -24,7 +27,7 @@ a repository and a Python `.gitignore` without making a commit.
   README, description, and the build backend for packages.
   With **Pin Python version** enabled, turn on **Pin exact version** to choose
   a patch release such as `3.14.7` instead of the default minor pin `3.14`.
-  Pyde runs `uv init` and opens `main.py` or the package's `__init__.py`.
+  Pyde runs `uv init` and opens `src/main.py` or the package's `__init__.py`.
   The first Run or Debug uses `uv run` to create `.venv`, resolve dependencies,
   and download Python if necessary. ty picks up the new environment.
 - Without uv, select or browse for a Python 3 executable. The first Run or Debug
@@ -32,6 +35,10 @@ a repository and a Python `.gitignore` without making a commit.
   The selected version determines `requires-python` in `[environment]`: for
   example `>=3.14`, `==3.14.*` (default pin), or `==3.14.7` (exact pin).
   uv projects use `pyproject.toml` and `.python-version` for version selection.
+
+New projects start with a selected Run/Debug configuration. **Main** targets
+`src/main.py` for simple uv and standard Python apps, or the package's
+`__init__.py` for libraries. Packaged uv apps use their generated entry point.
 
 Click the Python indicator in the status bar to choose an interpreter, create
 a virtual environment, install requirements with pip or **Sync Dependencies**
@@ -56,10 +63,10 @@ Paths inside the project are relative. `.pyde/.gitignore` excludes
 get independent IDs with the previous pin order. The last creation location
 is stored in `recents.json`. Run and Debug use the project directory as their
 working directory.
-The welcome screen remembers the ten most recent files and projects separately
+New Tab shows the ten most recent files and projects separately, stored
 in `recents.json` beside the settings file.
 
-Click the folder at the bottom left to open the floating file explorer. The
+Click the file tree at the bottom left to open the floating file explorer. The
 left column shows the parent folder and the right shows the current folder.
 Click a folder to navigate or a file to preview up to 64 KiB of UTF-8 text
 on the right. Its folder appears on the left. Use the back arrow to return.
@@ -70,9 +77,33 @@ Open several files with `pyde first.py second.py` or press **Cmd+O** / **Ctrl+O*
 to choose files. Move the pointer to the far left edge of the window below the
 title bar to reveal the floating vertical tabs. On macOS, the panel stays open
 up to 48 logical pixels beyond the left edge. Click a file to switch tabs.
-The folder button opens the file picker. Click the magnifying glass to filter
+The open-folder button opens the file picker. The closed-folder button opens a
+project. With multiple projects open, the bottom of the sidebar shows the active
+project name and numbered buttons for the others. Drag these buttons to reorder
+projects and change their swipe order. Click a number or swipe left over
+the tab sidebar for the next project or right for the previous one. The list
+follows your gesture and snaps to the more visible project on release. A quick
+flick switches projects even before the halfway point. Each
+swipe moves at most one project. Opening an
+already open folder returns to its existing tabs. Hover over the active project
+name and click **×**, or press **Cmd+Shift+W** / **Ctrl+Shift+W** to close it.
+Right-click a numbered button to close that project without switching to it.
+Closing the last project returns to the standalone workspace.
+Click the magnifying glass to filter
 open tabs by filename. **Enter** switches to the first match and **Esc** clears
-the search. Click **+** or press **Cmd+N** / **Ctrl+N** to start a new untitled tab.
+the search. Click **+** or press **Cmd+N** / **Ctrl+N** to open **New Tab**.
+Under **New…**, choose **Python File** (`.py`), **Jupyter Notebook** (`.ipynb`),
+or **Text File** (`.txt`). Notebooks start with one empty Python code cell and
+open as editable notebook JSON.
+
+**New…** also lists detected shells, with the default shell first. Click a shell
+to open an independent interactive terminal tab in the project folder, or in
+your home directory when no project is open. Shells are discovered from the
+default shell, PATH, standard installation locations and `/etc/shells` on Unix.
+Switching tabs or projects keeps the session alive. Closing the tab ends the
+session, and exiting the shell automatically closes its tab.
+Scroll to review output and drag to select text. Use **Cmd+C/V** on macOS or
+**Ctrl+Shift+C/V** elsewhere to copy and paste. **Ctrl+C** sends an interrupt.
 Press **Cmd+W** / **Ctrl+W** to close the active tab. Drag a tab up or down
 to reorder it. A dot marks
 unsaved edits. Move away to hide the panel, or click the sidebar icon above **+**
@@ -85,7 +116,11 @@ Click a number or press **Cmd+1** through **Cmd+9** (**Ctrl** on Windows/Linux)
 to switch. Remap these keys under **Shortcuts → Pinned Tabs**.
 Drag within the pinned group to change the numbering. New files
 open below the pinned group.
-Closing the last tab returns to the welcome screen.
+Closing the last tab opens **New Tab** by default, even without a project. Turn off
+**Settings → Editor → Open a new tab when the last tab closes** to leave the
+editor blank instead. A second switch then controls whether to open **New Tab**
+when first opening a project without files or restored pins. Both preferences
+default to `true` (`editor.new_tab_on_last_close` and `editor.new_tab_on_project_open`).
 
 Press **Cmd+S** or **Ctrl+S** to save. For an untitled buffer, choose a location
 in the save dialog. **● Unsaved** appears beside the filename until you save
@@ -214,11 +249,21 @@ visible, drag the horizontal divider to adjust its height below Output.
 
 ### Run and Debug configurations
 
-Use the dropdown beside Run and Debug in Output to choose **Current File**
-(the default), create a configuration, or edit/delete the selected one.
+Use the dropdown beside Run and Debug in Output to choose **Current File**,
+create a configuration, or edit/delete the selected one.
 Configurations are shared in `.pyde/project.toml`. The selected name is stored
-in `.pyde/workspace.json`, ignored by `.pyde/.gitignore`. Review the project
-file before trusting its configurations for the current session.
+in `.pyde/workspace.json`, ignored by `.pyde/.gitignore`. Projects created with
+**New Project** are trusted automatically. For other folders, review the project
+file before approving the first named Run or Debug. Pyde remembers that approval
+as `trusted_runs` in the global `workspaces/<id>.json` on this machine. Copied,
+moved and renamed folders require fresh approval.
+
+Project creation and environment setup import `[project.scripts]` from
+`pyproject.toml` as named Run/Debug configurations. For example, a script
+`server = "myapp.server:main"` creates a configuration with `name = "server"`
+and `entry_point = "server"`. Pyde resolves the callable at launch. Repeating
+setup adds missing entries and preserves customized names and arguments.
+Choose **Entry point** to create another configuration for the same script.
 
 ```toml
 [[run]]
@@ -238,17 +283,38 @@ name = "Main"
 script = "src/main.py"
 
 [[run]]
+name = "Development"
+entry_point = "server"
+arguments = ["--port", "8080"]
+env_files = [".env.dev"]
+
+[[run]]
 name = "Build"
 command = "make build"
 ```
 
-Choose one of `script`, `module`, or `command`, or omit all three to use the
+Choose one of `script`, `module`, `entry_point`, or `command`, or omit all four to use the
 current buffer. Script paths, environment files, and the working directory
 are relative to the open folder. Explicit environment values override files.
-Keep secrets out of the shared TOML. In the editor, separate arguments with
-spaces and quote values containing spaces. **Debug arguments** replaces the
-program arguments only for Debug: leave it blank to inherit, or use `[]` to
-pass none. Interpreter arguments apply to both modes.
+Keep secrets out of the shared TOML. Under **Advanced**, use **+** to add one
+argument or file path per row. Spaces are literal, so no shell quoting is needed.
+Environment variables have separate key and value fields. Check **Private** on
+a row to save its key and value in the OS credential store (macOS Keychain,
+Windows Credential Manager or Linux Secret Service). Pyde stores one credential
+per configuration, with only its UUID reference in `workspaces/<id>.json`.
+Renaming a configuration preserves its credential. A new workspace ID starts
+without private variables. Private values are masked in the editor; use the eye
+to reveal them. Unchecking **Private** shares the variable in `.pyde/project.toml`
+on save, after confirmation. **Same as Run** makes
+Debug inherit program arguments. Turn it off to supply a separate list or leave
+the list empty to pass none. Interpreter arguments apply to both modes.
+
+**Credential limits:** Windows limits a generic credential to 2,560 bytes
+(`CRED_MAX_CREDENTIAL_BLOB_SIZE`) for all private variables in a configuration
+combined, including keys and UTF-8 JSON overhead. macOS and Linux do not share
+that specific cap; limits vary by backend. Pyde reports storage errors rather
+than falling back to plaintext. Linux requires a running Secret Service provider
+and the D-Bus development libraries to build.
 
 Script targets open in their own tab and run its current buffer. Modules load
 from disk, like `python -m`; set breakpoints in the active Python file. Direct
@@ -385,7 +451,8 @@ the live ty and Ruff integration tests using the same launch options.
   by Ryan L McIntyre, using [Font Awesome Free](https://fontawesome.com/)
   glyphs by Fonticons, Inc. and [Codicons](https://github.com/microsoft/vscode-codicons)
   by Microsoft ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
-  The Python glyph comes from [Material Design Icons](https://pictogrammers.com/library/mdi/icon/language-python/)
+  The Jupyter glyph comes from [Devicon](https://github.com/devicons/devicon) (MIT).
+  The Python and file tree glyphs come from [Material Design Icons](https://pictogrammers.com/library/mdi/)
   by Pictogrammers (Apache 2.0). The font includes attribution and license text.
 - `src/workspace/typography.rs` sets the editor, interface, and secondary text
   sizes relative to the theme's base size. `hover_popup.rs` and `signature_popup.rs`
@@ -393,16 +460,22 @@ the live ty and Ruff integration tests using the same launch options.
 - `src/workspace/scroll.rs` keeps an ongoing scroll gesture on its original
   pane when the pointer crosses a popup.
 - `src/workspace/tabs.rs` manages open files and the floating vertical tab panel.
-- `src/workspace/tabs/welcome.rs` handles the welcome screen, projects, and recent items.
+- `src/workspace/tabs/projects.rs` keeps project tab groups alive and handles swipe navigation.
+- `src/workspace/tabs/welcome.rs` handles the New Tab page, projects, and recent items.
+- `src/workspace/terminal/` handles shell discovery, interactive processes via
+  `portable-pty`, keyboard input, scrollback and rendering the `vt100` screen.
 - `src/workspace/tabs/new_project.rs` renders project setup; `src/project.rs`
   handles Python discovery, scaffolding, and saved interpreter choices.
+- `src/workspace/dialog.rs` fits project and Run/Debug dialogs to their visible fields.
 - `src/project/environment.rs` detects and prepares environments. `setup.rs`
   handles explicit setup and migration. `src/workspace/tabs/environment.rs`
   renders the indicator and setup reminder.
 - `src/project/metadata.rs` and `src/project/session.rs` store project and
-  workspace state. `src/workspace/tabs/session.rs` switches folders and restores pins.
+  workspace state. `src/workspace/tabs/session.rs` restores pins and manages run trust.
 - `src/project/runs.rs` handles configuration storage and launch arguments.
-  `src/workspace/runs.rs` and `runs/editor.rs` provide the selector and editor.
+  `src/project/credentials.rs` accesses the OS credential store.
+  `src/workspace/runs.rs` and `runs/editor.rs` provide the selector and editor;
+  `runs/fields.rs` renders editable lists and key/value pairs.
 - `src/workspace/explorer.rs` handles folder navigation and file previews.
 - `src/workspace/mod.rs` connects the editor to the UI and defines the layout
   and key bindings. The other files in `workspace/` handle saving, breakpoints, Python

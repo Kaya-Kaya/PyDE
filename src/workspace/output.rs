@@ -2,7 +2,7 @@ use super::Workspace;
 use crate::{icons::Icon, python};
 use gpui::{
     AppContext, Context, Entity, Focusable, InteractiveElement, IntoElement, ParentElement,
-    SharedString, StatefulInteractiveElement, Styled, Window, div, px,
+    SharedString, StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder, px,
 };
 use gpui_component::{
     ActiveTheme,
@@ -94,7 +94,7 @@ impl Workspace {
             tabs.update(cx, |tabs, cx| tabs.setup_environment(window, cx));
             return;
         }
-        if config.module.is_some() {
+        if config.module.is_some() || config.entry_point.is_some() {
             config.active_file = self.document.path.clone();
         }
         if debug
@@ -107,11 +107,12 @@ impl Workspace {
                 .and_then(|v| serde_json::from_value(v).ok())
                 .unwrap_or_default();
         }
-        let source = if config.module.is_some() || config.shell.is_some() {
-            SharedString::default()
-        } else {
-            self.editor.read(cx).value()
-        };
+        let source =
+            if config.module.is_some() || config.entry_point.is_some() || config.shell.is_some() {
+                SharedString::default()
+            } else {
+                self.editor.read(cx).value()
+            };
         self.output = SharedString::default();
         let (sender, input) = smol::channel::bounded(32);
         self.stdin = Some(sender);
@@ -258,13 +259,24 @@ impl Workspace {
 
     pub(super) fn output_pane(&self, cx: &Context<Self>) -> impl IntoElement {
         let running = self.run_task.is_some();
+        let enabled = running
+            || (!self.welcome && self.document.is_python())
+            || self
+                .profiles
+                .as_ref()
+                .and_then(|profiles| profiles.read(cx).current())
+                .is_some_and(|p| {
+                    p.script.is_some()
+                        || p.module.is_some()
+                        || p.entry_point.is_some()
+                        || p.command.is_some()
+                });
         let theme = cx.theme();
         let action =
             |id: &'static str, icon: Icon, label: &'static str, color: gpui::Hsla, debug| {
                 div()
                     .id(id)
                     .aria_label(label)
-                    .cursor_pointer()
                     .rounded_md()
                     .size(px(30.))
                     .flex_shrink_0()
@@ -273,11 +285,21 @@ impl Workspace {
                     .justify_center()
                     .text_color(theme.background)
                     .bg(color)
-                    .hover(|style| style.opacity(0.85))
-                    .tooltip(move |window, cx| Tooltip::new(label).build(window, cx))
-                    .on_click(
-                        cx.listener(move |this, _, window, cx| this.toggle_run(debug, window, cx)),
-                    )
+                    .when(enabled, |button| {
+                        button
+                            .cursor_pointer()
+                            .hover(|style| style.opacity(0.85))
+                            .tooltip(move |window, cx| Tooltip::new(label).build(window, cx))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.toggle_run(debug, window, cx)
+                            }))
+                    })
+                    .when(!enabled, |button| {
+                        button.opacity(0.5).tooltip(|window, cx| {
+                            Tooltip::new("Choose a run configuration or open a Python file")
+                                .build(window, cx)
+                        })
+                    })
                     .child(icon.at(15.))
             };
         div()

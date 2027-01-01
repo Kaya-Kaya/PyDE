@@ -16,6 +16,7 @@ pub(crate) struct Profile {
     pub name: String,
     pub script: Option<String>,
     pub module: Option<String>,
+    pub entry_point: Option<String>,
     pub command: Option<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub arguments: Vec<String>,
@@ -27,6 +28,8 @@ pub(crate) struct Profile {
     pub env_files: Vec<String>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub environment: BTreeMap<String, String>,
+    #[serde(skip)]
+    pub private_environment: BTreeMap<String, String>,
 }
 
 #[derive(Default, Deserialize)]
@@ -40,10 +43,50 @@ pub(crate) struct Profiles {
     #[serde(skip)]
     source: String,
     #[serde(skip)]
-    pub trusted: bool,
+    session: Option<super::session::SharedSession>,
+}
+
+pub(super) fn initialize_default(root: &Path, entry: &Path) -> Result<()> {
+    let mut profiles = Profiles::load(root)?;
+    if let Some(imported) = profiles.run.first() {
+        return profiles.select(Some(imported.name.clone()));
+    }
+    profiles.edit(
+        None,
+        Some(Profile {
+            name: "Main".into(),
+            script: Some(super::session::key(root, entry)),
+            ..Default::default()
+        }),
+    )
 }
 
 impl Profiles {
+    pub fn load_for_session(
+        root: &Path,
+        session: Option<super::session::SharedSession>,
+    ) -> Result<Self> {
+        let mut profiles = Self::load(root)?;
+        profiles.session = session;
+        Ok(profiles)
+    }
+
+    // Called only for an explicit edit or once the launch has been trusted.
+    pub fn resolve(&self, profile: &Profile) -> Result<Profile> {
+        let mut resolved = profile.clone();
+        let session = self
+            .session
+            .as_ref()
+            .context("Workspace storage is unavailable")?;
+        if let Some(credential) = session.borrow().credential(&profile.name) {
+            resolved.private_environment = credential.read()?;
+            resolved
+                .environment
+                .retain(|key, _| !resolved.private_environment.contains_key(key));
+        }
+        Ok(resolved)
+    }
+
     pub fn load(root: &Path) -> Result<Self> {
         let dir = root.join(".pyde");
         let source = read(&dir.join("project.toml"))?;
@@ -81,16 +124,22 @@ impl Profiles {
                 .any(|(i, p)| Some(i) != index && p.name == profile.name),
             "Configuration name already exists"
         );
-        let targets = [&profile.script, &profile.module, &profile.command];
+        let targets = [
+            &profile.script,
+            &profile.module,
+            &profile.entry_point,
+            &profile.command,
+        ];
         ensure!(
             targets.iter().filter(|t| t.is_some()).count() <= 1
                 && targets.into_iter().flatten().all(|t| !t.trim().is_empty()),
-            "Specify only one nonempty script, module or command"
+            "Specify only one nonempty script, module, entry point or command"
         );
         ensure!(
             profile
                 .environment
                 .keys()
+                .chain(profile.private_environment.keys())
                 .all(|k| !k.is_empty() && !k.contains(['=', '\0'])),
             "Invalid environment variable name"
         );
@@ -123,6 +172,8 @@ impl Profiles {
             .as_array_of_tables_mut()
             .context("Use [[run]] tables for configurations")?;
         let mut next = self.run.clone();
+        let old_name = index.and_then(|i| self.run.get(i)).map(|p| p.name.as_str());
+        let edited_index = profile.as_ref().map(|_| index.unwrap_or(next.len()));
         let mut active = self.active.clone();
         if let Some(p) = profile {
             self.validate(&p, index)?;
@@ -133,6 +184,7 @@ impl Profiles {
                 for key in [
                     "script",
                     "module",
+                    "entry_point",
                     "command",
                     "arguments",
                     "debug_arguments",
@@ -161,12 +213,76 @@ impl Profiles {
         }
         let source = doc.to_string();
         let _: Self = toml_edit::de::from_str(&source)?;
-        write(&path, &source)?;
+        let edited = edited_index.map(|i| (next[i].name.as_str(), &next[i].private_environment));
+        if let Some(session) = &self.session {
+            session
+                .borrow_mut()
+                .edit_environment(old_name, edited, || write(&path, &source))?;
+        } else {
+            ensure!(
+                edited.is_none_or(|(_, vars)| vars.is_empty()),
+                "Private variables require workspace storage"
+            );
+            write(&path, &source)?;
+        }
         self.source = source;
+        if let Some(i) = edited_index {
+            next[i].private_environment.clear();
+        }
         self.run = next;
-        self.trusted = false;
         self.select(active)
     }
+}
+
+pub(crate) fn project_scripts(root: &Path) -> Result<BTreeMap<String, String>> {
+    let manifest = read(&root.join("pyproject.toml"))?.parse::<toml::Table>()?;
+    let Some(scripts) = manifest.get("project").and_then(|p| p.get("scripts")) else {
+        return Ok(BTreeMap::new());
+    };
+    scripts
+        .clone()
+        .try_into()
+        .context("Invalid [project.scripts] in pyproject.toml")
+}
+
+pub(super) fn import_scripts(root: &Path, doc: &mut DocumentMut) -> Result<()> {
+    let scripts = project_scripts(root)?;
+    if scripts.is_empty() {
+        return Ok(());
+    }
+    let existing: Profiles = toml_edit::de::from_str(&doc.to_string())?;
+    let mut names: std::collections::HashSet<_> =
+        existing.run.iter().map(|p| p.name.clone()).collect();
+    names.insert(CURRENT.into());
+    for key in scripts.into_keys() {
+        if key.trim().is_empty()
+            || existing
+                .run
+                .iter()
+                .any(|p| p.entry_point.as_ref() == Some(&key))
+        {
+            continue;
+        }
+        let mut name = key.clone();
+        let mut suffix = 2;
+        while !names.insert(name.clone()) {
+            name = format!("{key} ({suffix})");
+            suffix += 1;
+        }
+        let profile = Profile {
+            name,
+            entry_point: Some(key),
+            ..Default::default()
+        };
+        if !doc.contains_key("run") {
+            doc["run"] = toml_edit::Item::ArrayOfTables(Default::default());
+        }
+        doc["run"]
+            .as_array_of_tables_mut()
+            .context("Use [[run]] tables for configurations")?
+            .push(toml_edit::ser::to_document(&profile)?.into_table());
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, Default)]
@@ -175,6 +291,7 @@ pub(crate) struct Launch {
     pub active_file: Option<PathBuf>,
     pub script: Option<PathBuf>,
     pub module: Option<String>,
+    pub entry_point: Option<(String, String)>,
     pub shell: Option<String>,
     pub launcher: Vec<String>,
     pub arguments: Vec<String>,
@@ -196,6 +313,13 @@ impl Profile {
             env_files: self.env_files.iter().map(|p| root.join(p)).collect(),
             ..Default::default()
         };
+        launch.environment.extend(self.private_environment.clone());
+        if let Some(key) = &self.entry_point {
+            let target = project_scripts(root)?.remove(key).with_context(|| {
+                format!("Missing '{key}' in [project.scripts] in pyproject.toml")
+            })?;
+            launch.entry_point = Some((key.clone(), target));
+        }
         if let Some(command) = &self.command {
             if !launch.parse_python(command, &cwd) {
                 if debug {
@@ -296,6 +420,130 @@ impl Launch {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn private_variables_follow_the_configuration_only_in_its_workspace() -> Result<()> {
+        use crate::project::session::Session;
+        use std::{cell::RefCell, rc::Rc};
+        let dir = tempfile::tempdir()?;
+        let root = dir.path().join("project");
+        let central = dir.path().join("workspaces");
+        let reopen = || -> Result<_> {
+            let session = Rc::new(RefCell::new(Session::at(&root, central.clone())?));
+            Profiles::load_for_session(&root, Some(session))
+        };
+        let mut profiles = reopen()?;
+        let mut profile = Profile {
+            name: "Demo".into(),
+            environment: BTreeMap::from([
+                ("MODE".into(), "dev".into()),
+                ("TOKEN".into(), "old".into()),
+            ]),
+            ..Default::default()
+        };
+        profiles.edit(None, Some(profile.clone()))?;
+        profile.environment.remove("TOKEN");
+        profile
+            .private_environment
+            .insert("TOKEN".into(), "a=b c".into());
+        profiles.edit(Some(0), Some(profile.clone()))?;
+        let session = profiles.session.as_ref().unwrap();
+        session.borrow_mut().trust_runs()?;
+        session.borrow_mut().pins(vec![root.join("main.py")])?;
+        let credential = session.borrow().credential("Demo").unwrap();
+        let state = read(&central.join(format!("{}.json", credential.0)))?;
+        assert!(state.contains(&credential.1.to_string()));
+        assert!(!state.contains("TOKEN") && !state.contains("a=b c"));
+        for name in ["project.toml", "workspace.json"] {
+            let text = read(&root.join(".pyde").join(name))?;
+            assert!(!text.contains("TOKEN") && !text.contains("a=b c"));
+        }
+        let mut profiles = reopen()?;
+        assert!(profiles.current().unwrap().private_environment.is_empty());
+        for debug in [false, true] {
+            let launch = profiles
+                .resolve(profiles.current().unwrap())?
+                .launch(&root, debug)?;
+            assert_eq!(launch.environment["TOKEN"], "a=b c");
+            assert_eq!(launch.environment["MODE"], "dev");
+        }
+        profile.name = "Renamed".into();
+        profiles.edit(Some(0), Some(profile.clone()))?;
+        let mut profiles = reopen()?;
+        assert_eq!(profiles.resolve(profiles.current().unwrap())?, profile);
+        assert_eq!(
+            profiles
+                .session
+                .as_ref()
+                .unwrap()
+                .borrow()
+                .credential("Renamed")
+                .unwrap()
+                .1,
+            credential.1
+        );
+        assert!(
+            profiles
+                .session
+                .as_ref()
+                .unwrap()
+                .borrow()
+                .credential("Demo")
+                .is_none()
+        );
+        let copy = dir.path().join("copy");
+        write(
+            &copy.join(".pyde/workspace.json"),
+            &read(&root.join(".pyde/workspace.json"))?,
+        )?;
+        assert!(
+            Session::at(&copy, central.clone())?
+                .credential("Renamed")
+                .is_none()
+        );
+        profiles.edit(Some(0), None)?;
+        assert!(credential.read().is_err());
+        assert!(Session::at(&root, central)?.credential("Renamed").is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn setup_imports_missing_scripts_without_replacing_custom_profiles() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        let project = crate::project::Project {
+            root: root.into(),
+            runtime: crate::project::Runtime::Uv,
+        };
+        let manifest = root.join("pyproject.toml");
+        fs::write(
+            &manifest,
+            "[project.scripts]\nserver='demo:start'\nworker='demo:work'\n",
+        )?;
+        let path = root.join(".pyde/project.toml");
+        write(
+            &path,
+            "# custom\n[[run]]\nname='Development'\nentry_point='server'\narguments=['--reload']\n[[run]]\nname='worker'\nscript='test.py'\n",
+        )?;
+        let mut profiles = Profiles::load(root)?;
+        profiles.select(Some("Development".into()))?;
+        for _ in 0..2 {
+            crate::project::metadata::configure(&project, None, None)?;
+        }
+        let profiles = Profiles::load(root)?;
+        assert_eq!(profiles.run.len(), 3);
+        assert_eq!(profiles.current().unwrap().arguments, ["--reload"]);
+        assert_eq!(profiles.run[1].script.as_deref(), Some("test.py"));
+        assert_eq!(profiles.run[2].entry_point.as_deref(), Some("worker"));
+        assert!(read(&path)?.contains("# custom"));
+        fs::write(manifest, "[project.scripts]\nworker='other:work'\n")?;
+        assert_eq!(
+            profiles.run[2].launch(root, false)?.entry_point.unwrap().1,
+            "other:work"
+        );
+        assert!(profiles.current().unwrap().launch(root, false).is_err());
+        Ok(())
+    }
 
     #[test]
     fn shared_profiles_and_private_selection_round_trip() -> Result<()> {

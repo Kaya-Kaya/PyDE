@@ -12,6 +12,8 @@ blur_radius = 20
 
 [editor]
 format_on_save = true
+new_tab_on_last_close = true
+new_tab_on_project_open = true
 tab_size = 4
 
 [sidebar]

@@ -14,7 +14,7 @@ use gpui_component::Root;
 use gpui_platform::application;
 
 use document::Document;
-use workspace::{Tabs, bind_keys};
+use workspace::{Projects, bind_keys};
 
 fn main() -> anyhow::Result<()> {
     let (folder, documents) = Document::from_args()?;
@@ -44,7 +44,7 @@ fn main() -> anyhow::Result<()> {
                     #[cfg(target_os = "macos")]
                     window.set_window_title("Pyde");
                     theme::follow_system(window, cx);
-                    let tabs = cx.new(|cx| Tabs::new(folder, documents, window, cx));
+                    let tabs = cx.new(|cx| Projects::new(folder, documents, window, cx));
                     cx.new(|cx| Root::new(tabs, window, cx))
                 },
             )

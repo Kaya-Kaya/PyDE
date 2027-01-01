@@ -25,6 +25,8 @@ anything outside that scope, including substituting a different design change.
 
 ## Extending the project
 
+- Keep narration out of the UI. If users need a warning or instructions,
+  raise the issue with the project owner in conversation before adding any UI.
 - Use predefined colors from `cx.theme()` throughout the UI. Use the font
   sizes from `src/workspace/typography.rs` (`editor`, `interface`, or
   `secondary`) for all text, including menus and popups. Avoid hardcoded

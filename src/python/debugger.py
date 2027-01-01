@@ -27,7 +27,7 @@ class Debugger(pdb.Pdb):
     def user_line(self, frame):
         if self.first_line:
             self.first_line = False
-            if not self.get_break(self.filename, frame.f_lineno):
+            if not self.get_break(self.canonic(frame.f_code.co_filename), frame.f_lineno):
                 self.set_continue()
                 return
         super().user_line(frame)

@@ -1,7 +1,7 @@
 use super::{Settings, window::SettingsView};
 use gpui::{
     AppContext, Context, Entity, InteractiveElement, IntoElement, ParentElement, Styled, Window,
-    div, px,
+    div, prelude::FluentBuilder, px,
 };
 use gpui_component::{
     ActiveTheme, Sizable,
@@ -100,5 +100,40 @@ impl SettingsView {
                             })),
                     ),
             )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .mt_3()
+                    .child("Open a new tab when the last tab closes")
+                    .children(self.reset("editor.new_tab_on_last_close", cx))
+                    .child(
+                        Switch::new("new-tab-on-last-close")
+                            .checked(settings.new_tab_on_last_close)
+                            .on_change(cx.listener(|this, checked: &bool, _, cx| {
+                                this.change(cx, |s| s.new_tab_on_last_close = *checked)
+                            })),
+                    ),
+            )
+            .when(!settings.new_tab_on_last_close, |body| {
+                body.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .mt_3()
+                        .pl_5()
+                        .child("Open a new tab in projects with no tabs")
+                        .children(self.reset("editor.new_tab_on_project_open", cx))
+                        .child(
+                            Switch::new("new-tab-on-project-open")
+                                .checked(settings.new_tab_on_project_open)
+                                .on_change(cx.listener(|this, checked: &bool, _, cx| {
+                                    this.change(cx, |s| s.new_tab_on_project_open = *checked)
+                                })),
+                        ),
+                )
+            })
     }
 }

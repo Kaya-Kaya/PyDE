@@ -66,10 +66,29 @@ fn preview(theme: ColorTheme, mode: Appearance, enabled: bool, cx: &App) -> impl
             let pos = |x: f32, y: f32| {
                 bounds.origin + point(bounds.size.width * x, bounds.size.height * y)
             };
-            let mut paint = |left: f32, top: f32, right: f32, bottom: f32, token: Option<usize>| {
-                let color = |p: &Preview| token.map_or(p.background, |i| p.tokens[i]);
+            // Canvas drawing is not clipped by the card's rounded border. Paint
+            // both palettes in one rounded quad so neither can cover the corners.
+            let background = if let Some(light) = &light {
+                // GPUI scales the gradient direction by the aspect ratio. Account
+                // for that so the hard stop follows the syntax lines' x + y = 1.
+                let aspect = bounds.size.width / bounds.size.height;
+                gpui::linear_gradient(
+                    90. + (aspect * aspect).atan().to_degrees(),
+                    gpui::linear_color_stop(first.background, 0.5),
+                    gpui::linear_color_stop(light.background, 0.5),
+                )
+            } else {
+                first.background.into()
+            };
+            let radius = window.rem_size() * 0.5 - px(1.);
+            window.paint_quad(gpui::fill(bounds, background).corner_radii(gpui::Corners {
+                top_left: radius,
+                top_right: radius,
+                ..Default::default()
+            }));
+            let mut paint = |left: f32, top: f32, right: f32, bottom: f32, token: usize| {
                 let rect = gpui::Bounds::from_corners(pos(left, top), pos(right, bottom));
-                window.paint_quad(gpui::fill(rect, color(&first)));
+                window.paint_quad(gpui::fill(rect, first.tokens[token]));
                 if let Some(light) = &light
                     && right + bottom > 1.
                 {
@@ -85,11 +104,10 @@ fn preview(theme: ColorTheme, mode: Appearance, enabled: bool, cx: &App) -> impl
                     }
                     path.close();
                     if let Ok(path) = path.build() {
-                        window.paint_path(path, color(light));
+                        window.paint_path(path, light.tokens[token]);
                     }
                 }
             };
-            paint(0., 0., 1., 1., None);
             for (row, spans) in [
                 &[(0.09, 0.21, 0), (0.24, 0.48, 1), (0.51, 0.66, 2)][..],
                 &[(0.17, 0.56, 4)],
@@ -103,7 +121,7 @@ fn preview(theme: ColorTheme, mode: Appearance, enabled: bool, cx: &App) -> impl
             {
                 let top = 0.15 + row as f32 * 0.13;
                 for &(left, right, token) in spans {
-                    paint(left, top, right, top + 0.052, Some(token));
+                    paint(left, top, right, top + 0.052, token);
                 }
             }
         },

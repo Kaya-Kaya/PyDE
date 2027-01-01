@@ -2,6 +2,8 @@
 mod environment;
 mod new_project;
 mod pins;
+mod projects;
+pub(crate) use projects::Projects;
 mod session;
 mod welcome;
 use super::{CloseTab, NewTab, OpenFiles, Workspace, typography};
@@ -41,10 +43,7 @@ impl Render for TabDrag {
             .bg(cx.theme().popover)
             .text_color(cx.theme().popover_foreground)
             .text_size(typography::interface(cx))
-            .child(Icon::for_file(
-                self.file.read(cx).document.path.as_deref(),
-                cx,
-            ))
+            .child(self.file.read(cx).file_icon(cx))
             .child(self.name.clone())
     }
 }
@@ -99,14 +98,24 @@ impl Tab {
     }
 
     fn name(&self, cx: &App) -> String {
-        self.workspace.read(cx).file_name()
+        let workspace = self.workspace.read(cx);
+        if let Some(terminal) = &workspace.terminal {
+            terminal.read(cx).name.clone()
+        } else if workspace.welcome {
+            "New Tab".into()
+        } else {
+            workspace.file_name()
+        }
     }
 }
 
 #[derive(Default)]
 pub(crate) struct Tabs {
-    history: welcome::History,
-    session: Option<crate::project::session::Session>,
+    shells: Vec<super::terminal::Shell>,
+    projects: Option<gpui::WeakEntity<Projects>>,
+    project_motion: Option<projects::ProjectMotion>,
+    history: std::rc::Rc<std::cell::RefCell<welcome::History>>,
+    session: Option<crate::project::session::SharedSession>,
     environment: Option<crate::project::Project>,
     detection: crate::project::environment::Detection,
     project_window: Option<gpui::AnyWindowHandle>,
@@ -120,6 +129,8 @@ pub(crate) struct Tabs {
     untitled_count: usize,
     active: usize,
     empty_focus: Option<gpui::FocusHandle>,
+    welcome_panel: Option<Entity<Workspace>>,
+    pending_last_close: bool,
     pub(super) explorer: Option<Entity<super::explorer::Explorer>>,
     scroll: ScrollHandle,
     pinned_scroll: ScrollHandle,
@@ -168,23 +179,24 @@ impl Tabs {
         })
     }
 
-    pub(crate) fn new(
+    fn new(
+        projects: gpui::WeakEntity<Projects>,
+        history: std::rc::Rc<std::cell::RefCell<welcome::History>>,
         folder: Option<PathBuf>,
         documents: Vec<Document>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        #[cfg(target_os = "macos")]
-        super::macos::install_line_shortcuts(window, cx);
         cx.default_global::<super::problems::Filters>();
         cx.observe_global::<super::problems::Filters>(|_, cx| cx.notify())
             .detach();
         let pinned = cx.global::<crate::settings::Settings>().sidebar_always_open;
         let mut tabs = Self {
+            projects: Some(projects),
             pinned,
             visible: pinned,
             slide: if pinned { 1. } else { 0. },
-            history: welcome::History::load(),
+            history,
             project: folder,
             home: dirs::home_dir(),
             ..Self::default()
@@ -201,13 +213,32 @@ impl Tabs {
         })
         .detach();
         tabs.restore_folder(window, cx);
-        tabs.history.files(&documents);
+        cx.spawn(async move |this, cx| {
+            let shells = cx
+                .background_executor()
+                .spawn(async { super::terminal::discover() })
+                .await;
+            let _ = this.update(cx, |tabs, cx| {
+                tabs.shells = shells;
+                cx.notify();
+            });
+        })
+        .detach();
+        tabs.history.borrow_mut().files(&documents);
         let mut first = None;
         for document in documents {
             first.get_or_insert(tabs.add(document, window, cx));
         }
         if tabs.files.is_empty() {
-            tabs.focus_empty(window, cx);
+            let settings = cx.global::<crate::settings::Settings>();
+            if tabs.project.is_none()
+                || settings.new_tab_on_last_close
+                || settings.new_tab_on_project_open
+            {
+                tabs.new_tab(&NewTab, window, cx);
+            } else {
+                tabs.focus_empty(window, cx);
+            }
         } else {
             tabs.activate(first.unwrap_or(0), window, cx);
         }
@@ -217,43 +248,12 @@ impl Tabs {
             }
         })
         .detach();
-        let handle = cx.weak_entity();
-        window.on_window_should_close(cx, move |window, cx| {
-            let Some(tabs) = handle.upgrade() else {
-                return true;
-            };
-            let dirty = tabs
-                .read(cx)
-                .files
-                .iter()
-                .filter(|tab| tab.dirty(cx))
-                .map(|tab| tab.name(cx))
-                .collect::<Vec<_>>();
-            if dirty.is_empty() {
-                return true;
-            }
-            let answer = window.prompt(
-                PromptLevel::Warning,
-                "Discard unsaved changes and close Pyde?",
-                Some(&dirty.join("\n")),
-                &["Cancel", "Discard"],
-                cx,
-            );
-            window
-                .spawn(cx, async move |cx| {
-                    if matches!(answer.await, Ok(1)) {
-                        let _ = cx.update(|window, _| window.remove_window());
-                    }
-                })
-                .detach();
-            false
-        });
         tabs
     }
 
     fn load_profiles(&mut self, cx: &mut Context<Self>) {
         self.profiles = self.project.as_deref().and_then(|root| {
-            match crate::project::runs::Profiles::load(root) {
+            match crate::project::runs::Profiles::load_for_session(root, self.session.clone()) {
                 Ok(profiles) => Some(cx.new(|_| profiles)),
                 Err(err) => {
                     eprintln!("{err:#}");
@@ -329,6 +329,12 @@ impl Tabs {
     fn activate(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         self.filter = None;
         self.active = index;
+        if self.files[index].workspace.read(cx).welcome {
+            self.focus_active(window, cx);
+            self.reveal_tab(index, cx);
+            cx.notify();
+            return;
+        }
         let tab = &mut self.files[index];
         tab.workspace.update(cx, |workspace, cx| {
             if !tab.started {
@@ -346,6 +352,43 @@ impl Tabs {
         cx.notify();
     }
 
+    pub(super) fn active_page(&self, cx: &App) -> Option<gpui::EntityId> {
+        let tab = self.files.get(self.active)?;
+        let workspace = tab.workspace.read(cx);
+        (workspace.welcome && workspace.terminal.is_none()).then(|| tab.workspace.entity_id())
+    }
+
+    fn dismiss_page(
+        &mut self,
+        page: Option<gpui::EntityId>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(page) = page
+            && let Some(index) = self
+                .files
+                .iter()
+                .position(|tab| tab.workspace.entity_id() == page)
+            && self.files[index].workspace.read(cx).run_task.is_none()
+        {
+            self.remove(index, window, cx);
+        }
+    }
+
+    pub(super) fn open_from_page(
+        &mut self,
+        page: Option<gpui::EntityId>,
+        documents: Vec<Document>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if documents.is_empty() {
+            return;
+        }
+        self.open_tabs(documents, window, cx);
+        self.dismiss_page(page, window, cx);
+    }
+
     pub(super) fn open_tabs(
         &mut self,
         documents: Vec<Document>,
@@ -353,7 +396,7 @@ impl Tabs {
         cx: &mut Context<Self>,
     ) {
         self.explorer = None;
-        self.history.files(&documents);
+        self.history.borrow_mut().files(&documents);
         let previous = self.files.len();
         let mut first = None;
         for doc in documents {
@@ -376,7 +419,16 @@ impl Tabs {
     }
 
     fn new_tab(&mut self, _: &NewTab, window: &mut Window, cx: &mut Context<Self>) {
-        self.open_tabs(vec![Document::default()], window, cx);
+        self.explorer = None;
+        let workspace = self.page_panel(window, cx);
+        self.files.insert(
+            self.pin_count,
+            Tab {
+                workspace,
+                started: false,
+            },
+        );
+        self.activate(self.pin_count, window, cx);
     }
 
     fn close_tab(&mut self, _: &CloseTab, window: &mut Window, cx: &mut Context<Self>) {
@@ -386,6 +438,7 @@ impl Tabs {
     }
 
     fn open(&mut self, _: &OpenFiles, window: &mut Window, cx: &mut Context<Self>) {
+        let page = self.active_page(cx);
         self.explorer = None;
         cx.notify();
         self.close_filter(window, cx);
@@ -414,7 +467,7 @@ impl Tabs {
                 })
                 .await;
             let _ = this.update_in(cx, |this, window, cx| match loaded {
-                Ok(documents) => this.open_tabs(documents, window, cx),
+                Ok(documents) => this.open_from_page(page, documents, window, cx),
                 Err(err) => {
                     let _ = window.prompt(
                         PromptLevel::Critical,
@@ -455,13 +508,45 @@ impl Tabs {
         }
     }
 
+    fn page_panel(&self, window: &mut Window, cx: &mut Context<Self>) -> Entity<Workspace> {
+        let tabs = cx.weak_entity();
+        cx.new(|cx| {
+            let mut panel = Workspace::new_view(None, window, cx);
+            panel.tabs = Some(tabs);
+            panel.folder = self.project.clone();
+            panel.environment = self.environment.clone();
+            panel.profiles = self.profiles.clone();
+            if let Some(profiles) = &panel.profiles {
+                cx.observe(profiles, |_, _, cx| cx.notify()).detach();
+            }
+            panel
+        })
+    }
+
     fn focus_empty(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.project.is_some() && self.welcome_panel.is_none() {
+            self.welcome_panel = Some(self.page_panel(window, cx));
+        }
+        self.focus_page(window, cx);
+    }
+
+    fn focus_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.empty_focus
             .get_or_insert_with(|| cx.focus_handle())
             .focus(window, cx);
     }
 
     fn remove(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.remove_tab(index, true, window, cx);
+    }
+
+    fn remove_tab(
+        &mut self,
+        index: usize,
+        foreground: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let pinned = index < self.pin_count;
         if pinned {
             self.pin_count -= 1;
@@ -472,15 +557,33 @@ impl Tabs {
         }
         if self.files.is_empty() {
             self.untitled_count = 0;
-            self.focus_empty(window, cx);
-            cx.notify();
+            self.active = 0;
+            self.pending_last_close = !foreground;
+            if foreground {
+                self.after_last_close(window, cx);
+            }
         } else if self.active == index {
-            self.activate(index.min(self.files.len() - 1), window, cx);
+            self.active = index.min(self.files.len() - 1);
+            if foreground {
+                self.activate(self.active, window, cx);
+            }
         } else {
             if index < self.active {
                 self.active -= 1;
             }
-            cx.notify();
+        }
+        cx.notify();
+    }
+
+    fn after_last_close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.pending_last_close = false;
+        if cx
+            .global::<crate::settings::Settings>()
+            .new_tab_on_last_close
+        {
+            self.new_tab(&NewTab, window, cx);
+        } else {
+            self.focus_empty(window, cx);
         }
     }
 
@@ -490,6 +593,10 @@ impl Tabs {
         {
             return relative.display().to_string();
         }
+        self.home_relative_path(path)
+    }
+
+    fn home_relative_path(&self, path: &std::path::Path) -> String {
         if let Some(home) = &self.home
             && let Ok(relative) = path.strip_prefix(home)
         {
@@ -703,15 +810,7 @@ impl Tabs {
             return;
         };
         if input.focus_handle(cx).is_focused(window) {
-            if let Some(tab) = self.files.get(self.active) {
-                tab.workspace
-                    .read(cx)
-                    .editor
-                    .focus_handle(cx)
-                    .focus(window, cx);
-            } else {
-                self.focus_empty(window, cx);
-            }
+            self.focus_active(window, cx);
         }
         self.reveal_tab(self.active, cx);
         cx.notify();
@@ -760,23 +859,10 @@ impl Tabs {
         }
     }
 
-    fn panel(
-        &self,
-        width: Pixels,
-        top: Pixels,
-        bottom: Pixels,
-        cx: &Context<Self>,
-    ) -> impl IntoElement {
+    fn project_page(&self, cx: &Context<Self>) -> gpui::Div {
         let colors = cx.theme();
         let hover = colors.accent;
-        let toggle_label = if self.pinned {
-            "Show sidebar on hover"
-        } else {
-            "Keep sidebar open"
-        };
-        let offset = (width + px(16.)) * (self.slide * self.slide * (3. - 2. * self.slide) - 1.);
         let matches = self.matching_tabs(cx);
-        let count = matches.len();
         let pinned = matches.partition_point(|&i| i < self.pin_count);
         let row = |&i: &usize| {
             let tab = &self.files[i];
@@ -819,10 +905,7 @@ impl Tabs {
                 )
                 .on_click(cx.listener(move |this, _, window, cx| this.activate(i, window, cx)))
                 .tooltip(move |window, cx| Tooltip::new(path.clone()).build(window, cx))
-                .child(Icon::for_file(
-                    tab.workspace.read(cx).document.path.as_deref(),
-                    cx,
-                ))
+                .child(tab.workspace.read(cx).file_icon(cx))
                 .child(div().flex_1().min_w_0().truncate().child(name.clone()))
                 .child(self.pin_button(i, &name, cx))
                 .child(
@@ -859,6 +942,25 @@ impl Tabs {
                         })),
                 )
         };
+        self.page_contents(&matches, pinned, row, cx)
+    }
+
+    fn panel(
+        &self,
+        width: Pixels,
+        top: Pixels,
+        bottom: Pixels,
+        pages: gpui::Div,
+        cx: &Context<Self>,
+    ) -> impl IntoElement {
+        let colors = cx.theme();
+        let hover = colors.accent;
+        let toggle_label = if self.pinned {
+            "Show sidebar on hover"
+        } else {
+            "Keep sidebar open"
+        };
+        let offset = (width + px(16.)) * (self.slide * self.slide * (3. - 2. * self.slide) - 1.);
         let button = |id: &'static str, label: &'static str, icon: Icon, active: bool| {
             div()
                 .id(id)
@@ -880,6 +982,7 @@ impl Tabs {
         gpui::deferred(
             div()
                 .id("file-tabs")
+                .on_scroll(cx.listener(Self::swipe_project))
                 .debug_selector(|| "file-tabs".into())
                 .absolute()
                 .left(offset + PANEL_MARGIN)
@@ -907,6 +1010,11 @@ impl Tabs {
                                 cx.listener(|this, _, window, cx| {
                                     this.open(&OpenFiles, window, cx)
                                 }),
+                            ),
+                        )
+                        .child(
+                            button("open-project", "Open Project", Icon::Folder, false).on_click(
+                                cx.listener(|this, _, window, cx| this.choose_folder(window, cx)),
                             ),
                         )
                         .child(
@@ -947,78 +1055,100 @@ impl Tabs {
                                 })),
                         ),
                 )
-                .when_some(self.filter.as_ref(), |panel, input| {
-                    panel.child(
-                        div()
-                            .mb_1()
-                            .flex_shrink_0()
-                            .capture_action(cx.listener(|this, _: &Escape, window, cx| {
-                                cx.stop_propagation();
-                                this.close_filter(window, cx);
-                            }))
-                            .child(Input::new(input).small().w_full().aria_label("Search tabs")),
-                    )
-                })
-                .when(pinned > 0, |panel| {
-                    panel
-                        .child(
-                            div()
-                                .id("pinned-files")
-                                .max_h(gpui::relative(0.45))
-                                .overflow_y_scroll()
-                                .track_scroll(&self.pinned_scroll)
-                                .on_drop(cx.listener(|this, drag, window, cx| {
-                                    this.drop_tab(true, drag, window, cx)
-                                }))
-                                .children(matches[..pinned].iter().map(row)),
-                        )
-                        .child(insertion_line(self.pinned_scroll.clone(), pinned))
-                })
-                .child(
-                    div()
-                        .id("new-file")
-                        .debug_selector(|| "new-file".into())
-                        .aria_label("New file")
-                        .tooltip(|window, cx| Tooltip::new("New file").build(window, cx))
-                        .cursor_pointer()
-                        .w_full()
-                        .flex_shrink_0()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded_md()
-                        .py_2()
-                        .mb_1()
-                        .hover(move |s| s.bg(hover))
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.new_tab(&NewTab, window, cx);
-                        }))
-                        .child(Icon::Plus.at(14.)),
-                )
-                .child(
-                    div()
-                        .id("file-list")
-                        .flex_1()
-                        .min_h_0()
-                        .overflow_y_scroll()
-                        .track_scroll(&self.scroll)
-                        .on_drop(cx.listener(|this, drag, window, cx| {
-                            this.drop_tab(false, drag, window, cx)
-                        }))
-                        .children(matches[pinned..].iter().map(row))
-                        .when(count == 0 && self.filter.is_some(), |list| {
-                            list.child(
-                                div()
-                                    .p_2()
-                                    .text_size(typography::secondary(cx))
-                                    .text_color(colors.muted_foreground)
-                                    .child("No matching tabs"),
-                            )
-                        }),
-                )
-                .child(insertion_line(self.scroll.clone(), count - pinned)),
+                .child(pages),
         )
         .with_priority(100)
+    }
+
+    fn page_contents<E: IntoElement>(
+        &self,
+        matches: &[usize],
+        pinned: usize,
+        row: impl Fn(&usize) -> E + Copy,
+        cx: &Context<Self>,
+    ) -> gpui::Div {
+        let count = matches.len();
+        let colors = cx.theme();
+        let hover = colors.accent;
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .children(self.project_label(cx))
+            .when_some(self.filter.as_ref(), |panel, input| {
+                panel.child(
+                    div()
+                        .mb_1()
+                        .flex_shrink_0()
+                        .capture_action(cx.listener(|this, _: &Escape, window, cx| {
+                            cx.stop_propagation();
+                            this.close_filter(window, cx);
+                        }))
+                        .child(Input::new(input).small().w_full().aria_label("Search tabs")),
+                )
+            })
+            .when(pinned > 0, |panel| {
+                panel
+                    .child(
+                        div()
+                            .id("pinned-files")
+                            .restrict_scroll_to_axis()
+                            .max_h(gpui::relative(0.45))
+                            .overflow_y_scroll()
+                            .track_scroll(&self.pinned_scroll)
+                            .on_drop(cx.listener(|this, drag, window, cx| {
+                                this.drop_tab(true, drag, window, cx)
+                            }))
+                            .children(matches[..pinned].iter().map(row)),
+                    )
+                    .child(insertion_line(self.pinned_scroll.clone(), pinned))
+            })
+            .child(
+                div()
+                    .id("new-tab")
+                    .debug_selector(|| "new-tab".into())
+                    .aria_label("New Tab")
+                    .tooltip(|window, cx| Tooltip::new("New Tab").build(window, cx))
+                    .cursor_pointer()
+                    .w_full()
+                    .flex_shrink_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_md()
+                    .py_2()
+                    .mb_1()
+                    .hover(move |s| s.bg(hover))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.new_tab(&NewTab, window, cx);
+                    }))
+                    .child(Icon::Plus.at(14.)),
+            )
+            .child(
+                div()
+                    .id("file-list")
+                    .restrict_scroll_to_axis()
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.scroll)
+                    .on_drop(
+                        cx.listener(|this, drag, window, cx| {
+                            this.drop_tab(false, drag, window, cx)
+                        }),
+                    )
+                    .children(matches[pinned..].iter().map(row))
+                    .when(count == 0 && self.filter.is_some(), |list| {
+                        list.child(
+                            div()
+                                .p_2()
+                                .text_size(typography::secondary(cx))
+                                .text_color(colors.muted_foreground)
+                                .child("No matching tabs"),
+                        )
+                    }),
+            )
+            .child(insertion_line(self.scroll.clone(), count - pinned))
     }
 }
 
@@ -1026,11 +1156,7 @@ impl Render for Tabs {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let width = self.width(window, cx);
         let bottom = super::status_height(cx, Workspace::window_inset(window));
-        let top = if cfg!(target_os = "macos") || self.pin_count > 0 {
-            gpui_component::TITLE_BAR_HEIGHT
-        } else {
-            Pixels::ZERO
-        };
+        let top = gpui_component::TITLE_BAR_HEIGHT;
         if let Some(previous) = self.last_frame.take() {
             let now = Instant::now();
             let delta = now.duration_since(previous).as_secs_f32() / 0.15;
@@ -1040,14 +1166,15 @@ impl Render for Tabs {
                 window.request_animation_frame();
             }
         }
-        let content = if let Some(tab) = self.files.get(self.active) {
+        let active = self.files.get(self.active);
+        let content = if let Some(tab) = active.filter(|tab| !tab.workspace.read(cx).welcome) {
             tab.workspace.clone().into_any_element()
         } else {
             super::window_frame(cx)
                 .when_some(self.empty_focus.as_ref(), |frame, focus| {
                     frame.track_focus(focus)
                 })
-                .child(self.welcome(window, cx))
+                .child(self.page_layout(active, window, cx))
                 .child(
                     super::status_bar(cx).child(
                         div()
@@ -1075,12 +1202,11 @@ impl Render for Tabs {
             cx,
         ));
         frame
-            .when(!cfg!(target_os = "macos") && self.pin_count > 0, |d| {
-                d.pt(top)
-            })
+            .when(!cfg!(target_os = "macos"), |d| d.pt(top))
             .key_context("PydeTabs")
             .on_action(cx.listener(Self::new_tab))
             .on_action(cx.listener(Self::close_tab))
+            .on_action(cx.listener(Self::close_project))
             .on_action(cx.listener(Self::open))
             .on_action(
                 cx.listener(|this, _: &super::OpenFolder, window, cx| {
@@ -1093,6 +1219,38 @@ impl Render for Tabs {
             .when(self.pin_count > 0, |root| {
                 root.child(self.numbers(window, cx))
             })
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .right(px(6.) + Workspace::window_inset(window))
+                    .h(top)
+                    .flex()
+                    .items_center()
+                    .child(
+                        div()
+                            .id("open-settings")
+                            .aria_label("Settings")
+                            .tooltip(|window, cx| Tooltip::new("Settings").build(window, cx))
+                            .occlude()
+                            .cursor_pointer()
+                            .size(px(24.))
+                            .rounded_md()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .text_color(cx.theme().muted_foreground)
+                            .hover(|s| s.bg(cx.theme().accent).text_color(cx.theme().foreground))
+                            .on_mouse_down(gpui::MouseButton::Left, |_, window, cx| {
+                                window.prevent_default();
+                                cx.stop_propagation();
+                            })
+                            .on_click(|_, window, cx| {
+                                window.dispatch_action(Box::new(crate::settings::OpenSettings), cx);
+                            })
+                            .child(Icon::Gear.at(15.)),
+                    ),
+            )
             .when(!self.pinned && self.explorer.is_none(), |root| {
                 root.child(self.edge(width + PANEL_MARGIN, top, cx))
             })
@@ -1102,7 +1260,8 @@ impl Render for Tabs {
                     .map(|explorer| gpui::deferred(explorer).with_priority(110)),
             )
             .when(self.slide > 0., |root| {
-                root.child(self.panel(width, top, bottom, cx))
+                let pages = self.project_pages(window, cx);
+                root.child(self.panel(width, top, bottom, pages, cx))
             })
     }
 }

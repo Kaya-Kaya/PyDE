@@ -4,6 +4,153 @@ use gpui::{App, px};
 use lsp_types::{Diagnostic, DiagnosticSeverity};
 
 #[gpui::test]
+fn project_new_tab_preferences_control_open_and_last_close(cx: &mut gpui::TestAppContext) {
+    cx.update(gpui_component::init);
+    cx.update(bind_keys);
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    std::fs::create_dir(root.join(".pyde")).unwrap();
+    std::fs::write(
+        root.join(".pyde/settings.toml"),
+        "[editor]\nnew_tab_on_last_close = false\nnew_tab_on_project_open = false\n",
+    )
+    .unwrap();
+    cx.update(|cx| crate::settings::folder(Some(&root), cx));
+    let (_, cx) =
+        cx.add_window_view(|window, cx| super::Projects::new(Some(root), vec![], window, cx));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("empty-workspace").is_some());
+    cx.dispatch_action(super::NewTab);
+    cx.run_until_parked();
+    cx.dispatch_action(super::CloseTab);
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("empty-workspace").is_some());
+    cx.update(|_, cx| cx.set_global(crate::settings::Settings::default()));
+    cx.dispatch_action(super::NewTab);
+    cx.run_until_parked();
+    cx.dispatch_action(super::CloseTab);
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("new-tab-page").is_some());
+}
+
+#[gpui::test]
+fn sidebar_swipes_restore_project_buffers_and_ignore_momentum(cx: &mut gpui::TestAppContext) {
+    use gpui::{ScrollDelta, ScrollEvent, TouchPhase, point};
+    cx.update(gpui_component::init);
+    cx.update(bind_keys);
+    let dir = tempfile::tempdir().unwrap();
+    let roots = ["first", "second", "third"].map(|name| {
+        let root = dir.path().canonicalize().unwrap().join(name);
+        std::fs::create_dir_all(root.join(".pyde")).unwrap();
+        std::fs::write(
+            root.join(".pyde/settings.toml"),
+            "[sidebar]\nalways_open=true",
+        )
+        .unwrap();
+        root
+    });
+    let path = roots[0].join("notes.txt");
+    std::fs::write(&path, "original").unwrap();
+    cx.update(|cx| crate::settings::folder(Some(&roots[0]), cx));
+    let (projects, cx) = cx.add_window_view(|window, cx| {
+        super::Projects::new(
+            Some(roots[0].clone()),
+            vec![Document::open(&path).unwrap()],
+            window,
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    let first = projects.read_with(cx, |p, _| p.current());
+    assert!(cx.debug_bounds("new-tab-page").is_none());
+    assert!(cx.debug_bounds("project-switcher").is_none());
+    cx.simulate_input("edited ");
+    let open = cx.debug_bounds("open-project").unwrap().center();
+    cx.simulate_click(open, Default::default());
+    cx.simulate_path_prompt_response(|_| Some(vec![roots[1].clone()]));
+    cx.run_until_parked();
+    let second = projects.read_with(cx, |p, _| p.current());
+    assert_ne!(first, second);
+    assert!(cx.debug_bounds("new-tab-page").is_some());
+    assert!(cx.debug_bounds("project-switcher").is_some());
+    projects.update(cx, |projects, cx| projects.finish_transition(cx));
+    cx.run_until_parked();
+    assert!(
+        cx.debug_bounds("project-button-2").unwrap().size.width
+            > cx.debug_bounds("project-button-1").unwrap().size.width
+    );
+    let swipe = |cx: &mut gpui::VisualTestContext, x: f32, y: f32, phase| {
+        let position = cx.debug_bounds("file-tabs").unwrap().center();
+        cx.simulate_event(ScrollEvent {
+            position,
+            delta: ScrollDelta::Pixels(point(px(x), px(y))),
+            touch_phase: phase,
+            ..Default::default()
+        });
+        cx.run_until_parked();
+        projects.read_with(cx, |p, _| p.current())
+    };
+    assert_eq!(swipe(cx, 60., 100., TouchPhase::Started), second);
+    assert_eq!(swipe(cx, 0., 0., TouchPhase::Ended), second);
+    assert_eq!(swipe(cx, 10., 0., TouchPhase::Started), second);
+    assert_eq!(swipe(cx, 10., 0., TouchPhase::Moved), second);
+    assert_eq!(swipe(cx, 0., 0., TouchPhase::Ended), second);
+    assert_eq!(swipe(cx, 180., 0., TouchPhase::Started), second);
+    assert_eq!(swipe(cx, -150., 0., TouchPhase::Moved), second);
+    assert_eq!(swipe(cx, 0., 0., TouchPhase::Ended), second);
+    assert_eq!(swipe(cx, 55., 0., TouchPhase::Started), second);
+    assert_eq!(swipe(cx, 0., 0., TouchPhase::Ended), first);
+    assert_eq!(
+        first.read_with(cx, |tabs, cx| tabs
+            .active_editor(cx)
+            .read(cx)
+            .value()
+            .to_string()),
+        "edited original"
+    );
+    assert_eq!(swipe(cx, -80., 0., TouchPhase::Moved), first);
+    assert_eq!(swipe(cx, -180., 0., TouchPhase::Started), first);
+    assert_eq!(swipe(cx, 0., 0., TouchPhase::Ended), second);
+    cx.simulate_click(open, Default::default());
+    cx.simulate_path_prompt_response(|_| Some(vec![roots[2].clone()]));
+    cx.run_until_parked();
+    let third = projects.read_with(cx, |p, _| p.current());
+    assert_ne!(third, second);
+    assert_eq!(swipe(cx, 1000., 0., TouchPhase::Started), third);
+    assert_eq!(swipe(cx, 1000., 0., TouchPhase::Moved), third);
+    assert_eq!(swipe(cx, 0., 0., TouchPhase::Ended), second);
+    assert_eq!(swipe(cx, 500., 0., TouchPhase::Moved), second);
+    cx.simulate_click(open, Default::default());
+    cx.simulate_path_prompt_response(|_| Some(vec![roots[0].clone()]));
+    cx.run_until_parked();
+    assert_eq!(projects.read_with(cx, |p, _| p.current()), first);
+    let third_button = cx.debug_bounds("project-button-3").unwrap().center();
+    cx.simulate_click(third_button, Default::default());
+    cx.run_until_parked();
+    assert_eq!(projects.read_with(cx, |p, _| p.current()), third);
+    let close_project = if cfg!(target_os = "macos") {
+        "cmd-shift-w"
+    } else {
+        "ctrl-shift-w"
+    };
+    cx.simulate_keystrokes(close_project);
+    cx.run_until_parked();
+    assert_eq!(projects.read_with(cx, |p, _| p.current()), second);
+    cx.simulate_keystrokes(close_project);
+    cx.run_until_parked();
+    assert_eq!(projects.read_with(cx, |p, _| p.current()), first);
+    cx.simulate_keystrokes(close_project);
+    cx.simulate_prompt_answer("Cancel");
+    cx.run_until_parked();
+    assert_eq!(projects.read_with(cx, |p, _| p.current()), first);
+    cx.simulate_keystrokes(close_project);
+    cx.simulate_prompt_answer("Discard Changes and Close");
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("new-tab-page").is_some());
+    assert!(projects.read_with(cx, |p, cx| p.current().read(cx).project.is_none()));
+}
+
+#[gpui::test]
 fn explorer_previews_without_switching_and_reopens_an_existing_tab(cx: &mut gpui::TestAppContext) {
     cx.update(gpui_component::init);
     let dir = tempfile::tempdir().unwrap();
@@ -107,6 +254,7 @@ fn pinned_shortcuts_follow_sidebar_order_and_preserve_focus(cx: &mut gpui::TestA
 fn edge_tabs_preserve_edits_and_do_not_resize_the_editor(cx: &mut gpui::TestAppContext) {
     use gpui::point;
     cx.update(gpui_component::init);
+    cx.update(bind_keys);
     let dir = tempfile::tempdir().unwrap();
     let docs = ["a.py", "b.py", "a.py"].map(|name| {
         let path = dir.path().join(name);
@@ -181,6 +329,10 @@ fn edge_tabs_preserve_edits_and_do_not_resize_the_editor(cx: &mut gpui::TestAppC
     });
     cx.run_until_parked();
     assert_eq!(first.read_with(cx, |e, _| e.text().to_string()), "a.py");
+    cx.update(|_, cx| {
+        cx.global_mut::<crate::settings::Settings>()
+            .new_tab_on_last_close = false;
+    });
     let close = cx.debug_bounds("close-tab-1").unwrap().center();
     cx.simulate_click(close, Default::default());
     cx.run_until_parked();
@@ -198,6 +350,43 @@ fn edge_tabs_preserve_edits_and_do_not_resize_the_editor(cx: &mut gpui::TestAppC
     hover(cx, 1.);
     assert!(cx.debug_bounds("file-tabs").is_some());
     assert!(cx.debug_bounds("file-tab-0").is_none());
+    assert!(cx.debug_bounds("Python File").is_none());
+    let plus = cx.debug_bounds("new-tab").unwrap().center();
+    cx.simulate_click(plus, Default::default());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("new-tab-page").is_some());
+    cx.simulate_keystrokes(if cfg!(target_os = "macos") {
+        "cmd-n"
+    } else {
+        "ctrl-n"
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("file-tab-1").is_some());
+    for action in ["Python File", "Jupyter Notebook", "Text File"] {
+        assert!(cx.debug_bounds(action).is_some());
+    }
+    let create = cx.debug_bounds("Text File").unwrap().center();
+    cx.simulate_click(create, Default::default());
+    cx.run_until_parked();
+    hover(cx, 1.);
+    assert!(cx.debug_bounds("new-tab-page").is_none());
+    assert!(cx.debug_bounds("file-tab-1").is_some());
+    assert!(cx.debug_bounds("file-tab-2").is_none());
+    cx.update(|_, cx| {
+        cx.global_mut::<crate::settings::Settings>()
+            .new_tab_on_last_close = true;
+    });
+    for _ in 0..2 {
+        cx.simulate_keystrokes(if cfg!(target_os = "macos") {
+            "cmd-w"
+        } else {
+            "ctrl-w"
+        });
+        cx.run_until_parked();
+    }
+    assert!(cx.debug_bounds("new-tab-page").is_some());
+    assert!(cx.debug_bounds("file-tab-0").is_some());
+    assert!(cx.debug_bounds("file-tab-1").is_none());
 }
 
 #[gpui::test]

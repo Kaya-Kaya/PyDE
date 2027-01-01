@@ -145,6 +145,7 @@ impl Shortcut {
             | "pyde::OpenFolder"
             | "pyde::NewTab"
             | "pyde::CloseTab"
+            | "pyde::CloseProject"
             | "pyde::CloseSettings"
             | "pyde::Save"
             | "input::Escape"
@@ -455,16 +456,16 @@ impl SettingsView {
         for (section, i, row) in rows {
             let first_in_section = group != Some(section);
             if first_in_section {
-                group = Some(section);
                 list = list.child(
                     div()
-                        .pt_4()
+                        .when(group.is_some(), |heading| heading.pt_4())
                         .pb_0p5()
                         .text_size(typography::secondary(cx))
                         .font_semibold()
                         .text_color(theme.muted_foreground)
                         .child(section.title()),
                 );
+                group = Some(section);
             }
             let recording = self.recording == Some(i);
             let key = row.keys(current);

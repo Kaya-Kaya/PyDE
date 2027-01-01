@@ -6,7 +6,6 @@ use std::path::Path;
 impl Icon {
     pub(crate) fn for_file(path: Option<&Path>, cx: &App) -> Div {
         let theme = cx.theme();
-        // Untitled buffers are Python documents until saved with another extension.
         let name = path
             .and_then(Path::file_name)
             .map(|s| s.to_string_lossy().to_ascii_lowercase());

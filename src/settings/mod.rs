@@ -17,7 +17,7 @@ use std::{
     sync::LazyLock,
 };
 use toml::{Table, Value};
-pub(crate) use window::init;
+pub(crate) use window::{OpenSettings, init};
 
 type ThemeVariants = BTreeMap<String, BTreeMap<String, String>>;
 static DEFAULTS: LazyLock<Table> = LazyLock::new(|| {
@@ -41,6 +41,8 @@ pub(crate) struct Settings {
     pub background_opacity: f32,
     pub background_blur: bool,
     pub format_on_save: bool,
+    pub new_tab_on_last_close: bool,
+    pub new_tab_on_project_open: bool,
     pub tab_size_override: Option<NonZeroU8>,
 }
 impl gpui::Global for Settings {}
@@ -205,6 +207,8 @@ impl Settings {
             background_blur: boolean("appearance", "blur"),
             background_opacity: (100 - number("transparency_amount").min(100)) as f32 / 100.,
             format_on_save: boolean("editor", "format_on_save"),
+            new_tab_on_last_close: boolean("editor", "new_tab_on_last_close"),
+            new_tab_on_project_open: boolean("editor", "new_tab_on_project_open"),
             tab_size_override: get(&user, &["editor", "tab_size"])
                 .and_then(Value::as_integer)
                 .and_then(|n| u8::try_from(n).ok())
@@ -285,6 +289,18 @@ impl Settings {
             "editor",
             "format_on_save",
             self.format_on_save
+        );
+        field!(
+            new_tab_on_last_close,
+            "editor",
+            "new_tab_on_last_close",
+            self.new_tab_on_last_close
+        );
+        field!(
+            new_tab_on_project_open,
+            "editor",
+            "new_tab_on_project_open",
+            self.new_tab_on_project_open
         );
         field!(
             tab_size_override,

@@ -75,10 +75,19 @@ source = sys.stdin.buffer.read(int(sys.argv[1])).decode('utf-8')
 script, module, active = sys.argv[4:7]
 filename = script or ('<untitled.py>' if debug else '<stdin>')
 watches = json.loads(sys.argv[7]) if debug else []
-sys.argv = [filename if debug or script else '-', *sys.argv[8:]]
+entry = sys.argv[8]
+sys.argv = [filename if debug or script else '-', *sys.argv[9:]]
 main = sys.modules['__main__'] = types.ModuleType('__main__')
 namespace = vars(main)
-if module:
+if entry:
+    import json
+    from importlib.metadata import EntryPoint
+    name, target = json.loads(entry)
+    sys.argv[0] = name
+    filename = '<project script>'
+    namespace['_entry'] = EntryPoint(name=name, value=target, group='console_scripts')
+    code = compile('raise SystemExit(_entry.load()())', filename, 'exec')
+elif module:
     import runpy
     _, spec, code = runpy._get_module_details(module)
     filename = sys.argv[0] = spec.origin
@@ -221,6 +230,14 @@ pub(crate) async fn launch(
                     .unwrap_or_else(|| std::path::Path::new("")),
             )
             .arg(serde_json::to_string(&config.watches)?)
+            .arg(
+                config
+                    .entry_point
+                    .as_ref()
+                    .map(serde_json::to_string)
+                    .transpose()?
+                    .unwrap_or_default(),
+            )
             .args(&config.arguments)
             .env("PYTHONIOENCODING", "utf-8");
         command
@@ -247,7 +264,7 @@ pub(crate) async fn launch(
     // Release the parent's copies of the pipe writers so exit delivers EOF.
     drop(command);
     let mut stdin = child.stdin.take().unwrap();
-    if config.shell.is_none() && config.module.is_none() {
+    if config.shell.is_none() && config.module.is_none() && config.entry_point.is_none() {
         stdin.write_all(source.as_bytes()).await?;
     }
 
@@ -356,6 +373,69 @@ fn custom_command_preserves_arguments_and_working_directory() -> Result<()> {
     );
     smol::block_on(launch)?;
     assert_eq!(output, format!("{}\ntwo words\n$HOME\n", root.display()));
+    Ok(())
+}
+
+#[test]
+fn project_script_calls_function_with_arguments_and_stops_at_breakpoint() -> Result<()> {
+    use crate::project::runs::Profile;
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path().canonicalize()?;
+    let script = root.join("cli_example.py");
+    std::fs::write(
+        &script,
+        "def main():\n    import os, sys\n    print(sys.argv, os.environ['MODE'])\n    return 0\n",
+    )?;
+    std::fs::write(
+        root.join("pyproject.toml"),
+        "[project.scripts]\nmy-cli='cli_example:main'\n",
+    )?;
+    let profile = Profile {
+        entry_point: Some("my-cli".into()),
+        arguments: vec!["two words".into()],
+        debug_arguments: Some(vec!["debug".into()]),
+        environment: std::collections::BTreeMap::from([("MODE".into(), "test".into())]),
+        ..Default::default()
+    };
+    for debug in [false, true] {
+        let mut config = profile.launch(&root, debug)?;
+        config.active_file = Some(script.clone());
+        let (tx, commands) = smol::channel::bounded(1);
+        let session = debug.then_some(DebugSession {
+            commands,
+            breakpoints: vec![3],
+        });
+        let mut output = String::new();
+        let mut stops = vec![];
+        let task = launch(
+            None,
+            config,
+            "",
+            smol::channel::bounded(1).1,
+            session,
+            |text, pause| {
+                output = text;
+                if let Some(p) = pause {
+                    stops.push(p.line);
+                    tx.try_send(DebugCommand::resume("continue", vec![]))
+                        .unwrap();
+                }
+            },
+        );
+        smol::block_on(future::race(task, async {
+            smol::Timer::after(std::time::Duration::from_secs(8)).await;
+            anyhow::bail!("entry point timed out")
+        }))?;
+        assert_eq!(
+            output.trim(),
+            if debug {
+                "['my-cli', 'debug'] test"
+            } else {
+                "['my-cli', 'two words'] test"
+            }
+        );
+        assert_eq!(stops, if debug { vec![Some(3)] } else { vec![] });
+    }
     Ok(())
 }
 

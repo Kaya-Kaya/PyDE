@@ -4,24 +4,62 @@ use anyhow::{Context, Result, ensure};
 use gpui_component::input::Rope;
 use tempfile::NamedTempFile;
 
+#[derive(Clone, Copy, Default)]
+pub(crate) enum FileKind {
+    #[default]
+    Python,
+    Notebook,
+    Text,
+}
+
+impl FileKind {
+    pub fn extension(self) -> &'static str {
+        match self {
+            Self::Python => "py",
+            Self::Notebook => "ipynb",
+            Self::Text => "txt",
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct Document {
     pub path: Option<PathBuf>,
     pub saved: Rope,
     crlf: bool,
+    pub(crate) untitled_kind: FileKind,
 }
 
 impl Document {
+    pub(crate) fn untitled(kind: FileKind) -> Self {
+        let mut document = Self {
+            untitled_kind: kind,
+            ..Self::default()
+        };
+        if matches!(kind, FileKind::Notebook) {
+            let notebook = serde_json::json!({
+                "nbformat": 4, "nbformat_minor": 5,
+                "metadata": {"kernelspec": {"name": "python3", "display_name": "Python 3", "language": "python"}},
+                "cells": [{"id": uuid::Uuid::new_v4(), "cell_type": "code", "metadata": {},
+                    "execution_count": null, "outputs": [], "source": []}]
+            });
+            document.saved = Rope::from(format!("{notebook:#}\n").as_str());
+        }
+        document
+    }
+
     pub fn is_python(&self) -> bool {
-        self.path.as_deref().is_none_or(|path| {
-            path.extension()
-                .and_then(|ext| ext.to_str())
-                .is_some_and(|ext| {
-                    ["py", "pyw", "pyi", "pyx", "pxd"]
-                        .iter()
-                        .any(|kind| ext.eq_ignore_ascii_case(kind))
-                })
-        })
+        self.path
+            .as_deref()
+            .map_or(matches!(self.untitled_kind, FileKind::Python), |path| {
+                path.extension()
+                    .and_then(|ext| ext.to_str())
+                    .is_some_and(|ext| {
+                        ["py", "pyw", "pyi", "pyx", "pxd"]
+                            .iter()
+                            .any(|kind| ext.eq_ignore_ascii_case(kind))
+                    })
+            })
     }
 
     pub fn from_args() -> Result<(Option<PathBuf>, Vec<Self>)> {
@@ -48,6 +86,7 @@ impl Document {
             path: Some(path),
             crlf: text.contains("\r\n"),
             saved: Rope::from(text.replace("\r\n", "\n").as_str()),
+            ..Self::default()
         })
     }
 

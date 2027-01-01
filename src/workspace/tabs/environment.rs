@@ -52,6 +52,12 @@ impl Tabs {
             ..Default::default()
         });
         self.environment = self.detection.project.clone();
+        if let Some(panel) = &self.welcome_panel {
+            panel.update(cx, |w, cx| {
+                w.environment = self.environment.clone();
+                cx.notify();
+            });
+        }
         for tab in &self.files {
             tab.workspace.update(cx, |w, cx| {
                 w.environment = self.environment.clone();

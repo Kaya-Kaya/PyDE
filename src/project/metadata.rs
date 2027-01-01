@@ -94,6 +94,7 @@ pub(crate) fn configure(
     } else {
         env.remove("requires-python");
     }
+    super::runs::import_scripts(&project.root, &mut config)?;
     update_workspace(&project.root, |state| {
         state.remove("interpreter");
         state.remove("base_interpreter");

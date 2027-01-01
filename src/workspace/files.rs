@@ -48,7 +48,11 @@ impl Workspace {
             .and_then(|tabs| tabs.read(cx).project.clone())
             .or_else(|| std::env::current_dir().ok())
             .unwrap_or_else(|| PathBuf::from("."));
-        let suggested = format!("{}.py", self.file_name().to_lowercase());
+        let suggested = format!(
+            "{}.{}",
+            self.file_name().to_lowercase(),
+            self.document.untitled_kind.extension()
+        );
         let prompt = cx.prompt_for_new_path(&directory, Some(&suggested));
         cx.spawn_in(window, async move |this, cx| {
             let result = prompt.await.map_err(anyhow::Error::from).flatten();
@@ -193,6 +197,26 @@ impl Workspace {
         cx.notify();
     }
 
+    pub(super) fn file_icon(&self, cx: &App) -> gpui::Div {
+        use crate::{document::FileKind, icons::Icon};
+        if self.terminal.is_some() {
+            return Icon::Terminal.at(14.).text_color(cx.theme().green);
+        }
+        if self.welcome {
+            return Icon::Plus.at(14.);
+        }
+        if self.document.path.is_none() {
+            match self.document.untitled_kind {
+                FileKind::Text => {
+                    return Icon::Text.at(14.).text_color(cx.theme().muted_foreground);
+                }
+                FileKind::Notebook => return Icon::Notebook.at(14.).text_color(cx.theme().yellow),
+                FileKind::Python => (),
+            }
+        }
+        Icon::for_file(self.document.path.as_deref(), cx)
+    }
+
     pub(super) fn file_name(&self) -> String {
         self.document
             .path
@@ -219,10 +243,7 @@ impl Workspace {
             .overflow_hidden()
             .items_center()
             .gap_2()
-            .child(crate::icons::Icon::for_file(
-                self.document.path.as_deref(),
-                cx,
-            ))
+            .child(self.file_icon(cx))
             .child(div().min_w_0().truncate().child(name))
             .children(
                 self.document

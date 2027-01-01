@@ -1,9 +1,36 @@
-//! Native window input for the editor and floating tabs.
-use super::Tabs;
+//! Native window input and dialog sizing on macOS.
+use super::Projects;
 use block2::RcBlock;
 use gpui::{Context, Window};
 use objc2_app_kit::{NSEvent, NSEventMask, NSEventModifierFlags as Flags};
 use std::ptr::{self, NonNull};
+
+pub(super) fn dialog_resizer(window: &Window) -> Option<impl Fn(gpui::Pixels) + Clone + use<>> {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    let handle = HasWindowHandle::window_handle(window).ok()?;
+    let RawWindowHandle::AppKit(appkit) = handle.as_raw() else {
+        return None;
+    };
+    // SAFETY: GPUI owns this live view on the AppKit thread.
+    let view = unsafe { appkit.ns_view.cast::<objc2_app_kit::NSView>().as_ref() };
+    // Keep the previous frame at its original scale while the drawable changes size.
+    view.setLayerContentsPlacement(objc2_app_kit::NSViewLayerContentsPlacement::TopLeft);
+    let view = objc2::rc::Retained::<objc2_app_kit::NSView>::from(view);
+    Some(move |height: gpui::Pixels| {
+        let Some(native) = view.window() else { return };
+        if !native.isVisible() {
+            return;
+        }
+        let mut frame = native.frame();
+        let delta = f64::from(height.as_f32()) - view.frame().size.height;
+        if delta.abs() < 1. {
+            return;
+        }
+        frame.origin.y -= delta;
+        frame.size.height += delta;
+        native.setFrame_display(frame, true);
+    })
+}
 
 // GPUI caches the last in-window event. Ask AppKit for live window-relative
 // coordinates while the pointer is just outside the left edge.
@@ -22,7 +49,7 @@ pub(super) fn pointer(window: &Window) -> Option<gpui::Point<gpui::Pixels>> {
     ))
 }
 
-pub(super) fn install_line_shortcuts(window: &Window, cx: &Context<Tabs>) {
+pub(super) fn install_line_shortcuts(window: &Window, cx: &Context<Projects>) {
     let context = window.to_async(cx);
     let handler = RcBlock::new(move |event: NonNull<NSEvent>| {
         // SAFETY: AppKit supplies a live key-down event for the callback duration.

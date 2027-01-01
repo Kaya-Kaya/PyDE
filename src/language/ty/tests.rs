@@ -10,7 +10,7 @@ fn selected_interpreter_supplies_run_and_ty_imports() -> Result<()> {
     let output = std::process::Command::new("python3")
         .args(["-c", "import sys; print(sys.executable)"])
         .output()?;
-    let (project, _) = Options {
+    let (project, entry) = Options {
         name: "plain".into(),
         location: dir.path().into(),
         git: false,
@@ -22,6 +22,10 @@ fn selected_interpreter_supplies_run_and_ty_imports() -> Result<()> {
         },
     }
     .create()?;
+    let profiles = crate::project::runs::Profiles::load(&project.root)?;
+    let launch = profiles.current().unwrap().launch(&project.root, true)?;
+    assert_eq!(entry.path, Some(project.root.join("src/main.py")));
+    assert_eq!(launch.script, entry.path);
     assert!(!project.root.join(".venv").exists());
     let project = smol::block_on(crate::project::environment::prepare(&project))?;
     let python = project.interpreter().unwrap();

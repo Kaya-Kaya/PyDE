@@ -94,6 +94,7 @@ enum Page {
 
 pub(super) struct SettingsView {
     pub(super) local: bool,
+    scope_motion: Option<(std::time::Instant, f32)>,
     page: Page,
     pub(super) focus: FocusHandle,
     pub(super) recording: Option<usize>,
@@ -119,7 +120,11 @@ impl SettingsView {
         let path = cx
             .try_global::<super::Layers>()
             .and_then(|l| l.path.clone());
-        self.local = local && path.is_some();
+        let local = local && path.is_some();
+        if self.local != local {
+            self.scope_motion = Some((std::time::Instant::now(), self.scope_position()));
+            self.local = local;
+        }
         self.path = if self.local { path } else { Settings::path() };
         self.editing_slider = None;
         self.recording = None;
@@ -182,6 +187,7 @@ impl SettingsView {
         let initial = Self::values(false, cx);
         Self {
             local: false,
+            scope_motion: None,
             recording: None,
             page: Page::Appearance,
             focus,
@@ -566,74 +572,127 @@ fn editor_controls_save_changes(cx: &mut gpui::TestAppContext) {
     assert_eq!(saved["editor"]["format_on_save"].as_bool(), Some(false));
 }
 
+impl SettingsView {
+    fn scope_position(&mut self) -> f32 {
+        let target = if self.local { 1. } else { 0. };
+        let Some((started, from)) = self.scope_motion else {
+            return target;
+        };
+        let t = started.elapsed().as_secs_f32() / 0.16;
+        if t >= 1. {
+            self.scope_motion = None;
+            return target;
+        }
+        from + (target - from) * t * t * (3. - 2. * t)
+    }
+}
+
 impl Render for SettingsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let position = self.scope_position();
+        if self.scope_motion.is_some() {
+            window.request_animation_frame();
+        }
         let theme = cx.theme();
+        let width = typography::secondary(cx) * 6.5;
+        let knob = typography::secondary(cx) * 1.5;
+        // Reveal the active label only once the knob clears its text.
+        let progress = if self.local { position } else { 1. - position };
+        let label_opacity = ((progress - 0.8) * 5.).clamp(0., 1.);
+        let ink = theme
+            .foreground
+            .blend(theme.primary_foreground.opacity(position));
         let inset = crate::workspace::Workspace::window_inset(window);
-        let sidebar =
-            div()
-                .w(px(148.))
-                .flex_shrink_0()
-                .h_full()
-                .bg(crate::theme::panel_background(cx, theme.muted))
-                .border_r_1()
-                .border_color(theme.border)
-                .p_2()
-                .pl(theme.font_size * 0.5 + inset)
-                .child(div().flex().gap_1().mb_3().children(
-                    [("Global", false), ("Local", true)].map(|(title, local)| {
-                        let enabled = !local
-                            || cx
-                                .try_global::<super::Layers>()
-                                .is_some_and(|l| l.path.is_some());
+        let has_folder = cx
+            .try_global::<super::Layers>()
+            .is_some_and(|layers| layers.path.is_some());
+        let sidebar = div()
+            .w(px(148.))
+            .flex_shrink_0()
+            .h_full()
+            .bg(crate::theme::panel_background(cx, theme.muted))
+            .border_r_1()
+            .border_color(theme.border)
+            .p_2()
+            .pl(theme.font_size * 0.5 + inset)
+            .child(
+                div()
+                    .id("settings-scope")
+                    .flex()
+                    .items_center()
+                    .w(width)
+                    .mx_auto()
+                    .rounded_full()
+                    .border_1()
+                    .border_color(
+                        theme
+                            .muted_foreground
+                            .blend(theme.primary.opacity(position)),
+                    )
+                    .bg(theme.primary.opacity(position))
+                    .text_color(ink)
+                    .p(px(3.))
+                    .mb_3()
+                    .text_size(typography::secondary(cx))
+                    .when(has_folder, |d| {
+                        d.cursor_pointer().on_click(
+                            cx.listener(|this, _, window, cx| this.scope(!this.local, window, cx)),
+                        )
+                    })
+                    .when(!has_folder, |d| d.opacity(0.6))
+                    .child(
                         div()
-                            .id(title)
+                            .absolute()
+                            .top(px(3.))
+                            .left(px(3.) + (width - knob - px(8.)) * position)
+                            .size(knob)
+                            .rounded_full()
+                            .bg(ink),
+                    )
+                    .child(
+                        div()
                             .flex_1()
+                            .h(knob)
+                            .line_height(knob)
+                            .when(self.local, |d| d.mr(knob))
+                            .when(!self.local, |d| d.ml(knob))
+                            .opacity(label_opacity)
                             .text_center()
-                            .py_1()
-                            .rounded_md()
-                            .text_size(typography::secondary(cx))
-                            .when(self.local == local, |d| d.bg(theme.accent).font_semibold())
-                            .when(!enabled, |d| d.opacity(0.45))
-                            .when(enabled, |d| {
-                                d.cursor_pointer().on_click(cx.listener(
-                                    move |this, _, window, cx| this.scope(local, window, cx),
-                                ))
-                            })
-                            .child(title)
-                    }),
-                ))
-                .children(
-                    [
-                        (Page::Appearance, "Appearance"),
-                        (Page::Editor, "Editor"),
-                        (Page::Shortcuts, "Shortcuts"),
-                    ]
-                    .into_iter()
-                    .map(|(page, title)| {
-                        let hover = theme.secondary;
-                        div()
-                            .id(title)
-                            .debug_selector(move || title.into())
-                            .cursor_pointer()
-                            .rounded_md()
-                            .px_2()
-                            .py_1p5()
-                            .mb_1()
-                            .hover(move |s| s.bg(hover))
-                            .when(page == self.page, |row| {
-                                row.bg(theme.accent).font_semibold()
-                            })
-                            .child(title)
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.focus.focus(window, cx);
-                                this.recording = None;
-                                this.error = None;
-                                this.page = page;
-                                cx.notify();
-                            }))
-                    }),
-                );
+                            .font_semibold()
+                            .child(if self.local { "Local" } else { "Global" }),
+                    ),
+            )
+            .children(
+                [
+                    (Page::Appearance, "Appearance"),
+                    (Page::Editor, "Editor"),
+                    (Page::Shortcuts, "Shortcuts"),
+                ]
+                .into_iter()
+                .map(|(page, title)| {
+                    let hover = theme.secondary;
+                    div()
+                        .id(title)
+                        .debug_selector(move || title.into())
+                        .cursor_pointer()
+                        .rounded_md()
+                        .px_2()
+                        .py_1p5()
+                        .mb_1()
+                        .hover(move |s| s.bg(hover))
+                        .when(page == self.page, |row| {
+                            row.bg(theme.accent).font_semibold()
+                        })
+                        .child(title)
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.focus.focus(window, cx);
+                            this.recording = None;
+                            this.error = None;
+                            this.page = page;
+                            cx.notify();
+                        }))
+                }),
+            );
         let (heading, content) = match self.page {
             Page::Appearance => ("Appearance", self.appearance(cx).into_any_element()),
             Page::Editor => ("Editor", self.editor(cx).into_any_element()),
