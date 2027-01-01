@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="94 92 324 324" width="324" height="324"
+     fill="currentColor" role="img" aria-labelledby="title">
+  <title id="title">PyDE</title>
+  <path fill-rule="evenodd" d="M100 378V197C100 134 143 92 206 92H307a106 106 0 0 1 0 212h-70a38 38 0 0 1 0-76h70a30 30 0 0 0 0-60H206q-30 0-30 30v180a38 38 0 0 1-76 0Z
+    M226 261a12 12 0 1 0 24 0a12 12 0 1 0-24 0Z"/>
+  <rect x="204" y="342" width="205" height="74" rx="37"/>
+</svg>
