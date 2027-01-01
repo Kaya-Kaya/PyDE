@@ -9,6 +9,18 @@ user-facing behavior, and the source map.
 Only make changes the user clearly requested. Ask for approval before doing
 anything outside that scope, including substituting a different design change.
 
+## Source control
+
+The agent manages source control using Jujutsu (`jj`) with the colocated Git
+backend. Inspect `jj status`, `jj diff`, and `jj log` before making changes.
+Preserve the user's work and exclude unrelated changes and secrets.
+
+Commit verified work locally without asking for approval. Keep each logical
+change in a focused commit. For follow-ups, use `jj squash` or `jj absorb` to
+update the relevant unpublished agent commit when appropriate. Keep the local
+`main` bookmark on the latest completed change when working on main. Only push,
+open a PR, or rewrite published history when explicitly requested.
+
 ## Where changes belong
 
 - `src/main.rs`: launch arguments, application startup, and window creation.
