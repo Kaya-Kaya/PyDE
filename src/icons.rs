@@ -133,7 +133,7 @@ pub(crate) enum Icon {
 }
 
 impl Icon {
-    fn logo_svg(cx: &App) -> gpui::Svg {
+    pub fn logo(cx: &App) -> impl gpui::IntoElement + use<> {
         use gpui_component::ActiveTheme;
         let theme = cx.theme();
         gpui::svg()
@@ -145,16 +145,7 @@ impl Icon {
                     .editor_foreground
                     .unwrap_or(theme.foreground),
             )
-    }
-
-    pub fn logo(cx: &App) -> gpui::Svg {
-        Self::logo_svg(cx).size(crate::workspace::typography::interface(cx) * 10.)
-    }
-
-    #[cfg(target_os = "macos")]
-    pub fn title_logo(cx: &App) -> gpui::Svg {
-        let size = crate::workspace::typography::interface(cx) * 1.25;
-        Self::logo_svg(cx).size(size.min(gpui_component::TITLE_BAR_HEIGHT * 0.7))
+            .size(crate::workspace::typography::interface(cx) * 10.)
     }
 
     pub fn disclosure(open: bool) -> Self {

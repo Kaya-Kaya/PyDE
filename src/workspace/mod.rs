@@ -628,7 +628,7 @@ impl Workspace {
 }
 
 #[cfg(target_os = "macos")]
-pub(crate) fn title_bar(title: impl IntoElement, cx: &App) -> gpui_component::TitleBar {
+pub(crate) fn title_bar(title: &'static str, cx: &App) -> gpui_component::TitleBar {
     gpui_component::TitleBar::new()
         .px_0()
         .bg(crate::theme::panel_background(cx, cx.theme().muted))
