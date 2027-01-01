@@ -55,6 +55,7 @@ gpui::actions!(
         Save,
         OpenFiles,
         FuzzyFind,
+        ActionPalette,
         OpenFolder,
         NewTab,
         CloseTab,
@@ -832,6 +833,15 @@ pub(crate) fn bind_keys(cx: &mut App) {
         KeyBinding::new("cmd-shift-w", CloseProject, Some("PydeTabs")),
         KeyBinding::new("ctrl-shift-w", CloseProject, Some("PydeTabs")),
         KeyBinding::new("cmd-o", OpenFiles, Some("PydeTabs")),
+        KeyBinding::new(
+            if cfg!(target_os = "macos") {
+                "cmd-shift-p"
+            } else {
+                "ctrl-shift-p"
+            },
+            ActionPalette,
+            Some("PydeTabs"),
+        ),
         KeyBinding::new(
             if cfg!(target_os = "macos") {
                 "cmd-p"

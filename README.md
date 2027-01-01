@@ -82,6 +82,10 @@ shows the selected file's first 64 KiB. Use **↑** and **↓** to move through
 matches, **Enter** or a click to open, and **Esc** to dismiss. Search respects
 `.gitignore` and `.ignore` and skips `.git`, `.jj`, `.venv`, and `__pycache__`.
 
+Press **Cmd+Shift+P** / **Ctrl+Shift+P** or click **Action Palette** beside
+Search Files to fuzzy-match available commands. Use **↑** and **↓** to select
+an action, **Enter** or a click to run it, and **Esc** to dismiss the palette.
+
 Open several files with `pyde first.py second.py` or press **Cmd+O** / **Ctrl+O**
 to choose files. Move the pointer to the far left edge of the window below the
 title bar to reveal the floating vertical tabs. On macOS, the panel stays open
@@ -523,7 +527,8 @@ the live ty and Ruff integration tests using the same launch options.
   `src/workspace/runs.rs` and `runs/editor.rs` provide the selector and editor;
   `runs/fields.rs` renders editable lists and key/value pairs.
 - `src/workspace/explorer.rs` handles folder navigation and file previews.
-- `src/workspace/tabs/finder.rs` handles project file discovery and the Nucleo picker.
+- `src/workspace/tabs/finder.rs` handles file discovery and the shared Nucleo picker.
+- `src/workspace/tabs/palette.rs` collects and runs Action Palette commands.
 - `src/workspace/mod.rs` connects the editor to the UI and defines the layout
   and key bindings. The other files in `workspace/` handle saving, breakpoints, Python
   output and debug controls, the Variables and Diagnostics panels, and the signature

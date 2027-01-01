@@ -145,6 +145,7 @@ impl Shortcut {
             | "pyde::ToggleTransparency"
             | "pyde::OpenFiles"
             | "pyde::FuzzyFind"
+            | "pyde::ActionPalette"
             | "pyde::OpenFolder"
             | "pyde::NewTab"
             | "pyde::CloseTab"
@@ -181,6 +182,41 @@ struct Shortcuts {
 }
 
 impl gpui::Global for Shortcuts {}
+
+pub(crate) fn palette_bindings(
+    window: &Window,
+    cx: &App,
+) -> Vec<(String, String, Box<dyn gpui::Action>)> {
+    let Some(map) = cx.try_global::<Shortcuts>() else {
+        return Vec::new();
+    };
+    map.bindings
+        .iter()
+        .filter_map(|row| {
+            row.group()?;
+            let action = row.original.action();
+            if matches!(
+                action.name(),
+                "pyde::ActionPalette"
+                    | "input::Escape"
+                    | "ui::Confirm"
+                    | "input::Enter"
+                    | "menu::ShowContextMenu"
+            ) || !window.is_action_available(action, cx)
+                || window
+                    .focused(cx)
+                    .is_none_or(|focus| window.bindings_for_action_in(action, &focus).is_empty())
+            {
+                return None;
+            }
+            let keys = row.keys(&map.overrides);
+            let display = Keystroke::parse_with_os(keys, cx.platform_info().os)
+                .map(|key| key.display(cx.platform_info().os).to_string())
+                .unwrap_or_else(|_| keys.to_owned());
+            Some((row.label.clone(), display, action.boxed_clone()))
+        })
+        .collect()
+}
 
 fn overrides(values: &toml::Table) -> Overrides {
     values

@@ -2,6 +2,7 @@
 mod environment;
 mod finder;
 mod new_project;
+mod palette;
 mod pins;
 mod projects;
 pub(crate) use projects::Projects;
@@ -1276,6 +1277,7 @@ impl Render for Tabs {
             .on_action(cx.listener(Self::close_project))
             .on_action(cx.listener(Self::open))
             .on_action(cx.listener(Self::toggle_finder))
+            .on_action(cx.listener(Self::toggle_palette))
             .on_action(
                 cx.listener(|this, _: &super::OpenFolder, window, cx| {
                     this.choose_folder(window, cx)

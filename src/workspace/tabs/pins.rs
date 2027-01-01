@@ -10,7 +10,7 @@ const LIMIT: usize = 9;
 
 #[derive(Clone, PartialEq, Debug, Action)]
 #[action(namespace = pyde, no_json)]
-pub(super) struct SwitchPinnedTab(usize);
+pub(super) struct SwitchPinnedTab(pub(super) usize);
 
 pub(in crate::workspace) fn bind_keys(cx: &mut App) {
     let keys = if cfg!(target_os = "macos") {

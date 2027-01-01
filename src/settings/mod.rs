@@ -4,6 +4,7 @@ mod fonts;
 mod new_tab;
 mod number_box;
 mod shortcuts;
+pub(crate) use shortcuts::palette_bindings;
 mod window;
 
 use crate::{

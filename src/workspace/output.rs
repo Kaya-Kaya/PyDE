@@ -67,7 +67,7 @@ impl Workspace {
         cx.notify();
     }
 
-    fn toggle_run(&mut self, debug: bool, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn toggle_run(&mut self, debug: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.clear_pause(cx);
         self.debug_commands = None;
         if self.run_task.take().is_some() {
@@ -257,9 +257,8 @@ impl Workspace {
             )
     }
 
-    pub(super) fn output_pane(&self, cx: &Context<Self>) -> impl IntoElement {
-        let running = self.run_task.is_some();
-        let enabled = running
+    pub(super) fn can_run(&self, cx: &gpui::App) -> bool {
+        self.run_task.is_some()
             || (!self.welcome && self.document.is_python())
             || self
                 .profiles
@@ -270,7 +269,12 @@ impl Workspace {
                         || p.module.is_some()
                         || p.entry_point.is_some()
                         || p.command.is_some()
-                });
+                })
+    }
+
+    pub(super) fn output_pane(&self, cx: &Context<Self>) -> impl IntoElement {
+        let running = self.run_task.is_some();
+        let enabled = self.can_run(cx);
         let theme = cx.theme();
         let action =
             |id: &'static str, icon: Icon, label: &'static str, color: gpui::Hsla, debug| {
