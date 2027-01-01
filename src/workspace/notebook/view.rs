@@ -137,6 +137,7 @@ impl Notebook {
                     .map(|(kind, label)| {
                         div()
                             .id(kind)
+                            .debug_selector(move || format!("insert-{kind}-{index}"))
                             .flex()
                             .items_center()
                             .gap_1()
@@ -152,7 +153,11 @@ impl Notebook {
                             .hover(|s| s.bg(cx.theme().accent).text_color(cx.theme().foreground))
                             .child(Icon::Plus.small())
                             .child(label)
-                            .on_click(cx.listener(move |s, _, w, cx| s.insert(index, kind, w, cx)))
+                            .on_click(
+                                cx.listener(move |s, _, w, cx| {
+                                    s.insert_in_place(index, kind, w, cx)
+                                }),
+                            )
                     }),
             )
     }
@@ -268,6 +273,7 @@ impl Notebook {
                         )
                         .child(
                             button("Delete Cell", Icon::Close, cx)
+                                .debug_selector(move || format!("delete-cell-{index}"))
                                 .on_click(cx.listener(move |s, _, w, cx| s.delete(index, w, cx))),
                         )
                     }),
@@ -462,6 +468,7 @@ impl Render for Notebook {
         let marker = self.scroll.clone();
         let scroll = self.scroll.clone();
         let book = cx.entity();
+        let inserted = self.inserted_in_place.take();
         let rows = gpui::list(self.scroll.clone(), move |i, _, cx| {
             book.update(cx, |book, cx| {
                 // Decode saved plots only when their cell enters the viewport.
@@ -479,10 +486,17 @@ impl Render for Notebook {
                     });
                 }
                 div()
-                    .id(("cell-row", i))
                     .w_full()
                     .child(book.add_bar(i, cx))
                     .when(i < book.cells.len(), |row| row.child(book.cell(i, cx)))
+                    // The editor requests a reveal when it first gains focus.
+                    // Consume only that request for a button-inserted cell.
+                    .when(inserted == Some(i), |row| {
+                        row.on_children_prepainted(|_, window, _| {
+                            window.take_autoscroll();
+                        })
+                    })
+                    .id(("cell-row", i))
                     .into_any_element()
             })
         })

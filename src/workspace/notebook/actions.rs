@@ -102,20 +102,45 @@ impl Notebook {
         cx.notify();
     }
 
-    pub(super) fn insert(
+    fn insert_code(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let index = self.insert(index, "code", window, cx);
+        self.select(index, true, window, cx);
+    }
+
+    fn structure_changed_in_place(&mut self, top: gpui::ListOffset, cx: &mut Context<Self>) {
+        self.structure_changed(cx);
+        // Splicing the first visible row can shift the list anchor, and
+        // refreshing an open search can reveal a match elsewhere.
+        self.scroll.scroll_to(top);
+    }
+
+    pub(super) fn insert_in_place(
         &mut self,
         index: usize,
         kind: &str,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let index = self.insert(index, kind, window, cx);
+        self.inserted_in_place = Some(index);
+        self.select_in_place(index, true, window, cx);
+    }
+
+    fn insert(
+        &mut self,
+        index: usize,
+        kind: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> usize {
         let index = index.min(self.cells.len());
         let cell = Cell::new(self.format.cell(kind), &self.scroll, window, cx);
+        let top = self.scroll.logical_scroll_top();
         self.scroll
             .splice_focusable(index..index, [Some(cell.editor.focus_handle(cx))]);
         self.cells.insert(index, cell);
-        self.structure_changed(cx);
-        self.select(index, true, window, cx);
+        self.structure_changed_in_place(top, cx);
+        index
     }
 
     pub(super) fn delete(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -127,9 +152,14 @@ impl Notebook {
         }
         self.queue.retain(|id| *id != cell.id());
         self.cells.remove(index);
+        let mut top = self.scroll.logical_scroll_top();
         self.scroll.splice(index..index + 1, 0);
-        self.structure_changed(cx);
-        self.select(index, false, window, cx);
+        if index < top.item_ix {
+            // The deleted cell was above the viewport. Keep the same cell at the top.
+            top.item_ix -= 1;
+        }
+        self.structure_changed_in_place(top, cx);
+        self.select_in_place(index, false, window, cx);
     }
 
     pub(super) fn convert(
@@ -180,7 +210,7 @@ impl Notebook {
             After::Next if index + 1 < self.cells.len() => {
                 self.select(index + 1, false, window, cx)
             }
-            _ => self.insert(index + 1, "code", window, cx),
+            _ => self.insert_code(index + 1, window, cx),
         }
     }
 
@@ -205,18 +235,16 @@ impl Notebook {
                 {
                     return;
                 }
-                s.select(s.active, false, w, cx)
+                s.select_in_place(s.active, false, w, cx)
             }))
     }
 
     pub(super) fn command_actions(&self, root: gpui::Div, cx: &Context<Self>) -> gpui::Div {
         root.key_context("NotebookCommand")
             .on_action(cx.listener(|s, _: &EditCell, w, cx| s.select(s.active, true, w, cx)))
+            .on_action(cx.listener(|s, _: &InsertCellAbove, w, cx| s.insert_code(s.active, w, cx)))
             .on_action(
-                cx.listener(|s, _: &InsertCellAbove, w, cx| s.insert(s.active, "code", w, cx)),
-            )
-            .on_action(
-                cx.listener(|s, _: &InsertCellBelow, w, cx| s.insert(s.active + 1, "code", w, cx)),
+                cx.listener(|s, _: &InsertCellBelow, w, cx| s.insert_code(s.active + 1, w, cx)),
             )
             .on_action(cx.listener(|s, _: &DeleteCell, w, cx| s.delete(s.active, w, cx)))
             .on_action(

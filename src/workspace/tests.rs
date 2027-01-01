@@ -180,6 +180,83 @@ fn notebook_markdown_leaves_code_and_prices_literal(cx: &mut gpui::TestAppContex
 }
 
 #[gpui::test]
+fn notebook_cell_actions_keep_the_viewport_in_place(cx: &mut gpui::TestAppContext) {
+    cx.update(gpui_component::init);
+    cx.update(bind_keys);
+    let mut doc = Document::untitled(crate::document::FileKind::Notebook);
+    let cells: Vec<_> = (0..3).map(|i| serde_json::json!({
+        "id": i.to_string(), "cell_type": "raw", "metadata": {}, "source": "line\n".repeat(100)
+    })).collect();
+    doc.saved = serde_json::json!({"nbformat":4,"nbformat_minor":5,"metadata":{},"cells":cells})
+        .to_string()
+        .into();
+    let (view, cx) = cx.add_window_view(move |w, cx| Workspace::with_document(doc, w, cx));
+    cx.run_until_parked();
+    let book = view.read_with(cx, |w, _| w.notebook.clone().unwrap());
+    let scroll = book.read_with(cx, |b, _| b.scroll.clone());
+    let first = book.read_with(cx, |b, _| b.cell_editor(0));
+    scroll.scroll_by(px(240.));
+    book.update(cx, |_, cx| cx.notify());
+    cx.run_until_parked();
+    let top = cx.debug_bounds("cell-editor-0").unwrap().top();
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert_eq!(cx.debug_bounds("cell-editor-0").unwrap().top(), top);
+    cx.simulate_keystrokes("d d");
+    cx.run_until_parked();
+    assert_ne!(book.read_with(cx, |b, _| b.cell_editor(0)), first);
+    assert_eq!(cx.debug_bounds("cell-editor-0").unwrap().top(), top);
+
+    scroll.scroll_to(gpui::ListOffset {
+        item_ix: 0,
+        offset_in_item: px(4.),
+    });
+    book.update(cx, |_, cx| cx.notify());
+    cx.run_until_parked();
+    let click = |cx: &mut gpui::VisualTestContext, id: &'static str| {
+        let pos = if id == "delete-cell-0" {
+            cx.debug_bounds("run-cell-0").unwrap().center()
+        } else {
+            let bounds = scroll.viewport_bounds();
+            gpui::point(bounds.center().x, bounds.top() + px(10.))
+        };
+        cx.simulate_mouse_move(pos, None, Default::default());
+        cx.run_until_parked();
+        let pos = cx
+            .debug_bounds(id)
+            .unwrap_or_else(|| panic!("missing {id}"))
+            .center();
+        cx.simulate_click(pos, Default::default());
+        cx.run_until_parked();
+        assert_eq!(scroll.logical_scroll_top().item_ix, 0);
+        assert_eq!(scroll.logical_scroll_top().offset_in_item, px(4.));
+    };
+    let original = book.read_with(cx, |b, _| b.cell_editor(0));
+    for id in ["insert-code-0", "insert-markdown-0"] {
+        click(cx, id);
+        assert_eq!(book.read_with(cx, |b, _| b.cell_editor(1)), original);
+        click(cx, "delete-cell-0");
+        assert_eq!(book.read_with(cx, |b, _| b.cell_editor(0)), original);
+    }
+
+    // The last add bar is visible even when the new editor will be below the viewport.
+    scroll.scroll_to_end();
+    book.update(cx, |_, cx| cx.notify());
+    cx.run_until_parked();
+    let add = cx.debug_bounds("insert-markdown-2").unwrap().center();
+    let before = cx.debug_bounds("cell-editor-1").unwrap().top();
+    cx.simulate_click(add, Default::default());
+    cx.run_until_parked();
+    assert_eq!(cx.debug_bounds("cell-editor-1").unwrap().top(), before);
+    cx.simulate_input("new");
+    cx.run_until_parked();
+    assert_eq!(
+        book.read_with(cx, |b, cx| b.cell_editor(2).read(cx).value().to_string()),
+        "new"
+    );
+}
+
+#[gpui::test]
 fn clicking_partially_visible_markdown_preserves_scroll(cx: &mut gpui::TestAppContext) {
     cx.update(gpui_component::init);
     cx.update(bind_keys);
