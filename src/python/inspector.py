@@ -1,4 +1,4 @@
-"""Embedded in the debug runner. Inspect only the current, paused frame."""
+"""Shared variable inspector for paused debugger frames and notebook kernels."""
 
 import inspect
 import itertools
@@ -242,6 +242,9 @@ class Inspector:
                 for name, value, binding in entries:
                     self.variable(group + (name,), name, value, ancestors, binding)
 
+    def globals(self):
+        return self.bindings(self.frame.f_globals)
+
     def snapshot(self):
         self.rows, self.targets = [], []
         frame = self.frame
@@ -266,7 +269,7 @@ class Inspector:
                                  ('Enclosing', enclosing_bindings(frame, entries))]:
                 if scope and self.group((label,), label, len(scope), True):
                     self.section((label,), scope, editable=True)
-        globals_ = self.bindings(frame.f_globals)
+        globals_ = self.globals()
         if self.group(('Globals',), 'Globals', len(globals_), True):
             self.section(('Globals',), globals_, editable=True)
         return dict(rows=self.rows, error=self.error, clipboard=self.clipboard,

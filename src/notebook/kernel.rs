@@ -95,6 +95,14 @@ impl Launch {
             .context("Cannot start Jupyter: install uv or ipykernel and jupyter_client")?;
         drop(cmd);
         let mut input = child.stdin.take().unwrap();
+        let inspector = concat!(
+            include_str!("../python/inspector.py"),
+            "\n",
+            include_str!("inspector.py")
+        );
+        input
+            .write_all(format!("{}\n", json!(inspector)).as_bytes())
+            .await?;
         let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
         let mut stderr = child.stderr.take().unwrap();
         let write = async move {
@@ -150,6 +158,78 @@ pub(crate) fn start(launch: Launch) -> (Sender<Value>, Receiver<Value>) {
     })
     .detach();
     (send, receive)
+}
+
+#[test]
+#[ignore = "requires Python and uv or Jupyter"]
+fn notebook_inspector_edits_kernel_state_without_advancing_execution_count() {
+    smol::block_on(smol::future::race(
+        async {
+            let dir = tempfile::tempdir().unwrap();
+            let (tx, rx) = start(Launch {
+                directory: dir.path().into(),
+                project: None,
+                interpreter: None,
+            });
+            let ready = rx.recv().await.unwrap();
+            assert_eq!(ready["event"], "ready", "{ready}");
+            let request = async |command: Value| {
+                tx.send(command).await.unwrap();
+                let msg = rx.recv().await.unwrap();
+                let vars: crate::python::Variables =
+                    serde_json::from_value(msg["variables"].clone())
+                        .unwrap_or_else(|_| panic!("{msg}"));
+                assert!(vars.error.is_none(), "{vars:?}");
+                (
+                    msg["count"].clone(),
+                    vars.rows,
+                    vars.clipboard,
+                    vars.edit_value,
+                )
+            };
+            let inspect = async |cmd: crate::python::DebugCommand| {
+                request(json!({"op":"inspect","command":cmd})).await
+            };
+            use crate::python::DebugCommand::*;
+            let (count, rows, _, _) =
+                request(json!({"op":"run","source":"x = 40\nitems = [x, 2]"})).await;
+            assert_eq!(count, 1);
+            let row = rows.iter().position(|r| r.name == "items").unwrap();
+            assert_eq!(rows[row].expanded, Some(false));
+            let (_, rows, _, _) = inspect(Toggle { row }).await;
+            assert_eq!(rows[row + 1].value, "40");
+            let row = rows.iter().position(|r| r.name == "x").unwrap();
+            assert_eq!(inspect(BeginEdit { row }).await.3.as_deref(), Some("40"));
+            inspect(Edit {
+                row,
+                expression: "x + 2".into(),
+            })
+            .await;
+            assert_eq!(inspect(Copy { row }).await.2.as_deref(), Some("42"));
+            inspect(Watch {
+                expression: "x * 2".into(),
+            })
+            .await;
+            let (count, rows, _, _) =
+                request(json!({"op":"run","source":"x += 1\nassert x == 43"})).await;
+            assert_eq!(count, 2);
+            assert!(
+                rows.iter()
+                    .any(|v| v.name == "x" && v.changed && v.value == "43")
+            );
+            let row = rows
+                .iter()
+                .position(|v| v.watch && v.value == "86")
+                .unwrap();
+            assert!(!inspect(RemoveWatch { row }).await.1.iter().any(|v| v.watch));
+            drop(tx);
+            assert!(rx.recv().await.is_err());
+        },
+        async {
+            smol::Timer::after(Duration::from_secs(90)).await;
+            panic!("kernel timeout")
+        },
+    ));
 }
 
 #[test]

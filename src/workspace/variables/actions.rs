@@ -56,8 +56,7 @@ impl Inspector {
                 None => return,
             };
             this.inspect(command, cx);
-            this.editor
-                .update(cx, |editor, cx| editor.focus(window, cx));
+            this.document_focus(cx).focus(window, cx);
         })
         .detach();
         Self {
@@ -115,12 +114,20 @@ impl Workspace {
 
     pub(in crate::workspace) fn inspect(&mut self, command: DebugCommand, cx: &mut Context<Self>) {
         // Row handles refer to the current snapshot, so serialize UI requests.
-        if self.variables.is_some()
-            && !self.inspector.busy()
-            && self.inspector.entry.is_none()
-            && let Some(sender) = &self.debug_commands
-            && sender.try_send(command.clone()).is_ok()
-        {
+        if self.variables.is_none() || self.inspector.busy() || self.inspector.entry.is_some() {
+            return;
+        }
+        if let Some(book) = &self.notebook {
+            if !book.update(cx, |book, _| book.inspect(&command)) {
+                return;
+            }
+        } else {
+            let Some(sender) = &self.debug_commands else {
+                return;
+            };
+            if sender.try_send(command.clone()).is_err() {
+                return;
+            }
             if let Some(root) = &self.folder
                 && matches!(
                     command,
@@ -155,9 +162,9 @@ impl Workspace {
                     eprintln!("Cannot save watches: {err}");
                 }
             }
-            self.inspector.pending = Some(command);
-            cx.notify();
         }
+        self.inspector.pending = Some(command);
+        cx.notify();
     }
 
     fn open_entry(&mut self, entry: Entry, window: &mut Window, cx: &mut Context<Self>) {
@@ -179,8 +186,7 @@ impl Workspace {
 
     fn cancel_entry(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.inspector.entry = None;
-        self.editor
-            .update(cx, |editor, cx| editor.focus(window, cx));
+        self.document_focus(cx).focus(window, cx);
         cx.notify();
     }
 
@@ -239,7 +245,7 @@ impl Workspace {
                     div().flex_1().min_w_0().child(
                         Input::new(&self.inspector.input)
                             .text_size(typography::secondary(cx))
-                            .aria_label("Debugger expression"),
+                            .aria_label("Watch expression"),
                     ),
                 )
                 .child(

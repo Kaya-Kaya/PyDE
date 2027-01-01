@@ -474,8 +474,8 @@ impl Workspace {
 
     fn right_panel(&self, cx: &Context<Self>) -> gpui::AnyElement {
         let debugging = self.debug_commands.is_some();
-        let output = if let Some(book) = &self.notebook {
-            book.read(cx).variables_panel(cx).into_any_element()
+        let output = if self.notebook.is_some() {
+            self.debugger_pane(cx).into_any_element()
         } else if debugging {
             blue_divider(v_resizable("debug-split"))
                 .with_state(&self.variables_split)

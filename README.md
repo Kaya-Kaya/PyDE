@@ -155,7 +155,10 @@ Matplotlib, in the selected environment. No Jupyter server is needed.
 | M / Y | Convert to Markdown / code in command mode |
 
 The toolbar provides **Run All**, **Interrupt**, and **Restart Kernel**. Run All
-stops at the first error. **Variables** shows a snapshot of the kernel namespace.
+stops at the first error. **Variables** uses the debugger's Name, Type and Value
+table. Expand objects, copy values, or double-click a global value to edit it in
+the live kernel. Watches reevaluate after each cell and last until the kernel
+restarts or closes. Inspection and edits do not increment cell execution counts.
 Python cells share ty completions, hover documentation, signature help and
 **F12** / **Cmd-click** definition navigation in notebook order, before running
 the kernel. **Ctrl+Space** requests completions; a live kernel also supplies
@@ -471,7 +474,7 @@ The **Variables** panel shows **Locals**, **Enclosing**, and **Globals**.
 Enclosing includes captured names and read-only names from active outer
 functions. At module level, variables appear once under Globals. Non-public
 names, functions, classes, modules, and special names are grouped by scope.
-Variables are visible only while the debugger is paused. The panel clears
+During debugging, variables are visible only while paused. The panel clears
 when execution resumes, including while the program waits for input.
 
 - Click an arrow to expand a group, object, or collection. `self` opens by

@@ -181,29 +181,34 @@ impl Workspace {
                 .border_b_1()
                 .pr(self.edge_inset)
                 .border_color(cx.theme().border)
-                .children(tabs.into_iter().map(|(tab, title)| {
-                    let hover = cx.theme().secondary;
-                    div()
-                        .id(title)
-                        .debug_selector(move || title.into())
-                        .cursor_pointer()
-                        .px_2()
-                        .py_2()
-                        .border_b_2()
-                        .border_color(cx.theme().transparent)
-                        .hover(move |style| style.bg(hover))
-                        .when(self.debug_tab == tab, |item| {
-                            item.border_color(cx.theme().blue).font_semibold()
-                        })
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            if this.debug_tab != tab && !this.inspector.busy() {
-                                this.inspector.reset();
-                                this.debug_tab = tab;
-                                cx.notify();
-                            }
-                        }))
-                        .child(title)
-                }))
+                .when(self.notebook.is_some(), |bar| {
+                    bar.child(div().p_2().font_semibold().child("Variables"))
+                })
+                .children(tabs.into_iter().filter(|_| self.notebook.is_none()).map(
+                    |(tab, title)| {
+                        let hover = cx.theme().secondary;
+                        div()
+                            .id(title)
+                            .debug_selector(move || title.into())
+                            .cursor_pointer()
+                            .px_2()
+                            .py_2()
+                            .border_b_2()
+                            .border_color(cx.theme().transparent)
+                            .hover(move |style| style.bg(hover))
+                            .when(self.debug_tab == tab, |item| {
+                                item.border_color(cx.theme().blue).font_semibold()
+                            })
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if this.debug_tab != tab && !this.inspector.busy() {
+                                    this.inspector.reset();
+                                    this.debug_tab = tab;
+                                    cx.notify();
+                                }
+                            }))
+                            .child(title)
+                    },
+                ))
                 .child(div().flex_1())
                 .children(
                     (self.debug_tab == DebugTab::Variables).then(|| self.variable_toolbar(cx)),

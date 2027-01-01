@@ -8,7 +8,7 @@ use gpui::{
     StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder, px,
 };
 use gpui_component::{
-    ActiveTheme, RopeExt, StyledExt,
+    ActiveTheme, RopeExt,
     input::{Editor, Input},
     tooltip::Tooltip,
 };
@@ -42,59 +42,6 @@ fn button(label: &'static str, icon: Icon, cx: &App) -> gpui::Stateful<gpui::Div
 }
 
 impl Notebook {
-    pub(in crate::workspace) fn variables_panel(&self, cx: &App) -> impl IntoElement {
-        div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .text_size(typography::interface(cx))
-            .child(
-                div()
-                    .p_2()
-                    .font_semibold()
-                    .border_b_1()
-                    .border_color(cx.theme().border)
-                    .child("Variables"),
-            )
-            .child(
-                div()
-                    .id("notebook-variables")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .p_2()
-                    .children(self.variables.iter().map(|(name, ty, value)| {
-                        div()
-                            .flex()
-                            .flex_col()
-                            .py_1()
-                            .border_b_1()
-                            .border_color(cx.theme().border)
-                            .child(
-                                div()
-                                    .flex()
-                                    .gap_2()
-                                    .items_center()
-                                    .child(div().flex_1().truncate().child(name.clone()))
-                                    .child(
-                                        div()
-                                            .text_color(cx.theme().muted_foreground)
-                                            .text_size(typography::secondary(cx))
-                                            .child(ty.clone()),
-                                    ),
-                            )
-                            .when(!value.is_empty(), |d| {
-                                d.child(
-                                    div()
-                                        .font_family(cx.theme().mono_font_family.clone())
-                                        .text_size(typography::editor(cx))
-                                        .child(value.clone()),
-                                )
-                            })
-                    })),
-            )
-    }
-
     fn choose_kernel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let prompt = cx.prompt_for_paths(gpui::PathPromptOptions {
             files: true,
@@ -108,7 +55,7 @@ impl Notebook {
             };
             if let Some(path) = paths.into_iter().next() {
                 let _ = this.update(cx, |this, cx| {
-                    this.disconnect();
+                    this.disconnect(cx);
                     this.interpreter = Some(path);
                     this.reconnect(cx);
                     cx.notify();

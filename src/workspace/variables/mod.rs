@@ -126,7 +126,7 @@ impl Workspace {
                     .enumerate()
                     .map(|(row, var)| self.variable_row(row, var, cx)),
             );
-        } else {
+        } else if self.notebook.is_none() {
             list = list.child(
                 div()
                     .p_2()

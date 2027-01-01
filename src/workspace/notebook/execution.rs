@@ -120,22 +120,22 @@ impl Notebook {
             }
             Control::Interrupt => {
                 self.queue.clear();
-                if self.running.is_some() {
+                if self.running.is_some() || self.inspecting {
                     self.send(json!({"op":"interrupt"}));
                 } else if self.version.is_empty() {
-                    self.disconnect();
+                    self.disconnect(cx);
                 }
                 self.prompt = None;
             }
             Control::Restart => {
-                self.disconnect();
+                self.disconnect(cx);
                 self.start(window, cx);
             }
         }
         cx.notify();
     }
 
-    pub(super) fn disconnect(&mut self) {
+    pub(super) fn disconnect(&mut self, cx: &mut Context<Self>) {
         self.listener = None;
         if let Some(tx) = self.kernel.take() {
             tx.close();
@@ -143,7 +143,7 @@ impl Notebook {
         self.completions.sender.take();
         self.completions.request.take();
         self.version.clear();
-        self.variables.clear();
+        self.clear_variables(cx);
         self.prompt = None;
         self.running = None;
         self.queue.clear();
@@ -151,6 +151,35 @@ impl Notebook {
         for cell in &mut self.cells {
             cell.display_ids.fill(None);
         }
+    }
+
+    fn clear_variables(&mut self, cx: &mut Context<Self>) {
+        self.inspecting = false;
+        let _ = self.owner.update(cx, |workspace, cx| {
+            workspace.variables = None;
+            workspace.inspector.reset();
+            cx.notify();
+        });
+    }
+
+    pub(in crate::workspace) fn inspect(&mut self, command: &crate::python::DebugCommand) -> bool {
+        if self.busy() || self.inspecting {
+            return false;
+        }
+        self.inspecting = self.kernel.as_ref().is_some_and(|tx| {
+            tx.try_send(json!({"op":"inspect","command":command}))
+                .is_ok()
+        });
+        self.inspecting
+    }
+
+    fn receive_variables(&mut self, value: Value, window: &mut Window, cx: &mut Context<Self>) {
+        self.inspecting = false;
+        let variables = serde_json::from_value(value).unwrap_or_default();
+        let _ = self.owner.update(cx, |workspace, cx| {
+            workspace.receive_variables(variables, window, cx);
+            cx.notify();
+        });
     }
 
     fn send(&self, msg: Value) {
@@ -214,7 +243,7 @@ impl Notebook {
     }
 
     fn advance(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.running.is_some() || self.queue.is_empty() {
+        if self.running.is_some() || self.inspecting || self.queue.is_empty() {
             return;
         }
         if self.kernel.is_none() {
@@ -253,7 +282,7 @@ impl Notebook {
                 self.queue.clear();
                 self.prompt = None;
                 self.version.clear();
-                self.variables.clear();
+                self.clear_variables(cx);
                 self.error = Some(msg["message"].as_str().unwrap_or("Kernel stopped").into());
             }
             "complete" => {
@@ -293,6 +322,10 @@ impl Notebook {
                 }
                 self.prompt = Some((msg["prompt"].as_str().unwrap_or_default().into(), field));
             }
+            "variables" => {
+                self.receive_variables(msg["variables"].take(), window, cx);
+                self.advance(window, cx);
+            }
             "done" => {
                 if let Some(cell) = self.cells.iter_mut().find(|c| Some(c.id()) == self.running) {
                     cell.data["execution_count"] = msg["count"].take();
@@ -300,9 +333,7 @@ impl Notebook {
                 self.running = None;
                 self.prompt = None;
                 self.modified = true;
-                if let Ok(vars) = serde_json::from_value(msg["variables"].take()) {
-                    self.variables = vars;
-                }
+                self.receive_variables(msg["variables"].take(), window, cx);
                 if msg["ok"] != true {
                     self.queue.clear();
                 }
