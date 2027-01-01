@@ -54,13 +54,23 @@ fn entries(path: &Path) -> io::Result<Vec<Entry>> {
 pub(super) struct Preview {
     text: SharedString,
     python: Option<gpui_component::highlighter::SyntaxHighlighter>,
+    matched: Option<std::ops::Range<usize>>,
 }
+
+#[derive(Clone, PartialEq)]
+pub(super) struct PreviewMatch {
+    pub row: usize,
+    pub bytes: std::ops::Range<usize>,
+}
+
+const PREVIEW_CONTEXT: usize = 4;
 
 impl Preview {
     fn plain(text: impl Into<SharedString>) -> Self {
         Self {
             text: text.into(),
             python: None,
+            matched: None,
         }
     }
 
@@ -68,8 +78,8 @@ impl Preview {
         Self::at_line(path, None)
     }
 
-    pub(super) fn at_line(path: &Path, row: Option<usize>) -> Self {
-        let text = match preview(path, row) {
+    pub(super) fn at_line(path: &Path, hit: Option<&PreviewMatch>) -> Self {
+        let text = match preview(path, hit.map(|h| h.row)) {
             Ok(text) if text.is_empty() => return Self::plain("Empty file"),
             Ok(text) => text,
             Err(err) => return Self::plain(err.to_string()),
@@ -83,18 +93,38 @@ impl Preview {
             );
             syntax
         });
+        let matched = hit.and_then(|hit| {
+            let mut lines = text.split_inclusive('\n');
+            let start: usize = lines
+                .by_ref()
+                .take(hit.row.min(PREVIEW_CONTEXT))
+                .map(str::len)
+                .sum();
+            lines.next()?.get(hit.bytes.clone())?;
+            Some(start + hit.bytes.start..start + hit.bytes.end)
+        });
         Self {
             text: text.into(),
             python,
+            matched,
         }
     }
 
     pub(super) fn content(&self, cx: &App) -> impl IntoElement {
         let text = gpui::StyledText::new(self.text.clone());
-        if let Some(syntax) = &self.python {
-            text.with_highlights(syntax.styles(&(0..self.text.len()), &*cx.theme().highlight_theme))
+        let styles = self
+            .python
+            .as_ref()
+            .map(|syntax| syntax.styles(&(0..self.text.len()), &*cx.theme().highlight_theme))
+            .unwrap_or_default();
+        if let Some(range) = &self.matched {
+            let mark = gpui::HighlightStyle {
+                background_color: Some(cx.theme().blue.opacity(0.35)),
+                ..Default::default()
+            };
+            text.with_highlights(gpui::combine_highlights(styles, [(range.clone(), mark)]))
         } else {
-            text
+            text.with_highlights(styles)
         }
     }
 }
@@ -105,7 +135,7 @@ fn preview(path: &Path, row: Option<usize>) -> anyhow::Result<String> {
     anyhow::ensure!(path.is_file(), "Not a regular file");
     let mut bytes = Vec::new();
     let mut file = BufReader::new(fs::File::open(path)?);
-    for _ in 0..row.unwrap_or(0).saturating_sub(4) {
+    for _ in 0..row.unwrap_or(0).saturating_sub(PREVIEW_CONTEXT) {
         if file.skip_until(b'\n')? == 0 {
             break;
         }

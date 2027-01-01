@@ -1,6 +1,6 @@
 mod grep;
 use super::{Tabs, Workspace, palette::Command, typography};
-use crate::workspace::explorer::Preview;
+use crate::workspace::explorer::{Preview, PreviewMatch};
 use crate::{icons::Icon, workspace::FuzzyFind};
 use gpui::{
     App, AppContext, Context, Entity, Focusable, InteractiveElement, IntoElement, ParentElement,
@@ -75,7 +75,7 @@ pub(super) struct Finder {
     search: Nucleo<Entry>,
     highlights: Matcher,
     selected: usize,
-    preview_path: Option<(PathBuf, Option<usize>)>,
+    preview_path: Option<(PathBuf, Option<PreviewMatch>)>,
     preview: Preview,
     preview_scroll: gpui::ScrollHandle,
     preview_task: gpui::Task<()>,
@@ -401,7 +401,13 @@ impl Finder {
             .get_matched_item(self.selected as u32)
             .and_then(|item| match item.data {
                 Entry::File(path) => Some((path.clone(), None)),
-                Entry::Hit(hit) => Some(((*hit.path).clone(), Some(hit.row))),
+                Entry::Hit(hit) => Some((
+                    (*hit.path).clone(),
+                    Some(PreviewMatch {
+                        row: hit.row,
+                        bytes: hit.matched.clone(),
+                    }),
+                )),
                 Entry::Action(_) => None,
             });
         if path == self.preview_path {
@@ -418,7 +424,7 @@ impl Finder {
             let (path, result) = cx
                 .background_executor()
                 .spawn(async move {
-                    let result = Preview::at_line(&path.0, path.1);
+                    let result = Preview::at_line(&path.0, path.1.as_ref());
                     (path, result)
                 })
                 .await;
@@ -462,7 +468,7 @@ impl Finder {
             }
             (_, Entry::Hit(hit)) => {
                 let path = (*hit.path).clone();
-                let location = (hit.row, hit.column);
+                let location = (hit.row, hit.matched.start);
                 self.close(window, cx);
                 let _ = self.tabs.update(cx, |tabs, cx| {
                     tabs.open_file_at(path, Some(location), window, cx)

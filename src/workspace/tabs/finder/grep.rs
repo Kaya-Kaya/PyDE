@@ -10,7 +10,7 @@ use std::{
 pub(super) struct Hit {
     pub path: Arc<PathBuf>,
     pub row: usize,
-    pub column: usize,
+    pub matched: std::ops::Range<usize>,
     pub label: String,
 }
 
@@ -53,7 +53,7 @@ pub(super) fn scan(root: &Path, term: &str, alive: Weak<()>, mut emit: impl FnMu
                 emit(Hit {
                     path: path.clone(),
                     row: number as usize - 1,
-                    column,
+                    matched: column..found.end(),
                     label: format!("{relative}:{number}  {snippet}"),
                 });
                 Ok(true)
@@ -74,9 +74,9 @@ fn matches_literal_text_with_unicode_offsets_and_ignores_binary() -> anyhow::Res
     let alive = Arc::new(());
     let mut hits = Vec::new();
     scan(root, "foo.bar", Arc::downgrade(&alive), |hit| {
-        hits.push((hit.row, hit.column))
+        hits.push((hit.row, hit.matched))
     });
-    assert_eq!(hits, [(1, 5), (3, 0)]);
+    assert_eq!(hits, [(1, 5..12), (3, 0..7)]);
     drop(alive);
     scan(root, "foo", Weak::new(), |_| panic!("cancelled search"));
     Ok(())
