@@ -9,7 +9,7 @@ pub(crate) enum FileKind {
     #[default]
     Python,
     Notebook,
-    Text,
+    Markdown,
 }
 
 impl FileKind {
@@ -17,7 +17,7 @@ impl FileKind {
         match self {
             Self::Python => "py",
             Self::Notebook => "ipynb",
-            Self::Text => "txt",
+            Self::Markdown => "md",
         }
     }
 }

@@ -185,7 +185,7 @@ impl SettingsView {
                         vec![
                             item("python", "Python"),
                             item("notebook", "Jupyter"),
-                            item("text", "Text"),
+                            item("markdown", "Markdown"),
                         ],
                     ),
                     Node::group("shells", "Shells", shells),

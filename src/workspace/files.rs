@@ -207,9 +207,7 @@ impl Workspace {
         }
         if self.document.path.is_none() {
             match self.document.untitled_kind {
-                FileKind::Text => {
-                    return Icon::Text.normal().text_color(cx.theme().muted_foreground);
-                }
+                FileKind::Markdown => return Icon::Markdown.normal().text_color(cx.theme().blue),
                 FileKind::Notebook => return Icon::Notebook.normal().text_color(cx.theme().yellow),
                 FileKind::Python => (),
             }

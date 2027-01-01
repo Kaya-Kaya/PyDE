@@ -452,7 +452,12 @@ impl Tabs {
                 Icon::Notebook,
                 Some(FileKind::Notebook),
             ),
-            ("text", "Text", Icon::Text, Some(FileKind::Text)),
+            (
+                "markdown",
+                "Markdown",
+                Icon::Markdown,
+                Some(FileKind::Markdown),
+            ),
         ]
         .into_iter()
         .filter(|(key, ..)| visibility.shows(key))

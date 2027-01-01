@@ -112,7 +112,7 @@ Click the magnifying glass to filter
 open tabs by filename. **Enter** switches to the first match and **Esc** clears
 the search. Click **+** or press **Cmd+N** / **Ctrl+N** to open **New Tab**.
 Under **New…**, choose **Python** (`.py`), **Jupyter** (`.ipynb`),
-or **Text** (`.txt`). Notebooks start with one empty Python code cell and
+or **Markdown** (`.md`). Notebooks start with one empty Python code cell and
 open as editable notebook JSON.
 
 In **Settings → Appearance → New Tab**, check or uncheck groups, individual

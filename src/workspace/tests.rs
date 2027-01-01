@@ -238,7 +238,7 @@ fn pinned_shortcuts_follow_sidebar_order_and_preserve_focus(cx: &mut gpui::TestA
     cx.run_until_parked();
     reveal(cx);
     click(cx, "pin-tab-2");
-    click(cx, "Text");
+    click(cx, "Markdown");
     let replacement = tabs.read_with(cx, |t, cx| t.active_editor(cx));
     click(cx, "pinned-tab-2");
     assert_eq!(current(cx), "b.py");
@@ -376,10 +376,10 @@ fn edge_tabs_preserve_edits_and_do_not_resize_the_editor(cx: &mut gpui::TestAppC
     });
     cx.run_until_parked();
     assert!(cx.debug_bounds("file-tab-1").is_some());
-    for action in ["Python", "Jupyter", "Text"] {
+    for action in ["Python", "Jupyter", "Markdown"] {
         assert!(cx.debug_bounds(action).is_some());
     }
-    let create = cx.debug_bounds("Text").unwrap().center();
+    let create = cx.debug_bounds("Markdown").unwrap().center();
     cx.simulate_click(create, Default::default());
     cx.run_until_parked();
     hover(cx, 1.);
