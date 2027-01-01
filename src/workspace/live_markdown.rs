@@ -235,6 +235,13 @@ impl Preview {
         let mut measured = BTreeMap::new();
         for (range, count, area, source, bytes) in rows {
             let row = range.start;
+            // A blank line splits the delimiters into separate paragraphs.
+            // Keep empty blocks and lone delimiters in the native editor.
+            if let Some(rest) = source.trim().strip_prefix("$$")
+                && matches!(rest.trim(), "" | "$$")
+            {
+                continue;
+            }
             let center_equation = count > 0
                 && range.len() >= 3
                 && source.lines().next().is_some_and(|s| s.trim() == "$$")

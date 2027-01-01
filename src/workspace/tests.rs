@@ -541,6 +541,30 @@ fn markdown_equation_fallback_stays_with_the_edited_block(cx: &mut gpui::TestApp
 }
 
 #[gpui::test]
+fn empty_display_math_stays_raw_until_typing(cx: &mut gpui::TestAppContext) {
+    cx.update(gpui_component::init);
+    cx.update(bind_keys);
+    let mut doc = Document::untitled(crate::document::FileKind::Markdown);
+    doc.saved = "$$\n\n$$\nAfter".into();
+    let (_view, cx) = cx.add_window_view(move |w, cx| Workspace::with_document(doc, w, cx));
+    cx.run_until_parked();
+    cx.simulate_keystrokes("down");
+    let check_empty = |cx: &mut gpui::VisualTestContext| {
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("markdown-preview-0").is_none());
+        assert!(cx.debug_bounds("markdown-preview-2").is_none());
+        assert!(cx.debug_bounds("editing-equation-0").is_none());
+        assert!(cx.debug_bounds("markdown-preview-3").is_some());
+    };
+    check_empty(cx);
+    cx.simulate_input("x");
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("editing-equation-0").is_some());
+    cx.simulate_keystrokes("backspace");
+    check_empty(cx);
+}
+
+#[gpui::test]
 fn markdown_equation_preview_follows_edits_below_source(cx: &mut gpui::TestAppContext) {
     cx.update(gpui_component::init);
     cx.update(bind_keys);
