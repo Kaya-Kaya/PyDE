@@ -50,7 +50,52 @@ fn entries(path: &Path) -> io::Result<Vec<Entry>> {
     Ok(entries)
 }
 
-pub(super) fn preview(path: &Path) -> anyhow::Result<String> {
+#[derive(Default)]
+pub(super) struct Preview {
+    text: SharedString,
+    python: Option<gpui_component::highlighter::SyntaxHighlighter>,
+}
+
+impl Preview {
+    fn plain(text: impl Into<SharedString>) -> Self {
+        Self {
+            text: text.into(),
+            python: None,
+        }
+    }
+
+    pub(super) fn load(path: &Path) -> Self {
+        let text = match preview(path) {
+            Ok(text) if text.is_empty() => return Self::plain("Empty file"),
+            Ok(text) => text,
+            Err(err) => return Self::plain(err.to_string()),
+        };
+        let python = Document::is_python_path(path).then(|| {
+            let mut syntax = gpui_component::highlighter::SyntaxHighlighter::new("python");
+            syntax.update(
+                None,
+                &gpui_component::input::Rope::from(text.as_str()),
+                None,
+            );
+            syntax
+        });
+        Self {
+            text: text.into(),
+            python,
+        }
+    }
+
+    pub(super) fn content(&self, cx: &App) -> impl IntoElement {
+        let text = gpui::StyledText::new(self.text.clone());
+        if let Some(syntax) = &self.python {
+            text.with_highlights(syntax.styles(&(0..self.text.len()), &*cx.theme().highlight_theme))
+        } else {
+            text
+        }
+    }
+}
+
+fn preview(path: &Path) -> anyhow::Result<String> {
     const LIMIT: usize = 64 * 1024;
     anyhow::ensure!(path.is_file(), "Not a regular file");
     let mut bytes = Vec::new();
@@ -102,7 +147,7 @@ pub(super) struct Explorer {
     previous: Option<FocusHandle>,
     columns: Vec<Column>,
     selected: Option<PathBuf>,
-    preview: SharedString,
+    preview: Preview,
     preview_scroll: ScrollHandle,
     task: Task<()>,
 }
@@ -123,7 +168,7 @@ impl Explorer {
             previous,
             columns: vec![],
             selected: None,
-            preview: SharedString::default(),
+            preview: Preview::default(),
             preview_scroll: ScrollHandle::new(),
             task: Task::ready(()),
         };
@@ -133,7 +178,7 @@ impl Explorer {
 
     fn navigate(&mut self, directory: PathBuf, cx: &mut Context<Self>) {
         self.selected = None;
-        self.preview = SharedString::default();
+        self.preview = Preview::default();
         self.task = cx.spawn(async move |this, cx| {
             let (parent, children) = cx
                 .background_executor()
@@ -162,18 +207,14 @@ impl Explorer {
         }
         self.selected = Some(path.clone());
         self.preview_scroll = ScrollHandle::new();
-        self.preview = "Loading…".into();
+        self.preview = Preview::plain("Loading…");
         self.task = cx.spawn_in(window, async move |this, cx| {
             let result = cx
                 .background_executor()
-                .spawn(async move { preview(&path) })
+                .spawn(async move { Preview::load(&path) })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                this.preview = match result {
-                    Ok(text) if text.is_empty() => "Empty file".into(),
-                    Ok(text) => text.into(),
-                    Err(err) => err.to_string().into(),
-                };
+                this.preview = result;
                 cx.notify();
             });
         });
@@ -200,7 +241,7 @@ impl Explorer {
                     });
                 }
                 Err(err) => {
-                    this.preview = format!("Cannot open file: {err}").into();
+                    this.preview = Preview::plain(format!("Cannot open file: {err}"));
                     cx.notify();
                 }
             });
@@ -410,7 +451,7 @@ impl Render for Explorer {
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         if this.selected.take().is_some() {
                                             this.task = Task::ready(());
-                                            this.preview = SharedString::default();
+                                            this.preview = Preview::default();
                                             cx.notify();
                                         } else if let Some(path) = &parent {
                                             this.navigate(path.clone(), cx);
@@ -496,7 +537,7 @@ impl Render for Explorer {
                                     .font_family(colors.mono_font_family.clone())
                                     .text_size(typography::editor(cx))
                                     .whitespace_nowrap()
-                                    .child(self.preview.clone()),
+                                    .child(self.preview.content(cx)),
                             )
                     })),
             )

@@ -49,16 +49,19 @@ impl Document {
     }
 
     pub fn is_python(&self) -> bool {
-        self.path
-            .as_deref()
-            .map_or(matches!(self.untitled_kind, FileKind::Python), |path| {
-                path.extension()
-                    .and_then(|ext| ext.to_str())
-                    .is_some_and(|ext| {
-                        ["py", "pyw", "pyi", "pyx", "pxd"]
-                            .iter()
-                            .any(|kind| ext.eq_ignore_ascii_case(kind))
-                    })
+        self.path.as_deref().map_or(
+            matches!(self.untitled_kind, FileKind::Python),
+            Self::is_python_path,
+        )
+    }
+
+    pub(crate) fn is_python_path(path: &std::path::Path) -> bool {
+        path.extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| {
+                ["py", "pyw", "pyi", "pyx", "pxd"]
+                    .iter()
+                    .any(|kind| ext.eq_ignore_ascii_case(kind))
             })
     }
 

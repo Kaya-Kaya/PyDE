@@ -1,4 +1,5 @@
 use super::{Tabs, Workspace, typography};
+use crate::workspace::explorer::Preview;
 use crate::{icons::Icon, workspace::FuzzyFind};
 use gpui::{
     App, AppContext, Context, Entity, Focusable, InteractiveElement, IntoElement, ParentElement,
@@ -50,7 +51,7 @@ pub(super) struct Finder {
     highlights: Matcher,
     selected: usize,
     preview_path: Option<PathBuf>,
-    preview: gpui::SharedString,
+    preview: Preview,
     preview_scroll: gpui::ScrollHandle,
     preview_task: gpui::Task<()>,
     scroll: UniformListScrollHandle,
@@ -256,17 +257,13 @@ impl Finder {
             let (path, result) = cx
                 .background_executor()
                 .spawn(async move {
-                    let result = super::super::explorer::preview(&path);
+                    let result = Preview::load(&path);
                     (path, result)
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 if this.preview_path.as_ref() == Some(&path) {
-                    this.preview = match result {
-                        Ok(text) if text.is_empty() => "Empty file".into(),
-                        Ok(text) => text.into(),
-                        Err(err) => err.to_string().into(),
-                    };
+                    this.preview = result;
                     cx.notify();
                 }
             });
@@ -473,7 +470,7 @@ impl Render for Finder {
                         .font_family(cx.theme().mono_font_family.clone())
                         .text_size(typography::editor(cx))
                         .whitespace_nowrap()
-                        .child(self.preview.clone()),
+                        .child(self.preview.content(cx)),
                 )
             })
             .child(
