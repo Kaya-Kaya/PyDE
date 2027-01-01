@@ -26,16 +26,7 @@ established, leave the package out and discuss alternatives with the user.
 
 ## Source control
 
-The agent uses Jujutsu (`jj`) exclusively for source control. Never invoke
-`git` directly. Use `jj git` only when Git interoperability is required.
-Inspect `jj status`, `jj diff`, and `jj log` before making changes.
-Preserve the user's work and exclude unrelated changes and secrets.
-
-Commit verified work locally without asking for approval. Keep each logical
-change in a focused commit. For follow-ups, use `jj squash` or `jj absorb` to
-update the relevant unpublished agent commit when appropriate. Keep the local
-`main` bookmark on the latest completed change when working on main. Only push,
-open a PR, or rewrite published history when explicitly requested.
+Load and follow the `jujutsu` skill before any version control operation.
 
 ## Where changes belong
 
