@@ -156,9 +156,12 @@ impl Shortcut {
             | "input::Escape"
             | "menu::ShowContextMenu" => Group::General,
             "pyde::SwitchPinnedTab" => Group::PinnedTabs,
-            "pyde::NextMatch" | "pyde::PreviousMatch" | "input::Search" | "input::Replace" => {
-                Group::Search
-            }
+            "pyde::GrepSubmit"
+            | "pyde::GrepBack"
+            | "pyde::NextMatch"
+            | "pyde::PreviousMatch"
+            | "input::Search"
+            | "input::Replace" => Group::Search,
             "input::ShowCompletions" | "input::GoToDefinition" | "input::ToggleCodeActions" => {
                 Group::Code
             }

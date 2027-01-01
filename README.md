@@ -84,10 +84,12 @@ matches, **Enter** or a click to open, and **Esc** to dismiss. Search respects
 
 Press **Cmd+Shift+G** / **Ctrl+Shift+G** or click **Grep** in the status bar
 to search file contents with ripgrep. Type a
-literal term and press **Enter**. Each matching line appears with its file and
+literal term and press **Tab**. Each matching line appears with its file and
 line number. Type in the same box to fuzzy-filter paths and matching text.
 Press **Backspace** with an empty filter to edit the original term, or open a
 result with **Enter** or a click to jump to the match.
+The shortcut at the right of the box is clickable. Remap **Grep Submit** and
+**Grep Back** under **Settings → Shortcuts → Search and Replace**.
 
 Press **Cmd+Shift+P** / **Ctrl+Shift+P** or click **Action Palette** beside
 Search Files to fuzzy-match available commands. Use **↑** and **↓** to select

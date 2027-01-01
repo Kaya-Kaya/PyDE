@@ -1,7 +1,10 @@
 mod grep;
 use super::{Tabs, Workspace, palette::Command, typography};
 use crate::workspace::explorer::{Preview, PreviewMatch};
-use crate::{icons::Icon, workspace::FuzzyFind};
+use crate::{
+    icons::Icon,
+    workspace::{FuzzyFind, GrepBack, GrepSubmit},
+};
 use gpui::{
     App, AppContext, Context, Entity, Focusable, InteractiveElement, IntoElement, ParentElement,
     Render, ScrollStrategy, StatefulInteractiveElement, Styled, UniformListScrollHandle,
@@ -329,6 +332,45 @@ impl Finder {
         }
     }
 
+    fn grep_button(&self, forward: bool, cx: &Context<Self>) -> impl IntoElement {
+        let (action, label): (&dyn gpui::Action, _) = if forward {
+            (&GrepSubmit, "Grep Submit")
+        } else {
+            (&GrepBack, "Grep Back")
+        };
+        let keys = cx.key_bindings();
+        let map = keys.borrow();
+        let key = map
+            .bindings_for_action(action)
+            .last()
+            .map(|binding| binding.keystrokes()[0].unparse(cx.platform_info().os));
+        let hint = match key.as_deref() {
+            Some("tab") => Icon::TabKey.medium(),
+            Some("backspace") => Icon::BackspaceKey.medium(),
+            Some(key) => {
+                let os = cx.platform_info().os;
+                let display = gpui::Keystroke::parse_with_os(key, os)
+                    .map(|k| k.display(os).to_string())
+                    .unwrap_or_else(|_| key.to_owned());
+                div().text_size(typography::secondary(cx)).child(display)
+            }
+            None => Icon::Search.medium(),
+        };
+        div()
+            .id("grep-stage")
+            .aria_label(label)
+            .cursor_pointer()
+            .rounded_md()
+            .p_1()
+            .text_color(cx.theme().muted_foreground)
+            .hover(|s| s.bg(cx.theme().accent).text_color(cx.theme().foreground))
+            .on_mouse_down(gpui::MouseButton::Left, |_, window, _| {
+                window.prevent_default()
+            })
+            .on_click(cx.listener(move |this, _, window, cx| this.grep_stage(forward, window, cx)))
+            .child(hint)
+    }
+
     fn grep_stage(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Source::Grep { root, term } = &mut self.source else {
             return;
@@ -642,6 +684,9 @@ impl Render for Finder {
                 .occlude()
                 .overflow_hidden()
         };
+        let term_stage = matches!(self.source, Source::Grep { term: None, .. });
+        let can_go_back = matches!(self.source, Source::Grep { term: Some(_), .. })
+            && self.input.read(cx).value().is_empty();
         let slide = self.transition.map_or(0., |(start, dir)| {
             let t = (start.elapsed().as_secs_f32() / MOTION.as_secs_f32()).min(1.);
             if t < 1. {
@@ -649,7 +694,6 @@ impl Render for Finder {
             }
             dir * (1. - t).powi(2)
         });
-        let term_stage = matches!(self.source, Source::Grep { term: None, .. });
         div()
             .id("file-finder")
             .debug_selector(|| "file-finder".into())
@@ -677,22 +721,27 @@ impl Render for Finder {
                     this.close(window, cx);
                 }),
             )
-            .capture_action(cx.listener(
-                |this, _: &gpui_component::input::Backspace, window, cx| {
-                    if matches!(this.source, Source::Grep { term: Some(_), .. })
-                        && this.input.read(cx).value().is_empty()
-                    {
+            .when(term_stage, |d| {
+                d.key_context("GrepQuery").capture_action(cx.listener(
+                    |this, _: &GrepSubmit, window, cx| {
+                        cx.stop_propagation();
+                        this.grep_stage(true, window, cx);
+                    },
+                ))
+            })
+            .when(can_go_back, |d| {
+                d.key_context("GrepEmptyFilter").capture_action(cx.listener(
+                    |this, _: &GrepBack, window, cx| {
                         cx.stop_propagation();
                         this.grep_stage(false, window, cx);
-                    }
-                },
-            ))
+                    },
+                ))
+            })
             .capture_key_down(
                 cx.listener(move |this, event: &gpui::KeyDownEvent, window, cx| {
                     match event.keystroke.key.as_str() {
                         "escape" => this.close(window, cx),
-                        "enter" if term_stage => this.grep_stage(true, window, cx),
-                        "enter" => this.open(this.selected, window, cx),
+                        "enter" if !term_stage => this.open(this.selected, window, cx),
                         "up" => this.select(this.selected + 1, cx),
                         "down" => this.select(this.selected.saturating_sub(1), cx),
                         _ => return,
@@ -754,6 +803,9 @@ impl Render for Finder {
                                         .text_color(cx.theme().muted_foreground)
                                         .child(count.to_string()),
                                 )
+                            })
+                            .when(term_stage || can_go_back, |d| {
+                                d.child(self.grep_button(term_stage, cx))
                             }),
                     ),
             )
