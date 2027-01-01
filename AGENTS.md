@@ -10,6 +10,20 @@ user-facing behavior, and the source map.
 Only make changes the user clearly requested. Ask for approval before doing
 anything outside that scope, including substituting a different design change.
 
+## Dependency trust
+
+Prefer the standard library and existing project dependencies. Before adding,
+installing, or running a new third-party library or tool, including for a
+prototype, verify its publisher and upstream repository, maintenance and release
+history, independent adoption or audits, and known security advisories. Review
+the proposed version's license, build scripts, and transitive dependencies.
+Registry listings, download counts, and passing tests alone do not establish trust.
+
+Present the evidence and sources, explain why the dependency is needed, and
+get explicit user approval for the named package and version before proceeding.
+Approval of a feature does not authorize new dependencies. If trust cannot be
+established, leave the package out and discuss alternatives with the user.
+
 ## Source control
 
 The agent uses Jujutsu (`jj`) exclusively for source control. Never invoke
