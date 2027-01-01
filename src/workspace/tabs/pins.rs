@@ -98,14 +98,17 @@ impl Tabs {
     pub(super) fn numbers(&self, window: &Window, cx: &Context<Self>) -> impl IntoElement {
         let count = self.pin_count.min(LIMIT);
         let colors = cx.theme();
-        let width = ((window.viewport_size().width - px(168.)) / count.max(1) as f32)
+        let gap = px(4.);
+        let gaps = gap * count.saturating_sub(1) as f32;
+        let width = ((window.viewport_size().width - px(168.) - gaps) / count.max(1) as f32)
             .clamp(px(14.), px(28.));
         div()
             .absolute()
             .top_0()
-            .left((window.viewport_size().width - width * count as f32) / 2.)
+            .left((window.viewport_size().width - width * count as f32 - gaps) / 2.)
             .h(gpui_component::TITLE_BAR_HEIGHT)
             .flex()
+            .gap(gap)
             .items_center()
             .text_size(typography::secondary(cx))
             .children((1..=count).map(|number| {
