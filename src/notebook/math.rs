@@ -280,10 +280,17 @@ pub(crate) fn supported(mut tex: &str) -> bool {
 
 fn layout(resources: &Resources, formulas: &[(&str, bool)]) -> Result<Vec<u8>> {
     use std::fmt::Write;
+    // XeLaTeX defaults to native OpenType text. Keep text inside math in
+    // the same classic TeX font format as the symbols our XDV reader draws.
     let mut source = String::from(
         r"\documentclass{article}
 \usepackage{amsmath,amssymb}
+\renewcommand{\encodingdefault}{OT1}
+\renewcommand{\rmdefault}{cmr}
+\renewcommand{\sfdefault}{cmss}
+\renewcommand{\ttdefault}{cmtt}
 \begin{document}
+\normalfont
 ",
     );
     for &(tex, display) in formulas {
@@ -362,6 +369,8 @@ fn equation_layout() {
         (r"\frac{\alpha}{\mathbb{R}}+\sum_{i=1}^n i", true),
         ("E=mc^2", false),
         (r"\begin{aligned}a&=b\\c&=d\end{aligned}", true),
+        (r"p_{\text{simple}} \sim p_{\text{data}}", false),
+        (r"dX_t = u_t^{\text{ref}}(X_t|z)\,dt", true),
     ];
     let pages = xdv::draw(resources.clone(), &layout(&resources, &inputs).unwrap()).unwrap();
     assert_eq!(pages.len(), inputs.len());
