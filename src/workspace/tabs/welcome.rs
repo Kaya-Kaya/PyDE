@@ -417,7 +417,7 @@ impl Tabs {
             if let Some(terminal) = active.and_then(|tab| tab.workspace.read(cx).terminal.clone()) {
                 terminal.into_any_element()
             } else if active.is_some() {
-                self.welcome(window, width, cx).into_any_element()
+                self.welcome(width, cx).into_any_element()
             } else {
                 div()
                     .id("empty-workspace")
@@ -443,7 +443,7 @@ impl Tabs {
         }
     }
 
-    fn welcome(&self, window: &Window, room: gpui::Pixels, cx: &Context<Self>) -> impl IntoElement {
+    fn welcome(&self, room: gpui::Pixels, cx: &Context<Self>) -> impl IntoElement {
         let font = typography::interface(cx);
         let colors = cx.theme();
         let hover = colors.accent;
@@ -612,6 +612,8 @@ impl Tabs {
         }
         sections.sort_by_key(|(key, _)| visibility.rank("sections", key));
         let sections = div()
+            .debug_selector(|| "new-tab-sections".into())
+            .flex_shrink_0()
             .w_full()
             .max_w(font * 48.)
             .flex()
@@ -627,11 +629,12 @@ impl Tabs {
             .overflow_y_scroll()
             .child(
                 div()
+                    .min_h(gpui::relative(1.))
                     .flex()
+                    .flex_col()
+                    .items_center()
                     .justify_center()
-                    .px_4()
-                    .pt((window.viewport_size().height * 0.05).min(font * 3.))
-                    .pb_4()
+                    .p_4()
                     .child(sections),
             )
     }

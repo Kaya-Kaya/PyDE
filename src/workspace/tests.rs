@@ -812,6 +812,39 @@ fn notebook_edits_round_trip_without_starting_a_kernel(cx: &mut gpui::TestAppCon
 }
 
 #[gpui::test]
+fn new_tab_centers_until_it_needs_to_scroll(cx: &mut gpui::TestAppContext) {
+    cx.update(gpui_component::init);
+    cx.update(bind_keys);
+    cx.update(|cx| cx.set_global(crate::settings::Settings::default()));
+    let (_, cx) = cx.add_window_view(|window, cx| super::Projects::new(None, vec![], window, cx));
+    cx.run_until_parked();
+    let bounds = |cx: &mut gpui::VisualTestContext| {
+        (
+            cx.debug_bounds("new-tab-page").unwrap(),
+            cx.debug_bounds("new-tab-sections").unwrap(),
+        )
+    };
+    let (page, content) = bounds(cx);
+    assert!(page.size.height > content.size.height);
+    assert!((page.center().y - content.center().y).abs() <= px(1.));
+    cx.simulate_resize(gpui::size(px(800.), px(320.)));
+    cx.run_until_parked();
+    let (page, content) = bounds(cx);
+    assert!(content.top() >= page.top() && content.bottom() > page.bottom());
+    cx.simulate_event(gpui::ScrollEvent {
+        position: page.center(),
+        delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), -content.size.height)),
+        ..Default::default()
+    });
+    cx.run_until_parked();
+    assert!(bounds(cx).1.bottom() <= page.bottom() + px(1.));
+    cx.simulate_resize(gpui::size(px(800.), px(1000.)));
+    cx.run_until_parked();
+    let (page, content) = bounds(cx);
+    assert!((page.center().y - content.center().y).abs() <= px(1.));
+}
+
+#[gpui::test]
 fn project_new_tab_preferences_control_open_and_last_close(cx: &mut gpui::TestAppContext) {
     cx.update(gpui_component::init);
     cx.update(bind_keys);
