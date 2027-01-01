@@ -15,6 +15,8 @@ use std::{cell::RefCell, collections::VecDeque, path::PathBuf, rc::Rc};
 
 pub(crate) struct Projects {
     groups: Vec<Entity<Tabs>>,
+    pub(super) shells: Vec<crate::workspace::terminal::Shell>,
+    pub(super) split: Entity<crate::workspace::ResizableState>,
     active: usize,
     history: Rc<RefCell<History>>,
     swipe: Swipe,
@@ -279,8 +281,23 @@ impl Projects {
         let history = Rc::new(RefCell::new(History::load()));
         let owner = cx.weak_entity();
         let first = cx.new(|cx| Tabs::new(owner, history.clone(), folder, documents, window, cx));
+        // Shell discovery is window-wide. New projects can render the complete
+        // New Tab grid on their first frame instead of adding rows mid-slide.
+        cx.spawn(async move |this, cx| {
+            let shells = cx
+                .background_executor()
+                .spawn(async { crate::workspace::terminal::discover() })
+                .await;
+            let _ = this.update(cx, |projects, cx| {
+                projects.shells = shells;
+                projects.groups[projects.active].update(cx, |_, cx| cx.notify());
+            });
+        })
+        .detach();
         Self {
             groups: vec![first],
+            shells: Vec::new(),
+            split: cx.new(|_| Default::default()),
             active: 0,
             history,
             swipe: Swipe::default(),
@@ -311,6 +328,7 @@ impl Projects {
         }
         let current = self.groups[self.active].read(cx);
         let empty = current.project.is_none() && current.files.is_empty();
+        let visible = current.visible;
         self.deactivate(cx);
         crate::settings::folder(Some(&root), cx);
         let owner = cx.weak_entity();
@@ -330,12 +348,13 @@ impl Projects {
             let previous = self.active;
             self.active = self.groups.len();
             self.groups.push(group);
-            self.groups[self.active].update(cx, |tabs, _| {
-                // The folder picker can hide a floating sidebar before it returns.
-                tabs.visible = true;
-                tabs.slide = 1.;
-            });
-            self.animate_from(previous, 1., true, cx);
+            if visible || self.groups[self.active].read(cx).pinned {
+                self.groups[self.active].update(cx, |tabs, _| {
+                    tabs.visible = true;
+                    tabs.slide = 1.;
+                });
+                self.animate_from(previous, 1., true, cx);
+            }
         }
         cx.notify();
     }

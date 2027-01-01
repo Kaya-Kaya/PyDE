@@ -557,8 +557,18 @@ impl Workspace {
         if self.folder.is_none() && !self.document.is_python() {
             return self.editor_pane(cx).into_any_element();
         }
-        Self::split_panes(self.editor_pane(cx), self.right_panel(cx), output_width)
-            .into_any_element()
+        let split = self
+            .tabs
+            .as_ref()
+            .and_then(|tabs| tabs.upgrade())
+            .and_then(|tabs| tabs.read(cx).split_state(cx));
+        Self::split_panes(
+            self.editor_pane(cx),
+            self.right_panel(cx),
+            output_width,
+            split,
+        )
+        .into_any_element()
     }
 
     fn right_panel(&self, cx: &Context<Self>) -> gpui::AnyElement {
@@ -605,8 +615,15 @@ impl Workspace {
         left: impl IntoElement,
         right: impl IntoElement,
         output_width: Pixels,
+        state: Option<Entity<ResizableState>>,
     ) -> impl IntoElement {
-        blue_divider(h_resizable("workspace-split"))
+        let split = blue_divider(h_resizable("workspace-split"));
+        let split = if let Some(state) = state {
+            split.with_state(&state)
+        } else {
+            split
+        };
+        split
             .child(
                 resizable_panel()
                     .size_range(px(220.)..Pixels::MAX)

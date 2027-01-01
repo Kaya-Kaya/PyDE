@@ -345,6 +345,7 @@ impl Tabs {
                 page(room - width),
                 panel.clone(),
                 width,
+                self.split_state(cx),
             ))
         } else {
             body.flex().flex_col().child(page(room))
@@ -356,7 +357,12 @@ impl Tabs {
         let colors = cx.theme();
         let hover = colors.accent;
         let available = (room - colors.font_size * 2.).min(font * 48.);
-        let columns = (3 + self.shells.len()).min(usize::from(NEW_ITEMS_PER_ROW)) as u16;
+        let projects = self.projects.as_ref().and_then(|owner| owner.upgrade());
+        let shells = projects
+            .as_ref()
+            .map(|owner| owner.read(cx).shells.as_slice())
+            .unwrap_or_default();
+        let columns = (3 + shells.len()).min(usize::from(NEW_ITEMS_PER_ROW)) as u16;
         let compact = available < font * (12. * f32::from(columns));
         let tight = available < font * (4. * f32::from(columns));
         let buttons = |items: [(&'static str, Icon, Option<FileKind>); 3]| {
@@ -426,7 +432,7 @@ impl Tabs {
                     ("Jupyter Notebook", Icon::Notebook, Some(FileKind::Notebook)),
                     ("Text File", Icon::Text, Some(FileKind::Text)),
                 ])
-                .children(self.shells.iter().cloned().enumerate().map(
+                .children(shells.iter().cloned().enumerate().map(
                     |(index, shell)| {
                         let path = shell.path.display().to_string();
                         div()

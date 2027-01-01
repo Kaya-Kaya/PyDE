@@ -636,12 +636,14 @@ impl Render for Form {
             },
             cx,
         ));
+        // Keep the current height while the short-lived progress view is shown.
         let frame = frame
+            .when(self.busy, |frame| frame.h(window.viewport_size().height))
             .when(!self.busy, |d| d.child(body))
             .when(self.busy, |d| {
                 d.child(
                     div()
-                        .py_6()
+                        .flex_1()
                         .flex()
                         .items_center()
                         .justify_center()

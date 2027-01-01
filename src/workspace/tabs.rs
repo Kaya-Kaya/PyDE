@@ -111,7 +111,6 @@ impl Tab {
 
 #[derive(Default)]
 pub(crate) struct Tabs {
-    shells: Vec<super::terminal::Shell>,
     projects: Option<gpui::WeakEntity<Projects>>,
     project_motion: Option<projects::ProjectMotion>,
     history: std::rc::Rc<std::cell::RefCell<welcome::History>>,
@@ -144,6 +143,10 @@ pub(crate) struct Tabs {
 }
 
 impl Tabs {
+    pub(super) fn split_state(&self, cx: &App) -> Option<Entity<super::ResizableState>> {
+        Some(self.projects.as_ref()?.upgrade()?.read(cx).split.clone())
+    }
+
     #[cfg(test)]
     pub(super) fn without_services(
         documents: Vec<Document>,
@@ -213,17 +216,6 @@ impl Tabs {
         })
         .detach();
         tabs.restore_folder(window, cx);
-        cx.spawn(async move |this, cx| {
-            let shells = cx
-                .background_executor()
-                .spawn(async { super::terminal::discover() })
-                .await;
-            let _ = this.update(cx, |tabs, cx| {
-                tabs.shells = shells;
-                cx.notify();
-            });
-        })
-        .detach();
         tabs.history.borrow_mut().files(&documents);
         let mut first = None;
         for document in documents {
