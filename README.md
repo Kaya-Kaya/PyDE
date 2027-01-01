@@ -499,6 +499,8 @@ when execution resumes, including while the program waits for input.
   and **Esc** closes search. Hover over a button to see its action.
 - Type a name or `.` to see suggestions, or press **Ctrl+Space**. Use the arrow
   keys and **Tab** to accept. **Esc** dismisses the menu. Tab otherwise indents.
+  For functions and methods, **Tab** adds `()` and places the cursor inside.
+  Use **Enter** to insert just the name.
   Leading underscores are optional when searching for functions, methods and
   variables: typing `gre` can suggest `_greet` and inserts the full name.
 - Inside a class, type `def ` and start a dunder name, such as `def __eq`.

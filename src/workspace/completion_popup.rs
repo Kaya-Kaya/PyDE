@@ -8,8 +8,48 @@ use gpui::{
 };
 use gpui_component::{
     ActiveTheme, ThemeStyled,
-    input::{EditorState, InputEvent},
+    input::{EditorState, InputEvent, RopeExt},
 };
+use lsp_types::{CompletionItem, CompletionItemKind, CompletionTextEdit};
+
+// Modify the completion itself so the name, parentheses and any auto-import
+// remain one undoable edit.
+fn add_call(item: &mut CompletionItem, editor: &EditorState) -> bool {
+    if !matches!(
+        item.kind,
+        Some(CompletionItemKind::FUNCTION | CompletionItemKind::METHOD)
+    ) {
+        return false;
+    }
+    let text = editor.text();
+    let cursor = editor.cursor();
+    let line = text.line_start_offset(text.offset_to_point(cursor).row);
+    let prefix = text.slice(line..cursor).to_string();
+    let statement = prefix.rsplit(';').next().unwrap_or_default().trim_start();
+    if matches!(
+        statement.split_whitespace().next(),
+        Some("from" | "import" | "def")
+    ) {
+        return false;
+    }
+    let (name, end) = match &mut item.text_edit {
+        Some(CompletionTextEdit::Edit(edit)) => {
+            (&mut edit.new_text, text.position_to_offset(&edit.range.end))
+        }
+        Some(CompletionTextEdit::InsertAndReplace(edit)) => (
+            &mut edit.new_text,
+            text.position_to_offset(&edit.replace.end),
+        ),
+        None => (item.insert_text.as_mut().unwrap_or(&mut item.label), cursor),
+    };
+    if name.contains(['(', '\n'])
+        || text.chars_at(end).find(|c| !matches!(c, ' ' | '\t')) == Some('(')
+    {
+        return false;
+    }
+    name.push_str("()");
+    true
+}
 
 pub(super) struct Menu {
     revision: u64,
@@ -128,6 +168,7 @@ impl PythonEditor {
     pub(super) fn choose_completion(
         &mut self,
         index: usize,
+        tab: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -142,11 +183,16 @@ impl PythonEditor {
             {
                 return;
             }
-            let Some(item) = results.items.get(index).cloned() else {
+            let Some(mut item) = results.items.get(index).cloned() else {
                 return;
             };
             let start = results.trigger_start_offset.unwrap_or(menu.cursor);
+            let call = tab && add_call(&mut item, editor);
             editor.insert_completion(&item, start..menu.cursor, window, cx);
+            if call {
+                let inside = editor.cursor() - 1;
+                editor.set_selected_range(inside..inside, cx);
+            }
         });
         cx.notify();
     }
@@ -228,7 +274,7 @@ impl Menu {
                                         .as_ref()
                                         .is_some_and(|m| m.revision == revision)
                                     {
-                                        this.choose_completion(index, window, cx);
+                                        this.choose_completion(index, false, window, cx);
                                     }
                                 });
                             }),

@@ -145,7 +145,7 @@ impl Render for PythonEditor {
                 }
                 if let Some(menu) = &this.completion {
                     cx.stop_propagation();
-                    this.choose_completion(menu.selected, window, cx);
+                    this.choose_completion(menu.selected, false, window, cx);
                 } else if let Some(menu) = &this.action_menu {
                     cx.stop_propagation();
                     this.choose_action(menu.selected, window, cx);
@@ -167,7 +167,7 @@ impl Render for PythonEditor {
                 }
                 if let Some(menu) = &this.completion {
                     cx.stop_propagation();
-                    this.choose_completion(menu.selected, window, cx);
+                    this.choose_completion(menu.selected, true, window, cx);
                 }
             }))
             .child(

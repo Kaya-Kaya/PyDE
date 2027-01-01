@@ -82,6 +82,7 @@ fn notebook_tab_completes_in_focused_cell_and_saves_local_edits(cx: &mut gpui::T
                 .into_iter()
                 .map(|label| lsp_types::CompletionItem {
                     label: label.into(),
+                    kind: Some(lsp_types::CompletionItemKind::FUNCTION),
                     ..Default::default()
                 })
                 .collect();
@@ -91,7 +92,11 @@ fn notebook_tab_completes_in_focused_cell_and_saves_local_edits(cx: &mut gpui::T
     });
     cx.simulate_keystrokes("down tab");
     cx.run_until_parked();
-    assert_eq!(editor.read_with(cx, |e, _| e.value().to_string()), "print");
+    assert_eq!(
+        editor.read_with(cx, |e, _| e.value().to_string()),
+        "print()"
+    );
+    assert_eq!(editor.read_with(cx, |e, _| e.cursor()), 6);
     cx.simulate_keystrokes(if cfg!(target_os = "macos") {
         "cmd-/"
     } else {
@@ -103,7 +108,7 @@ fn notebook_tab_completes_in_focused_cell_and_saves_local_edits(cx: &mut gpui::T
     let saved: serde_json::Value =
         serde_json::from_str(&Document::open(&path).unwrap().saved.to_string()).unwrap();
     assert_eq!(saved["cells"][0], source["cells"][0]);
-    assert_eq!(saved["cells"][1]["source"], "# print");
+    assert_eq!(saved["cells"][1]["source"], "# print()");
     cx.simulate_keystrokes(if cfg!(target_os = "macos") {
         "cmd-z cmd-z"
     } else {
@@ -1998,6 +2003,51 @@ fn completion_docs_follow_selection_and_mouse_acceptance(cx: &mut gpui::TestAppC
     cx.run_until_parked();
     assert_eq!(editor.read_with(cx, |e, _| e.value().to_string()), "second");
     assert!(cx.debug_bounds("completion-docs").is_none());
+}
+
+#[gpui::test]
+fn tab_completes_calls_without_duplicating_parentheses_or_calling_imports(
+    cx: &mut gpui::TestAppContext,
+) {
+    use gpui_component::RopeExt;
+    use lsp_types::{CompletionItem, CompletionItemKind, CompletionTextEdit, TextEdit};
+    cx.update(gpui_component::init);
+    let (view, cx) =
+        cx.add_window_view(|w, cx| Workspace::with_document(Document::default(), w, cx));
+    let editor = view.read_with(cx, |w, _| w.editor.clone());
+    for (source, key, expected) in [
+        ("π.up", "tab", "π.upper()"),
+        ("π.up(value)", "tab", "π.upper(value)"),
+        ("from helpers import up", "tab", "from helpers import upper"),
+        ("π.up", "enter", "π.upper"),
+    ] {
+        let start = source.find("up").unwrap();
+        cx.update(|window, cx| {
+            editor.update(cx, |e, cx| {
+                e.set_value(source, window, cx);
+                e.set_selected_range(start + 2..start + 2, cx);
+                let range = lsp_types::Range::new(
+                    e.text().offset_to_position(start),
+                    e.text().offset_to_position(start + 2),
+                );
+                let item = CompletionItem {
+                    label: "upper".into(),
+                    kind: Some(CompletionItemKind::METHOD),
+                    text_edit: Some(CompletionTextEdit::Edit(TextEdit::new(
+                        range,
+                        "upper".into(),
+                    ))),
+                    ..Default::default()
+                };
+                e.present_completion_items(start, "up", vec![item], cx);
+            });
+            window.draw(cx).clear(cx);
+        });
+        cx.run_until_parked();
+        cx.simulate_keystrokes(key);
+        cx.run_until_parked();
+        assert_eq!(editor.read_with(cx, |e, _| e.value().to_string()), expected);
+    }
 }
 
 #[gpui::test]
