@@ -1,6 +1,7 @@
 mod grep;
 use super::{Tabs, Workspace, palette::Command, typography};
 use crate::workspace::explorer::{Preview, PreviewMatch};
+use crate::workspace::search::{MOTION, popup_panel, popup_progress};
 use crate::{
     icons::Icon,
     workspace::{FuzzyFind, GrepBack, GrepSubmit},
@@ -11,7 +12,7 @@ use gpui::{
     WeakEntity, Window, div, prelude::FluentBuilder, px, uniform_list,
 };
 use gpui_component::{
-    ActiveTheme, ThemeStyled,
+    ActiveTheme,
     input::{Input, InputEvent, InputState},
     tooltip::Tooltip,
 };
@@ -25,8 +26,6 @@ use std::{
     time::{Duration, Instant},
 };
 use unicode_segmentation::UnicodeSegmentation;
-
-const MOTION: Duration = Duration::from_millis(140);
 
 fn files(root: &Path) -> impl Iterator<Item = PathBuf> {
     ignore::WalkBuilder::new(root)
@@ -649,15 +648,7 @@ impl Render for Finder {
         let font = typography::interface(cx);
         let width = (font * 39.).min(size.width - px(24.));
         let bar = super::super::status_height(cx, Workspace::window_inset(window));
-        let t = (self.motion.elapsed().as_secs_f32() / MOTION.as_secs_f32()).min(1.);
-        if t < 1. {
-            window.request_animation_frame();
-        }
-        let progress = if self.closing {
-            1. - t * t
-        } else {
-            1. - (1. - t).powi(2)
-        };
+        let progress = popup_progress(self.motion.elapsed(), self.closing, window);
         let count = self.search.snapshot().matched_item_count() as usize;
         let view = cx.entity();
         let gap = px(8.);
@@ -678,16 +669,7 @@ impl Render for Finder {
         .y_flipped(true)
         .w_full()
         .h((font * (2. * count.min(10) as f32)).min(available - preview_height));
-        let panel = || {
-            div()
-                .popover_style(cx)
-                .border_1()
-                .border_color(cx.theme().border)
-                .rounded_lg()
-                .shadow_lg()
-                .occlude()
-                .overflow_hidden()
-        };
+        let panel = || popup_panel(cx);
         let term_stage = matches!(self.source, Source::Grep { term: None, .. });
         let can_go_back = matches!(self.source, Source::Grep { term: Some(_), .. })
             && self.input.read(cx).value().is_empty();

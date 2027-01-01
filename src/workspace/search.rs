@@ -7,7 +7,7 @@ use gpui::{
     StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder, px,
 };
 use gpui_component::{
-    ActiveTheme, Sizable,
+    ActiveTheme, Sizable, ThemeStyled,
     button::{Button, ButtonVariants},
     input::{
         EditorState, Enter, Escape, IndentInline, Input, InputEvent, InputState, OutdentInline,
@@ -16,7 +16,35 @@ use gpui_component::{
     tooltip::Tooltip,
 };
 
+use std::time::{Duration, Instant};
+
+pub(super) const MOTION: Duration = Duration::from_millis(140);
+
+pub(super) fn popup_progress(elapsed: Duration, closing: bool, window: &mut Window) -> f32 {
+    let t = (elapsed.as_secs_f32() / MOTION.as_secs_f32()).min(1.);
+    if t < 1. {
+        window.request_animation_frame();
+    }
+    if closing {
+        1. - t * t
+    } else {
+        1. - (1. - t).powi(2)
+    }
+}
+
+pub(super) fn popup_panel(cx: &gpui::App) -> gpui::Div {
+    div()
+        .popover_style(cx)
+        .border_1()
+        .border_color(cx.theme().border)
+        .rounded_lg()
+        .shadow_lg()
+        .occlude()
+        .overflow_hidden()
+}
+
 pub(super) struct SearchBar {
+    motion: Option<Instant>,
     query: Entity<InputState>,
     replacement: Entity<InputState>,
     outline: RangeDecorationCollection,
@@ -47,6 +75,7 @@ impl SearchBar {
         })
         .detach();
         Self {
+            motion: None,
             query,
             replacement,
             outline,
@@ -62,6 +91,9 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let state = self.editor.read(cx);
+        if !state.search_session().is_active() {
+            self.search.motion = Some(cx.background_executor().now());
+        }
         let selected = self.notebook.as_ref().map_or_else(
             || state.selected_text().to_string(),
             |book| book.read(cx).selected_text(cx),
@@ -91,6 +123,7 @@ impl Workspace {
 
     pub(super) fn close_search(&mut self, cx: &mut Context<Self>) {
         if self.editor.read(cx).search_session().is_active() {
+            self.search.motion = Some(cx.background_executor().now());
             if let Some(book) = &self.notebook {
                 book.update(cx, |b, cx| b.close_search(cx));
             }
@@ -172,12 +205,22 @@ impl Workspace {
         }
     }
 
-    pub(super) fn search_bar(&self, cx: &Context<Self>) -> Option<impl IntoElement> {
+    pub(super) fn search_bar(
+        &self,
+        window: &mut Window,
+        cx: &Context<Self>,
+    ) -> Option<impl IntoElement> {
         let editor = self.editor.read(cx);
         let session = editor.search_session();
-        if !session.is_active() {
+        let elapsed = cx
+            .background_executor()
+            .now()
+            .saturating_duration_since(self.search.motion?);
+        let closing = !session.is_active();
+        if closing && elapsed >= MOTION {
             return None;
         }
+        let progress = popup_progress(elapsed, closing, window);
         let replace = session.replace_mode && editor.is_replaceable();
         let insensitive = session.case_insensitive;
         let whole = session.is_whole_word();
@@ -288,83 +331,91 @@ impl Workspace {
                 );
         Some(
             div()
-                .id("search-panel")
-                .debug_selector(|| "search-panel".into())
-                .key_context("SearchPanel")
+                .absolute()
+                .left_0()
+                .right_0()
+                .bottom(px(8.) - px(10.) * (1. - progress))
+                .px_2()
                 .flex()
-                .flex_col()
-                .flex_shrink_0()
-                .gap_1()
-                .p_1()
-                .pl(cx.theme().font_size * 0.25 + self.edge_inset)
-                .bg(crate::theme::panel_background(cx, cx.theme().popover))
-                .border_b_1()
-                .border_color(cx.theme().border)
-                .on_action(cx.listener(|this, _: &NextMatch, _, cx| {
-                    this.navigate_match(false, cx);
-                }))
-                .on_action(cx.listener(|this, _: &PreviousMatch, _, cx| {
-                    this.navigate_match(true, cx);
-                }))
-                .capture_action(cx.listener(|_, _: &Enter, _, cx| {
-                    cx.stop_propagation();
-                }))
-                .capture_action(cx.listener(|this, _: &Escape, window, cx| {
-                    cx.stop_propagation();
-                    this.close_search(cx);
-                    this.document_focus(cx).focus(window, cx);
-                }))
-                .capture_action(cx.listener(|this, _: &IndentInline, window, cx| {
-                    cx.stop_propagation();
-                    this.cycle_search_focus(window, cx);
-                }))
-                .capture_action(cx.listener(|this, _: &OutdentInline, window, cx| {
-                    cx.stop_propagation();
-                    this.cycle_search_focus(window, cx);
-                }))
-                .child(row)
-                .when(replace, |panel| {
-                    panel
-                        .on_action(cx.listener(|this, _: &ReplaceNext, window, cx| {
-                            this.replace_matches(false, window, cx)
+                .justify_center()
+                .opacity(progress)
+                .child(
+                    popup_panel(cx)
+                        .id("search-panel")
+                        .debug_selector(|| "search-panel".into())
+                        .key_context("SearchPanel")
+                        .flex()
+                        .flex_col()
+                        .w_full()
+                        .max_w(typography::interface(cx) * 39.)
+                        .gap_1()
+                        .p_2()
+                        .on_action(cx.listener(|this, _: &NextMatch, _, cx| {
+                            this.navigate_match(false, cx);
                         }))
-                        .on_action(cx.listener(|this, _: &ReplaceAll, window, cx| {
-                            this.replace_matches(true, window, cx)
+                        .on_action(cx.listener(|this, _: &PreviousMatch, _, cx| {
+                            this.navigate_match(true, cx);
                         }))
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap_1()
+                        .capture_action(cx.listener(|_, _: &Enter, _, cx| {
+                            cx.stop_propagation();
+                        }))
+                        .capture_action(cx.listener(|this, _: &Escape, window, cx| {
+                            cx.stop_propagation();
+                            this.close_search(cx);
+                            this.document_focus(cx).focus(window, cx);
+                        }))
+                        .capture_action(cx.listener(|this, _: &IndentInline, window, cx| {
+                            cx.stop_propagation();
+                            this.cycle_search_focus(window, cx);
+                        }))
+                        .capture_action(cx.listener(|this, _: &OutdentInline, window, cx| {
+                            cx.stop_propagation();
+                            this.cycle_search_focus(window, cx);
+                        }))
+                        .child(row)
+                        .when(replace, |panel| {
+                            panel
+                                .on_action(cx.listener(|this, _: &ReplaceNext, window, cx| {
+                                    this.replace_matches(false, window, cx)
+                                }))
+                                .on_action(cx.listener(|this, _: &ReplaceAll, window, cx| {
+                                    this.replace_matches(true, window, cx)
+                                }))
                                 .child(
-                                    div().flex_1().min_w_0().child(
-                                        Input::new(&self.search.replacement)
-                                            .small()
-                                            .focus_bordered(false),
-                                    ),
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap_1()
+                                        .child(
+                                            div().flex_1().min_w_0().child(
+                                                Input::new(&self.search.replacement)
+                                                    .small()
+                                                    .focus_bordered(false),
+                                            ),
+                                        )
+                                        .child(
+                                            Button::new("replace-one")
+                                                .small()
+                                                .ghost()
+                                                .label("Replace")
+                                                .tooltip("Replace current match")
+                                                .on_click(cx.listener(|this, _, window, cx| {
+                                                    this.replace_matches(false, window, cx)
+                                                })),
+                                        )
+                                        .child(
+                                            Button::new("replace-all")
+                                                .small()
+                                                .ghost()
+                                                .label("Replace All")
+                                                .tooltip("Replace all matches")
+                                                .on_click(cx.listener(|this, _, window, cx| {
+                                                    this.replace_matches(true, window, cx)
+                                                })),
+                                        ),
                                 )
-                                .child(
-                                    Button::new("replace-one")
-                                        .small()
-                                        .ghost()
-                                        .label("Replace")
-                                        .tooltip("Replace current match")
-                                        .on_click(cx.listener(|this, _, window, cx| {
-                                            this.replace_matches(false, window, cx)
-                                        })),
-                                )
-                                .child(
-                                    Button::new("replace-all")
-                                        .small()
-                                        .ghost()
-                                        .label("Replace All")
-                                        .tooltip("Replace all matches")
-                                        .on_click(cx.listener(|this, _, window, cx| {
-                                            this.replace_matches(true, window, cx)
-                                        })),
-                                ),
-                        )
-                }),
+                        }),
+                ),
         )
     }
 }

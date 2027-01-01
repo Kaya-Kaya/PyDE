@@ -376,8 +376,9 @@ fn blue_divider(group: ResizablePanelGroup) -> ResizablePanelGroup {
 }
 
 impl Workspace {
-    fn editor_pane(&self, cx: &Context<Self>) -> impl IntoElement {
+    fn editor_pane(&self, window: &mut Window, cx: &Context<Self>) -> impl IntoElement {
         div()
+            .relative()
             .size_full()
             .flex()
             .flex_col()
@@ -393,7 +394,6 @@ impl Workspace {
                     this.open_search(true, window, cx);
                 }),
             )
-            .children(self.search_bar(cx))
             .child(if let Some(book) = &self.notebook {
                 div()
                     .relative()
@@ -405,6 +405,7 @@ impl Workspace {
             } else {
                 self.editor_surface(cx).into_any_element()
             })
+            .children(self.search_bar(window, cx))
     }
 
     fn editor_surface(&self, cx: &Context<Self>) -> impl IntoElement {
@@ -448,9 +449,14 @@ impl Workspace {
             .child(self.breakpoint_gutter(cx))
     }
 
-    fn panes(&self, output_width: Pixels, cx: &Context<Self>) -> impl IntoElement {
+    fn panes(
+        &self,
+        output_width: Pixels,
+        window: &mut Window,
+        cx: &Context<Self>,
+    ) -> impl IntoElement {
         if self.notebook.is_none() && self.folder.is_none() && !self.document.is_python() {
-            return self.editor_pane(cx).into_any_element();
+            return self.editor_pane(window, cx).into_any_element();
         }
         let split = self
             .tabs
@@ -458,7 +464,7 @@ impl Workspace {
             .and_then(|tabs| tabs.upgrade())
             .and_then(|tabs| tabs.read(cx).split_state(cx));
         Self::split_panes(
-            self.editor_pane(cx),
+            self.editor_pane(window, cx),
             self.right_panel(cx),
             output_width,
             split,
@@ -653,7 +659,7 @@ impl Render for Workspace {
                     .flex_1()
                     .min_h_0()
                     .pl(sidebar)
-                    .child(self.panes(output_width, cx)),
+                    .child(self.panes(output_width, window, cx)),
             )
             .children(self.notebook.is_none().then(|| self.scroll_guard(cx)))
             .child(

@@ -128,7 +128,7 @@ saves the cells, execution counts, outputs and metadata. Files that cannot be
 read as version 4 notebooks open in the text editor.
 
 **Find** (**Cmd+F** / **Ctrl+F**) and **Replace** (**Cmd+Shift+F** / **Ctrl+H**)
-share one bar above the notebook. They search code, Markdown and raw cell
+share a floating bar at the bottom of the notebook. They search code, Markdown and raw cell
 sources in notebook order. Outputs and metadata are excluded.
 
 The first run starts a separate IPython kernel for this tab. It uses the project

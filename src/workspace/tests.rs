@@ -579,6 +579,23 @@ fn notebook_find_and_replace_spans_cells_but_not_outputs(cx: &mut gpui::TestAppC
     let book = view.read_with(cx, |w, _| w.notebook.clone().unwrap());
     let label =
         |cx: &mut gpui::VisualTestContext| book.read_with(cx, |book, cx| book.search_label(cx));
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    let below_cells =
+        cx.debug_bounds("cell-editor-2").unwrap().bottom_left() + gpui::point(px(5.), px(72.));
+    cx.simulate_click(below_cells, Default::default());
+    cx.run_until_parked();
+    cx.simulate_keystrokes(if cfg!(target_os = "macos") {
+        "cmd-shift-f"
+    } else {
+        "ctrl-h"
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("search-panel").is_some());
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
     cx.simulate_keystrokes(if cfg!(target_os = "macos") {
         "cmd-f"
     } else {
@@ -586,8 +603,8 @@ fn notebook_find_and_replace_spans_cells_but_not_outputs(cx: &mut gpui::TestAppC
     });
     cx.run_until_parked();
     assert!(
-        cx.debug_bounds("search-panel").unwrap().bottom()
-            <= cx.debug_bounds("cell-editor-0").unwrap().top()
+        cx.debug_bounds("search-panel").unwrap().top()
+            > cx.debug_bounds("cell-editor-0").unwrap().bottom()
     );
     cx.simulate_input("foo");
     cx.run_until_parked();
@@ -616,6 +633,11 @@ fn notebook_find_and_replace_spans_cells_but_not_outputs(cx: &mut gpui::TestAppC
     cx.run_until_parked();
     assert_eq!(label(cx), "0/0");
     cx.simulate_keystrokes("escape");
+    cx.update(|_, cx| {
+        cx.background_executor()
+            .advance_clock(super::search::MOTION)
+    });
+    cx.update(|window, cx| window.draw(cx).clear(cx));
     cx.run_until_parked();
     assert!(cx.debug_bounds("search-panel").is_none());
     cx.dispatch_action(super::Save);

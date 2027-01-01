@@ -29,7 +29,7 @@ pub(in crate::workspace) fn bind_keys(cx: &mut App) {
                 "ctrl-f"
             },
             gpui_component::input::Search,
-            Some("NotebookCommand"),
+            Some("Notebook"),
         ),
         KeyBinding::new(
             if cfg!(target_os = "macos") {
@@ -38,7 +38,7 @@ pub(in crate::workspace) fn bind_keys(cx: &mut App) {
                 "ctrl-h"
             },
             gpui_component::input::Replace,
-            Some("NotebookCommand"),
+            Some("Notebook"),
         ),
         KeyBinding::new(
             "ctrl-enter",
