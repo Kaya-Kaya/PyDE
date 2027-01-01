@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512"
+     role="img" aria-labelledby="title desc">
+  <title id="title">PyDE</title>
+  <desc id="desc">A blue snake forms the letter P above a gold terminal cursor on a midnight blue tile.</desc>
+  <defs>
+    <linearGradient id="tile" x2="0.35" y2="1">
+      <stop stop-color="#233953"/>
+      <stop offset="1" stop-color="#0b1325"/>
+    </linearGradient>
+    <linearGradient id="snake" gradientUnits="userSpaceOnUse" x1="130" y1="412" x2="298" y2="84">
+      <stop stop-color="#3575ec"/>
+      <stop offset=".58" stop-color="#41b8f5"/>
+      <stop offset="1" stop-color="#8aeaff"/>
+    </linearGradient>
+    <linearGradient id="cursor" x2="1" y2=".35">
+      <stop stop-color="#ffe78a"/>
+      <stop offset="1" stop-color="#ffb52f"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#tile)" d="M256 8C148 8 94 8 51 51S8 148 8 256s0 162 43 205 97 43 205 43 162 0 205-43 43-97 43-205 0-162-43-205S364 8 256 8Z"/>
+  <path fill="url(#snake)" d="M100 378V197C100 134 143 92 206 92H307a106 106 0 0 1 0 212h-70a38 38 0 0 1 0-76h70a30 30 0 0 0 0-60H206q-30 0-30 30v180a38 38 0 0 1-76 0Z"/>
+  <circle cx="238" cy="261" r="12" fill="#102038"/>
+  <rect x="204" y="342" width="205" height="74" rx="37" fill="url(#cursor)"/>
+</svg>
