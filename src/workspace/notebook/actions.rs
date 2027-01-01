@@ -82,13 +82,23 @@ impl Notebook {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.select_in_place(index, editing, window, cx);
+        self.reveal(self.active);
+    }
+
+    pub(super) fn select_in_place(
+        &mut self,
+        index: usize,
+        editing: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.active = index.min(self.cells.len().saturating_sub(1));
         self.editing = editing && !self.cells.is_empty();
         if self.editing {
             self.cells[self.active].rendered = false;
         }
         self.focus_active(window, cx);
-        self.reveal(self.active);
         cx.notify();
     }
 

@@ -281,6 +281,7 @@ impl Notebook {
         let body = if rendered {
             div()
                 .id("markdown-content")
+                .debug_selector(move || format!("cell-markdown-{index}"))
                 .min_h(font * 1.6)
                 .w_full()
                 .cursor_text()
@@ -290,7 +291,7 @@ impl Notebook {
                     cx,
                 ))
                 .on_click(cx.listener(move |s, event: &gpui::ClickEvent, w, cx| {
-                    s.select(index, event.click_count() == 2, w, cx)
+                    s.select_in_place(index, event.click_count() == 2, w, cx)
                 }))
                 .into_any_element()
         } else {

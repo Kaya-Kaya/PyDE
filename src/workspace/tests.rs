@@ -40,6 +40,40 @@ fn notebook_markdown_leaves_code_and_prices_literal(cx: &mut gpui::TestAppContex
 }
 
 #[gpui::test]
+fn clicking_partially_visible_markdown_preserves_scroll(cx: &mut gpui::TestAppContext) {
+    cx.update(gpui_component::init);
+    cx.update(bind_keys);
+    let mut doc = Document::untitled(crate::document::FileKind::Notebook);
+    doc.saved = serde_json::json!({
+        "nbformat":4,"nbformat_minor":5,"metadata":{},"cells":[
+            {"id":"first","cell_type":"raw","metadata":{},"source":"first"},
+            {"id":"md","cell_type":"markdown","metadata":{},"source":"A paragraph.\n\n".repeat(80)}
+        ]
+    })
+    .to_string()
+    .as_str()
+    .into();
+    let (_view, cx) = cx.add_window_view(move |w, cx| Workspace::with_document(doc, w, cx));
+    cx.run_until_parked();
+    let bounds = cx.debug_bounds("cell-markdown-1").unwrap();
+    let position = bounds.origin + gpui::point(px(30.), px(20.));
+    cx.simulate_event(gpui::ScrollEvent {
+        position,
+        delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(-300.))),
+        ..Default::default()
+    });
+    cx.run_until_parked();
+    let top = cx.debug_bounds("cell-markdown-1").unwrap().top();
+    assert!(top < bounds.top());
+    cx.simulate_click(position, Default::default());
+    cx.run_until_parked();
+    assert_eq!(cx.debug_bounds("cell-markdown-1").unwrap().top(), top);
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("cell-editor-1").is_some());
+}
+
+#[gpui::test]
 fn large_notebook_viewport(cx: &mut gpui::TestAppContext) {
     cx.update(gpui_component::init);
     cx.update(bind_keys);
