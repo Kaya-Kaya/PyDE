@@ -20,11 +20,47 @@ pub(super) struct Services {
     python: Option<PathBuf>,
     snapshot: Rc<RefCell<Rc<Snapshot>>>,
     reported: Option<Rc<Snapshot>>,
+    hover_pause: Option<Task<()>>,
     check: Option<Task<()>>,
     definition: Option<Task<()>>,
 }
 
 impl Notebook {
+    pub(in crate::workspace) fn pause_diagnostic_hover(&mut self, cx: &mut Context<Self>) {
+        if self.services.reported.is_none() {
+            return;
+        }
+        // Let the tracker resolve the stationary pointer once momentum stops.
+        self.services.hover_pause = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(120))
+                .await;
+            let _ = this.update(cx, |book, cx| {
+                book.services.hover_pause = None;
+                cx.notify();
+            });
+        }));
+    }
+
+    fn rebuild_snapshot(&mut self, cx: &gpui::App) -> Rc<Snapshot> {
+        let snapshot = Rc::new(Snapshot::new(
+            self.cells
+                .iter()
+                .enumerate()
+                .filter(|(_, cell)| cell.code())
+                .map(|(i, cell)| (i, cell.editor.read(cx).text().clone())),
+        ));
+        self.services.snapshot.replace(snapshot.clone());
+        snapshot
+    }
+
+    #[cfg(test)]
+    pub(in crate::workspace) fn test_report_snapshot(&mut self, cx: &gpui::App) -> Rc<Snapshot> {
+        let snapshot = self.rebuild_snapshot(cx);
+        self.services.reported = Some(snapshot.clone());
+        snapshot
+    }
+
     pub(in crate::workspace) fn connect(
         &mut self,
         path: Option<PathBuf>,
@@ -110,15 +146,7 @@ impl Notebook {
             Rc::make_mut(&mut current).update_cell(i, self.cells[i].editor.read(cx).text().clone());
             current.clone()
         } else {
-            let snapshot = Rc::new(Snapshot::new(
-                self.cells
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, cell)| cell.code())
-                    .map(|(i, cell)| (i, cell.editor.read(cx).text().clone())),
-            ));
-            self.services.snapshot.replace(snapshot.clone());
-            snapshot
+            self.rebuild_snapshot(cx)
         };
         self.services.definition = None;
         let path = self.services.path.clone();
@@ -214,7 +242,8 @@ impl Notebook {
         cx: &gpui::App,
     ) -> Option<usize> {
         let snapshot = self.services.reported.as_ref()?;
-        if !Rc::ptr_eq(snapshot, &self.services.snapshot.borrow())
+        if self.services.hover_pause.is_some()
+            || !Rc::ptr_eq(snapshot, &self.services.snapshot.borrow())
             || !self.scroll.viewport_bounds().contains(&point)
         {
             return None;

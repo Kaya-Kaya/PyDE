@@ -76,6 +76,10 @@ impl Workspace {
     pub(super) fn scroll_guard(&self, cx: &Context<Self>) -> impl IntoElement {
         let editor = self.editor.clone();
         let gesture = self.scroll_gesture.clone();
+        let notebook = self
+            .notebook
+            .clone()
+            .filter(|_| !self.problem_rows.is_empty());
         let view = cx.entity().entity_id();
         let mut lists = Vec::new();
         let mut panes = Vec::new();
@@ -134,7 +138,13 @@ impl Workspace {
                             .find(|(_, handle)| handle.bounds().contains(&event.position))
                             .map(|(pane, _)| *pane)
                     };
-                    let Some(owner) = gesture.redirect(event, target) else {
+                    let redirect = gesture.redirect(event, target);
+                    if redirect.or(target) == Some(Pane::Notebook)
+                        && let Some(book) = &notebook
+                    {
+                        book.update(cx, |book, cx| book.pause_diagnostic_hover(cx));
+                    }
+                    let Some(owner) = redirect else {
                         return;
                     };
                     if owner == Pane::Editor {

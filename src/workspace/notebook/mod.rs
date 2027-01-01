@@ -169,8 +169,11 @@ impl Notebook {
             let focus = cx.focus_handle();
             // Keep the trailing insertion bar as its own list item. Register
             // editor focus so scrolling away never drops keyboard input.
+            // GPUI clamps wheel deltas to measured content. Keep several
+            // short cells measured ahead even after the Diagnostics pane
+            // changes the width and invalidates cached heights.
             let scroll =
-                ListState::new(1, gpui::ListAlignment::Top, typography::interface(cx) * 8.);
+                ListState::new(1, gpui::ListAlignment::Top, typography::interface(cx) * 40.);
             let cells: Vec<_> = data
                 .into_iter()
                 .map(|data| Cell::new(data, &scroll, window, cx))
