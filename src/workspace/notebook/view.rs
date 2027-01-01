@@ -1,5 +1,8 @@
-use super::{Control, Notebook, actions::After, markdown::markdown_view, typography};
-use crate::{icons::Icon, workspace::Workspace};
+use super::{Control, Notebook, actions::After, typography};
+use crate::{
+    icons::Icon,
+    workspace::{Workspace, hover_popup::markdown_view},
+};
 use gpui::{
     App, AppContext, Context, Focusable, InteractiveElement, IntoElement, ParentElement, Render,
     StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder, px,

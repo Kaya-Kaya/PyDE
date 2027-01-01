@@ -4,41 +4,6 @@ use gpui::{App, px};
 use lsp_types::{Diagnostic, DiagnosticSeverity};
 
 #[gpui::test]
-fn notebook_math_in_markdown_cells_and_outputs(cx: &mut gpui::TestAppContext) {
-    cx.update(gpui_component::init);
-    for (source, output, rendered) in [
-        ("Energy $E=mc^2$.", "$$\n\\sqrt{x}\n$$", true),
-        ("A fraction: $\\frac{1}{2}$", "$$x^2$$", true),
-        (
-            "`$x$`, $5 and $10, $\\badcommand{x}$",
-            "```\n$$x$$\n```",
-            false,
-        ),
-    ] {
-        let mut doc = Document::untitled(crate::document::FileKind::Notebook);
-        doc.saved = serde_json::json!({
-            "nbformat":4,"nbformat_minor":5,"metadata":{},"cells":[
-                {"id":"md","cell_type":"markdown","metadata":{},"source":source},
-                {"id":"result","cell_type":"code","metadata":{},"source":"","execution_count":1,
-                    "outputs":[{"output_type":"display_data","metadata":{},"data":{"text/markdown":output}}]}
-            ]
-        }).to_string().as_str().into();
-        let (_view, cx) = cx.add_window_view(move |w, cx| Workspace::with_document(doc, w, cx));
-        cx.run_until_parked();
-        assert_eq!(
-            cx.debug_bounds("inline-math").is_some(),
-            rendered,
-            "{source}"
-        );
-        assert_eq!(
-            cx.debug_bounds("display-math").is_some(),
-            rendered,
-            "{output}"
-        );
-    }
-}
-
-#[gpui::test]
 fn large_notebook_viewport(cx: &mut gpui::TestAppContext) {
     cx.update(gpui_component::init);
     cx.update(bind_keys);
