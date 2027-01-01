@@ -1,5 +1,6 @@
 //! Keep the original nbformat objects, including attachments and unfamiliar MIME bundles.
 pub(crate) mod kernel;
+pub(crate) mod math;
 use serde_json::{Value, json};
 
 pub(crate) fn multiline(value: &Value) -> Option<String> {

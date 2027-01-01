@@ -8,6 +8,7 @@ anyhow = "1"
 base64 = "0.23"
 dirs = "6"
 dotenvy = "0.15"
+freetype-sys = "=0.20.1"
 gpui = "0.3.0"
 gpui-component = { version = "1.1.0", features = ["tree-sitter-python"] }
 gpui_platform = { version = "0.3.0", features = ["font-kit", "wayland", "x11", "runtime_shaders"] }
@@ -25,6 +26,7 @@ serde_json = "1"
 shlex = "2"
 similar = "2.7"
 smol = "2"
+tectonic = { version = "=0.17.0", features = ["external-harfbuzz"] }
 tempfile = "3"
 toml_edit = { version = "0.22", features = ["serde"] }
 toml = "0.8"
@@ -53,3 +55,7 @@ objc2-app-kit = { version = "0.3", default-features = false, features = ["NSEven
 
 [dev-dependencies]
 gpui = { version = "0.3.0", features = ["test-support"] }
+
+[patch.crates-io]
+# Same system Fontconfig, separate Cargo links keys for GPUI and Tectonic.
+yeslogic-fontconfig-sys = { path = "vendor/yeslogic-fontconfig-sys" }

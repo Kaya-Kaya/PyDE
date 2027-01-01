@@ -1,0 +1,6 @@
+[env]
+# Homebrew's ICU is keg-only and recent ICU headers require C++17.
+PKG_CONFIG_PATH_aarch64_apple_darwin = "/opt/homebrew/opt/icu4c/lib/pkgconfig"
+PKG_CONFIG_PATH_x86_64_apple_darwin = "/usr/local/opt/icu4c/lib/pkgconfig"
+CXXFLAGS_aarch64_apple_darwin = "-std=c++17"
+CXXFLAGS_x86_64_apple_darwin = "-std=c++17"

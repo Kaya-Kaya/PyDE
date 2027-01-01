@@ -1,0 +1,242 @@
+use super::typography;
+use crate::notebook::math;
+use gpui::{
+    App, InteractiveElement, IntoElement, ParentElement, RenderImage, SharedString, Styled, Window,
+    div, img,
+};
+use gpui_component::{
+    ActiveTheme,
+    text::{
+        InlineElement, InlineRenderContext, MarkdownNode, MarkdownParseContext, MarkdownPlugin,
+        TextView, markdown_ast::Node,
+    },
+};
+use std::{
+    collections::{HashSet, VecDeque},
+    sync::Arc,
+};
+
+pub(super) fn markdown_view(id: &'static str, source: SharedString, cx: &App) -> TextView {
+    crate::workspace::hover_popup::markdown_view(id, source, cx)
+        .plugin(Math { block: false })
+        .plugin(Math { block: true })
+}
+
+#[derive(Clone, PartialEq)]
+struct Formula {
+    tex: SharedString,
+    display: bool,
+}
+
+#[derive(Clone)]
+struct Picture {
+    image: Arc<RenderImage>,
+    width: f32,
+    height: f32,
+    baseline: f32,
+}
+
+#[derive(Default)]
+struct Cache {
+    queue: VecDeque<Request>,
+    ready: VecDeque<Entry>,
+    bytes: usize,
+}
+impl gpui::Global for Cache {}
+
+struct Request {
+    formula: Formula,
+    views: HashSet<gpui::EntityId>,
+}
+
+struct Entry {
+    formula: Formula,
+    equation: Option<math::Equation>,
+    tinted: Option<(u32, Picture)>,
+}
+
+impl Entry {
+    fn picture(&mut self, color: u32) -> Option<Picture> {
+        let eq = self.equation.as_ref()?;
+        if let Some((ink, picture)) = &self.tinted
+            && *ink == color
+        {
+            return Some(picture.clone());
+        }
+        let [r, g, b, _] = color.to_be_bytes();
+        let pixels = image::RgbaImage::from_fn(eq.width, eq.height, |x, y| {
+            image::Rgba([b, g, r, eq.alpha[(y * eq.width + x) as usize]])
+        });
+        let pic = Picture {
+            image: Arc::new(RenderImage::new([image::Frame::new(pixels)])),
+            width: eq.width as f32 / math::EM,
+            height: eq.height as f32 / math::EM,
+            baseline: eq.baseline as f32 / math::EM,
+        };
+        self.tinted = Some((color, pic.clone()));
+        Some(pic)
+    }
+}
+
+fn picture(node: &MarkdownNode, window: &Window, cx: &mut App) -> Option<Picture> {
+    let formula = node.data::<Formula>()?;
+    let color = u32::from(gpui::Rgba::from(cx.theme().foreground));
+    let cache = cx.default_global::<Cache>();
+    if let Some(hit) = cache
+        .ready
+        .iter_mut()
+        .find(|entry| &entry.formula == formula)
+    {
+        let old = hit
+            .tinted
+            .as_ref()
+            .filter(|(ink, _)| *ink != color)
+            .map(|(_, p)| p.image.clone());
+        let picture = hit.picture(color);
+        if let Some(image) = old {
+            cx.drop_image(image, None);
+        }
+        return picture;
+    }
+    let view = window.current_view();
+    if let Some(request) = cache.queue.iter_mut().find(|req| &req.formula == formula) {
+        request.views.insert(view);
+        return None;
+    }
+    if cache.queue.len() >= 128 {
+        return None;
+    }
+    cache.queue.push_back(Request {
+        formula: formula.clone(),
+        views: HashSet::from([view]),
+    });
+    // XeTeX serializes engine calls. A single queue also keeps a cold
+    // format download from occupying all of GPUI's background threads.
+    if cache.queue.len() == 1 {
+        cx.spawn(async move |cx| {
+            while let Some(formula) = cx.update(|cx| {
+                cx.global::<Cache>()
+                    .queue
+                    .front()
+                    .map(|r| r.formula.clone())
+            }) {
+                let result = cx
+                    .background_executor()
+                    .spawn(async move {
+                        std::panic::catch_unwind(|| math::render(&formula.tex, formula.display))
+                            .ok()
+                            .and_then(Result::ok)
+                    })
+                    .await;
+                cx.update(|cx| {
+                    let cache = cx.global_mut::<Cache>();
+                    let request = cache.queue.pop_front().unwrap();
+                    cache.bytes += result.as_ref().map_or(0, |eq| eq.alpha.len());
+                    cache.ready.push_back(Entry {
+                        formula: request.formula,
+                        equation: result,
+                        tinted: None,
+                    });
+                    let mut stale = vec![];
+                    while cache.ready.len() > 256 || cache.bytes > 12 * 1024 * 1024 {
+                        let old = cache.ready.pop_front().unwrap();
+                        cache.bytes -= old.equation.map_or(0, |eq| eq.alpha.len());
+                        if let Some((_, pic)) = old.tinted {
+                            stale.push(pic.image);
+                        }
+                    }
+                    for image in stale {
+                        cx.drop_image(image, None);
+                    }
+                    for view in request.views {
+                        cx.notify(view);
+                    }
+                });
+            }
+        })
+        .detach();
+    }
+    None
+}
+
+struct Math {
+    block: bool,
+}
+impl MarkdownPlugin for Math {
+    fn name(&self) -> &str {
+        if self.block {
+            "display-math"
+        } else {
+            "inline-math"
+        }
+    }
+    fn is_block(&self) -> bool {
+        self.block
+    }
+    fn parse(&self, node: &Node, cx: &MarkdownParseContext<'_>) -> Option<MarkdownNode> {
+        let source = cx.node_source(node)?;
+        let tex = match node {
+            Node::Math(math) if self.block && source.trim_end().ends_with("$$") => &math.value,
+            Node::Paragraph(p) if self.block && source.starts_with("$$") => {
+                let [Node::InlineMath(math)] = p.children.as_slice() else {
+                    return None;
+                };
+                &math.value
+            }
+            Node::InlineMath(math) if !self.block => {
+                if source.ends_with(" $") || source.starts_with("$ ") {
+                    return None;
+                }
+                &math.value
+            }
+            _ => return None,
+        };
+        if !math::supported(tex) {
+            return None;
+        }
+        let formula = Formula {
+            tex: tex.clone().into(),
+            display: self.block || source.starts_with("$$"),
+        };
+        Some(MarkdownNode::new(self.name().to_owned(), formula).text(source.to_owned()))
+    }
+    fn render(&self, node: &MarkdownNode, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let Some(eq) = picture(node, window, cx) else {
+            return node.as_text().to_owned().into_any_element();
+        };
+        div()
+            .debug_selector(|| "display-math".into())
+            .w_full()
+            .flex()
+            .justify_center()
+            .py_2()
+            .child(
+                img(eq.image)
+                    .w(typography::interface(cx) * eq.width)
+                    .max_w_full()
+                    .aspect_ratio(eq.width / eq.height),
+            )
+            .into_any_element()
+    }
+    fn render_inline(
+        &self,
+        node: &MarkdownNode,
+        context: &InlineRenderContext,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Option<InlineElement> {
+        let Some(eq) = picture(node, window, cx) else {
+            return Some(InlineElement::new(node.as_text().to_owned()));
+        };
+        let em = context.font_size();
+        Some(
+            InlineElement::new(
+                img(eq.image)
+                    .debug_selector(|| "inline-math".into())
+                    .w(em * eq.width)
+                    .h(em * eq.height),
+            )
+            .with_baseline(em * eq.baseline),
+        )
+    }
+}

@@ -4,6 +4,39 @@ use gpui::{App, px};
 use lsp_types::{Diagnostic, DiagnosticSeverity};
 
 #[gpui::test]
+#[ignore = "downloads Tectonic's LaTeX and AMS files on first use"]
+fn notebook_markdown_equations(cx: &mut gpui::TestAppContext) {
+    cx.update(gpui_component::init);
+    let mut doc = Document::untitled(crate::document::FileKind::Notebook);
+    doc.saved = serde_json::json!({
+        "nbformat":4,"nbformat_minor":5,"metadata":{},"cells":[
+            {"id":"md","cell_type":"markdown","metadata":{},"source":"Energy $E=mc^2$."},
+            {"id":"result","cell_type":"code","metadata":{},"source":"","execution_count":1,
+                "outputs":[{"output_type":"display_data","metadata":{},"data":{"text/markdown":"$$\n\\sqrt{x}\n$$"}}]}
+        ]
+    }).to_string().as_str().into();
+    let (_view, cx) = cx.add_window_view(move |w, cx| Workspace::with_document(doc, w, cx));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("inline-math").is_some());
+    assert!(cx.debug_bounds("display-math").is_some());
+}
+
+#[gpui::test]
+fn notebook_markdown_leaves_code_and_prices_literal(cx: &mut gpui::TestAppContext) {
+    cx.update(gpui_component::init);
+    let mut doc = Document::untitled(crate::document::FileKind::Notebook);
+    doc.saved = serde_json::json!({
+        "nbformat":4,"nbformat_minor":5,"metadata":{},"cells":[
+            {"id":"md","cell_type":"markdown","metadata":{},"source":"`$x$`, $5 and $10.\n\n```\n$$x$$\n```"}
+        ]
+    }).to_string().as_str().into();
+    let (_view, cx) = cx.add_window_view(move |w, cx| Workspace::with_document(doc, w, cx));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("inline-math").is_none());
+    assert!(cx.debug_bounds("display-math").is_none());
+}
+
+#[gpui::test]
 fn large_notebook_viewport(cx: &mut gpui::TestAppContext) {
     cx.update(gpui_component::init);
     cx.update(bind_keys);
