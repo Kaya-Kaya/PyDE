@@ -81,6 +81,7 @@ pub(super) struct Finder {
     preview_path: Option<(PathBuf, Option<PreviewMatch>)>,
     preview: Preview,
     preview_scroll: gpui::ScrollHandle,
+    reveal_match: Option<std::ops::Range<usize>>,
     preview_task: gpui::Task<()>,
     scroll: UniformListScrollHandle,
     motion: Instant,
@@ -321,6 +322,7 @@ impl Finder {
             preview_path: None,
             preview: Default::default(),
             preview_scroll: gpui::ScrollHandle::new(),
+            reveal_match: None,
             preview_task: gpui::Task::ready(()),
             scroll: UniformListScrollHandle::new(),
             motion: Instant::now(),
@@ -457,6 +459,7 @@ impl Finder {
         }
         self.preview_path = path;
         self.preview = Default::default();
+        self.reveal_match = None;
         self.preview_scroll = gpui::ScrollHandle::new();
         self.preview_task = gpui::Task::ready(());
         let Some(path) = self.preview_path.clone() else {
@@ -472,6 +475,7 @@ impl Finder {
                 .await;
             let _ = this.update(cx, |this, cx| {
                 if this.preview_path.as_ref() == Some(&path) {
+                    this.reveal_match = result.match_range();
                     this.preview = result;
                     cx.notify();
                 }
@@ -751,18 +755,43 @@ impl Render for Finder {
                 }),
             )
             .when(count > 0 && preview_height > px(0.), |d| {
+                let text = self.preview.content(cx);
+                let layout = text.layout().clone();
                 d.child(
                     panel()
-                        .id("finder-preview")
                         .h(preview_height)
                         .p_2()
                         .bg(cx.theme().muted)
-                        .overflow_scroll()
-                        .track_scroll(&self.preview_scroll)
                         .font_family(cx.theme().mono_font_family.clone())
                         .text_size(typography::editor(cx))
                         .whitespace_nowrap()
-                        .child(self.preview.content(cx)),
+                        .flex()
+                        .items_start()
+                        .child(div().flex_shrink_0().child(text))
+                        .when_some(self.reveal_match.take(), |panel, range| {
+                            let scroll = self.preview_scroll.clone();
+                            panel.on_children_prepainted(move |_, window, _| {
+                                let Some(start) = layout.position_for_index(range.start) else {
+                                    return;
+                                };
+                                let Some(end) = layout.position_for_index(range.end) else {
+                                    return;
+                                };
+                                let viewport = scroll.bounds();
+                                let margin = window.rem_size();
+                                let shift = (end.x - viewport.right() + margin)
+                                    .min(start.x - viewport.left() - margin);
+                                if shift > px(0.) {
+                                    let mut offset = scroll.offset();
+                                    offset.x -= shift;
+                                    scroll.set_offset(offset);
+                                    window.request_animation_frame();
+                                }
+                            })
+                        })
+                        .id("finder-preview")
+                        .overflow_scroll()
+                        .track_scroll(&self.preview_scroll),
                 )
             })
             .child(

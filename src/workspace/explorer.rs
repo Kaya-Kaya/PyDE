@@ -110,7 +110,11 @@ impl Preview {
         }
     }
 
-    pub(super) fn content(&self, cx: &App) -> impl IntoElement {
+    pub(super) fn match_range(&self) -> Option<std::ops::Range<usize>> {
+        self.matched.clone()
+    }
+
+    pub(super) fn content(&self, cx: &App) -> gpui::StyledText {
         let text = gpui::StyledText::new(self.text.clone());
         let styles = self
             .python
