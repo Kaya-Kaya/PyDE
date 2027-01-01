@@ -164,7 +164,7 @@ impl Preview {
             temporary = language::viewport_tree(&text, visible.clone())?;
             &temporary
         };
-        let mut ranges = language::preview_blocks(tree, &text, visible.clone(), &active);
+        let mut previews = language::preview_blocks(tree, &text, visible.clone(), &active);
         let cursor = state.cursor();
         let current = text.offset_to_point(cursor).row;
         let heading = if visible.contains(&current)
@@ -178,13 +178,13 @@ impl Preview {
             None
         };
         if heading.is_some() {
-            ranges.push(current..current + 1);
+            previews.replace.push(current..current + 1);
         }
         let map = state.display_map();
         let anchor = state.row_bounds(visible.start)?.top();
         let first = map.buffer_line_to_display_row(visible.start);
         let mut rows = Vec::new();
-        for range in ranges {
+        for range in previews.replace {
             let last = range.end - 1;
             let start = map.buffer_line_to_display_row(range.start);
             let Some(display) = map.buffer_line_to_display_row_range(last) else {
@@ -212,13 +212,43 @@ impl Preview {
                 ));
             }
         }
+        // The equation occupies only the spacers after the closing delimiter.
+        // Measure it even before those spacers have been installed.
+        for range in previews.equations_below {
+            let last = range.end - 1;
+            let Some(line) = state.row_bounds(last) else {
+                continue;
+            };
+            let bytes = text.line_start_offset(range.start)..text.line_end_offset(last);
+            if bytes.len() > 128 * 1024 {
+                continue;
+            }
+            let extra = self.extra.0.borrow().get(&last).copied().unwrap_or(0);
+            let area = Bounds::new(
+                point(left, line.bottom()),
+                size(width, height * extra as f32),
+            );
+            rows.push((range, 0, area, text.slice(bytes.clone()).to_string(), bytes));
+        }
         let mut blocks = Vec::new();
         let mut extra = self.extra.0.borrow_mut();
         let mut measured = BTreeMap::new();
         for (range, count, area, source, bytes) in rows {
             let row = range.start;
             let mut caret = None;
-            let mut element = if let Some(level) = heading.filter(|_| row == current) {
+            let mut element = if count == 0 {
+                let Some(equation) =
+                    markdown::editing_equation(&source, area.size.height, window, cx)
+                else {
+                    continue;
+                };
+                div()
+                    .id(("editing-equation", row))
+                    .debug_selector(move || format!("editing-equation-{row}"))
+                    .w(width)
+                    .child(equation)
+                    .into_any_element()
+            } else if let Some(level) = heading.filter(|_| row == current) {
                 let font_size = markdown::heading_size(level, typography::editor(cx));
                 let line_height = font_size * if level == 1 { 1.25 } else { 1.35 };
                 let start = bytes.start;
@@ -278,6 +308,9 @@ impl Preview {
                 measured.insert(range.end - 1, needed - count);
             }
             let bounds = area.intersect(&room);
+            if bounds.is_empty() {
+                continue;
+            }
             // The preview is paint-only. Clip its hitboxes so presses and drags
             // reach the editor, including over links and code blocks.
             window.with_content_mask(
@@ -308,7 +341,7 @@ impl Preview {
             extra.extend(measured);
             drop(extra);
             let editor = editor.downgrade();
-            window.on_next_frame(move |_, cx| {
+            cx.defer(move |cx| {
                 let _ = editor.update(cx, |state, cx| state.refresh_spacers(cx));
             });
         }

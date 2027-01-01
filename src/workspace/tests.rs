@@ -447,6 +447,44 @@ fn markdown_heading_source_tracks_size_and_clicks(cx: &mut gpui::TestAppContext)
 }
 
 #[gpui::test]
+fn markdown_equation_preview_follows_edits_below_source(cx: &mut gpui::TestAppContext) {
+    cx.update(gpui_component::init);
+    cx.update(bind_keys);
+    let mut doc = Document::untitled(crate::document::FileKind::Markdown);
+    doc.saved = "$$\nx\n$$\nAfter\n$$y$$\nEnd".into();
+    let (view, cx) = cx.add_window_view(move |w, cx| Workspace::with_document(doc, w, cx));
+    let editor = view.read_with(cx, |w, _| w.editor.clone());
+    cx.run_until_parked();
+    let check = |cx: &mut gpui::VisualTestContext| {
+        let eq = cx.debug_bounds("editing-equation-0").unwrap();
+        assert!(cx.debug_bounds("markdown-preview-0").is_none());
+        editor.read_with(cx, |e, _| {
+            assert_eq!(eq.top(), e.row_bounds(2).unwrap().bottom());
+            assert!(eq.bottom() <= e.row_bounds(3).unwrap().top());
+        });
+        eq.size.height
+    };
+    let before = check(cx);
+    cx.simulate_keystrokes("down");
+    cx.simulate_input("\\frac{1}{2}");
+    cx.run_until_parked();
+    assert!(check(cx) > before);
+    assert_eq!(
+        editor.read_with(cx, |e, _| e.value().to_string()),
+        "$$\n\\frac{1}{2}x\n$$\nAfter\n$$y$$\nEnd"
+    );
+    cx.simulate_keystrokes("down down down");
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("editing-equation-0").is_none());
+    assert!(cx.debug_bounds("markdown-preview-0").is_some());
+    let single = cx.debug_bounds("editing-equation-4").unwrap();
+    editor.read_with(cx, |e, _| {
+        assert_eq!(single.top(), e.row_bounds(4).unwrap().bottom());
+        assert!(single.bottom() <= e.row_bounds(5).unwrap().top());
+    });
+}
+
+#[gpui::test]
 fn standalone_markdown_follows_the_caret(cx: &mut gpui::TestAppContext) {
     cx.update(gpui_component::init);
     cx.update(bind_keys);

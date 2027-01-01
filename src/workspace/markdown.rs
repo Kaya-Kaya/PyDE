@@ -111,8 +111,7 @@ impl Entry {
     }
 }
 
-fn picture(node: &MarkdownNode, window: &Window, cx: &mut App) -> Option<Picture> {
-    let formula = node.data::<Formula>()?;
+fn picture(formula: &Formula, window: &Window, cx: &mut App) -> Option<Picture> {
     let color = u32::from(gpui::Rgba::from(cx.theme().foreground));
     let cache = cx.default_global::<Cache>();
     if let Some(hit) = cache
@@ -212,6 +211,51 @@ fn picture(node: &MarkdownNode, window: &Window, cx: &mut App) -> Option<Picture
     None
 }
 
+pub(super) fn editing_equation(
+    source: &str,
+    previous_height: gpui::Pixels,
+    window: &Window,
+    cx: &mut App,
+) -> Option<impl IntoElement> {
+    let tex = source.trim().strip_prefix("$$")?.strip_suffix("$$")?.trim();
+    if !math::supported(tex) || tex.contains("$$") {
+        return None;
+    }
+    let formula = Formula {
+        tex: tex.to_owned().into(),
+        display: true,
+    };
+    if let Some(eq) = picture(&formula, window, cx) {
+        return Some(display_picture(eq, true, cx).into_any_element());
+    }
+    // Keep the next paragraph still between a keystroke and the new raster.
+    cx.global::<Cache>()
+        .queue
+        .iter()
+        .any(|req| req.formula == formula)
+        .then(|| div().h(previous_height).into_any_element())
+}
+
+fn display_picture(eq: Picture, preview: bool, cx: &App) -> impl IntoElement {
+    let em = if preview {
+        typography::editor(cx)
+    } else {
+        typography::interface(cx)
+    };
+    div()
+        .debug_selector(|| "display-math".into())
+        .w_full()
+        .flex()
+        .justify_center()
+        .when(!preview, |d| d.py_2())
+        .child(
+            img(eq.image)
+                .w(em * eq.width)
+                .max_w_full()
+                .aspect_ratio(eq.width / eq.height),
+        )
+}
+
 enum Math {
     Inline,
     Display,
@@ -256,28 +300,10 @@ impl MarkdownPlugin for Math {
         Some(MarkdownNode::new(self.name().to_owned(), formula).text(source.to_owned()))
     }
     fn render(&self, node: &MarkdownNode, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let Some(eq) = picture(node, window, cx) else {
+        let Some(eq) = node.data::<Formula>().and_then(|f| picture(f, window, cx)) else {
             return node.as_text().to_owned().into_any_element();
         };
-        let preview = matches!(self, Self::PreviewDisplay);
-        let em = if preview {
-            typography::editor(cx)
-        } else {
-            typography::interface(cx)
-        };
-        div()
-            .debug_selector(|| "display-math".into())
-            .w_full()
-            .flex()
-            .justify_center()
-            .when(!preview, |d| d.py_2())
-            .child(
-                img(eq.image)
-                    .w(em * eq.width)
-                    .max_w_full()
-                    .aspect_ratio(eq.width / eq.height),
-            )
-            .into_any_element()
+        display_picture(eq, matches!(self, Self::PreviewDisplay), cx).into_any_element()
     }
     fn render_inline(
         &self,
@@ -286,7 +312,7 @@ impl MarkdownPlugin for Math {
         window: &mut Window,
         cx: &mut App,
     ) -> Option<InlineElement> {
-        let Some(eq) = picture(node, window, cx) else {
+        let Some(eq) = picture(node.data::<Formula>()?, window, cx) else {
             return Some(InlineElement::new(node.as_text().to_owned()));
         };
         let em = context.font_size();

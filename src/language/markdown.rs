@@ -123,23 +123,44 @@ pub(crate) fn preview_source(tree: &Tree, text: &Rope, bytes: Range<usize>) -> S
     result
 }
 
+#[derive(Default)]
+pub(crate) struct PreviewBlocks {
+    pub replace: Vec<Range<usize>>,
+    pub equations_below: Vec<Range<usize>>,
+}
+
 pub(crate) fn preview_blocks(
     tree: &Tree,
     text: &Rope,
     mut visible: Range<usize>,
     active: &[RangeInclusive<usize>],
-) -> Vec<Range<usize>> {
+) -> PreviewBlocks {
     visible.end = visible.end.min(text.lines_len());
-    let mut blocks = Vec::new();
+    let mut blocks = PreviewBlocks::default();
     if !visible.is_empty() {
-        visit(tree.root_node(), text, &visible, &mut |rows| {
-            if rows.start < visible.end
-                && rows.end > visible.start
-                && !active.iter().any(|selection| {
-                    *selection.start() < rows.end && *selection.end() >= rows.start
-                })
+        visit(tree.root_node(), text, &visible, &mut |rows, paragraph| {
+            if rows.start >= visible.end || rows.end <= visible.start {
+                return;
+            }
+            if !active
+                .iter()
+                .any(|selection| *selection.start() < rows.end && *selection.end() >= rows.start)
             {
-                blocks.push(rows);
+                blocks.replace.push(rows);
+            } else if paragraph
+                && visible.contains(&(rows.end - 1))
+                && text
+                    .slice_line(rows.start)
+                    .to_string()
+                    .trim_start()
+                    .starts_with("$$")
+                && text
+                    .slice_line(rows.end - 1)
+                    .to_string()
+                    .trim_end()
+                    .ends_with("$$")
+            {
+                blocks.equations_below.push(rows);
             }
         });
     }
@@ -150,7 +171,7 @@ fn visit(
     parent: Node<'_>,
     text: &Rope,
     visible: &Range<usize>,
-    emit: &mut impl FnMut(Range<usize>),
+    emit: &mut impl FnMut(Range<usize>, bool),
 ) {
     // A point in a blank gap can land in a hidden grammar node with no
     // remaining visible children. Tree-sitter then reports no match even
@@ -172,14 +193,16 @@ fn visit(
             let mut stop = (end.row + usize::from(end.column != 0)).min(text.lines_len());
             match node.kind() {
                 "section" | "list" => visit(node, text, visible, emit),
-                "paragraph" => paragraph(node, text, start..stop, visible, emit),
+                "paragraph" => paragraph(node, text, start..stop, visible, &mut |rows| {
+                    emit(rows, true)
+                }),
                 // Keep each list item and quote intact, including nested code.
                 _ => {
                     while stop > start && text.slice_line(stop - 1).to_string().trim().is_empty() {
                         stop -= 1;
                     }
                     if start < stop {
-                        emit(start..stop);
+                        emit(start..stop, false);
                     }
                 }
             }
@@ -254,7 +277,7 @@ mod tests {
         let text = Rope::from(source);
         let mut syntax = SyntaxHighlighter::new("markdown");
         assert!(syntax.update(None, &text, None));
-        preview_blocks(syntax.tree().unwrap(), &text, visible, active)
+        preview_blocks(syntax.tree().unwrap(), &text, visible, active).replace
     }
 
     #[test]
@@ -265,7 +288,7 @@ mod tests {
             let visible = row..row + 8;
             let tree = viewport_tree(&text, visible.clone()).unwrap();
             assert_eq!(
-                preview_blocks(&tree, &text, visible, &[]),
+                preview_blocks(&tree, &text, visible, &[]).replace,
                 [row..row + 1, row + 2..row + 4, row + 5..row + 8]
             );
             assert_eq!(
@@ -308,7 +331,7 @@ mod tests {
         assert!(syntax.update(None, &text, None));
         for row in (1..48).step_by(3) {
             assert_eq!(
-                preview_blocks(syntax.tree().unwrap(), &text, row..row + 4, &[]),
+                preview_blocks(syntax.tree().unwrap(), &text, row..row + 4, &[]).replace,
                 [row + 1..row + 2, row + 2..row + 3],
                 "viewport starts at {row}"
             );
@@ -327,6 +350,22 @@ mod tests {
         assert_eq!(blocks(source, 1..9, &[]), [0..2, 3..6, 7..12]);
         assert_eq!(blocks(source, 1..9, &[0..=0, 10..=10]), [3..6]);
         assert!(blocks(source, 4..5, &[5..=5]).is_empty());
+    }
+
+    #[test]
+    fn only_raw_display_equations_get_a_second_preview() {
+        let source = "$$a$$\n\n$$\nb\n$$\n\n```\n$$c$$\n```\n\n$x$\n\n$$d$$";
+        let text = Rope::from(source);
+        let mut syntax = SyntaxHighlighter::new("markdown");
+        assert!(syntax.update(None, &text, None));
+        let previews = preview_blocks(
+            syntax.tree().unwrap(),
+            &text,
+            0..13,
+            &[0..=0, 3..=3, 7..=10],
+        );
+        assert_eq!(previews.equations_below, [0..1, 2..5]);
+        assert_eq!(previews.replace, [12..13]);
     }
 
     #[test]
