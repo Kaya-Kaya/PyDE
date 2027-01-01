@@ -667,7 +667,7 @@ impl Render for Workspace {
                     .pl(sidebar)
                     .child(self.panes(output_width, window, cx)),
             )
-            .children(self.notebook.is_none().then(|| self.scroll_guard(cx)))
+            .child(self.scroll_guard(cx))
             .child(
                 status_bar(cx).child(
                     div()

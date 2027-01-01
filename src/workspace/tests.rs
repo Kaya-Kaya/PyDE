@@ -1395,14 +1395,27 @@ fn drag_workspace_dividers(cx: &mut gpui::TestAppContext) {
 
 #[gpui::test]
 fn scrolling_across_documentation_keeps_the_original_pane(cx: &mut gpui::TestAppContext) {
+    check_documentation_scroll(cx, Document::default());
+}
+
+#[gpui::test]
+fn scrolling_across_documentation_keeps_the_notebook_moving(cx: &mut gpui::TestAppContext) {
+    check_documentation_scroll(cx, Document::untitled(crate::document::FileKind::Notebook));
+}
+
+fn check_documentation_scroll(cx: &mut gpui::TestAppContext, doc: Document) {
     use gpui::{ScrollDelta, ScrollEvent, TouchPhase, point};
     cx.update(gpui_component::init);
-    let (view, cx) = cx.add_window_view(|window, cx| {
-        let mut w = Workspace::with_document(Document::default(), window, cx);
+    let notebook = doc.is_notebook();
+    let (view, cx) = cx.add_window_view(move |window, cx| {
+        let mut w = Workspace::with_document(doc, window, cx);
         w.output = "output\n".repeat(300).into();
         w
     });
-    let editor = view.read_with(cx, |w, _| w.editor.clone());
+    let editor = view.read_with(cx, |w, cx| match &w.notebook {
+        Some(book) => book.read(cx).cell_editor(0),
+        None => w.editor.clone(),
+    });
     cx.update(|window, cx| {
         editor.update(cx, |e, cx| {
             e.set_value("print(42)\n".repeat(300), window, cx)
@@ -1410,7 +1423,7 @@ fn scrolling_across_documentation_keeps_the_original_pane(cx: &mut gpui::TestApp
         window.draw(cx).clear(cx);
         editor.update(cx, |e, cx| {
             e.present_hover(
-                100..105,
+                180..185,
                 lsp_types::Hover {
                     range: None,
                     contents: lsp_types::HoverContents::Markup(lsp_types::MarkupContent {
@@ -1432,19 +1445,59 @@ fn scrolling_across_documentation_keeps_the_original_pane(cx: &mut gpui::TestApp
         });
         cx.run_until_parked();
     };
-    let offset =
-        |cx: &mut gpui::VisualTestContext| editor.read_with(cx, |e, _| e.scroll_offset().y);
-    let start = editor.read_with(cx, |e, _| e.input_bounds().origin + point(px(40.), px(20.)));
+    let offset = |cx: &mut gpui::VisualTestContext| {
+        editor.read_with(cx, |e, _| {
+            if notebook {
+                e.input_bounds().top()
+            } else {
+                e.scroll_offset().y
+            }
+        })
+    };
+    let initial = offset(cx);
+    let anchor = editor.read_with(cx, |e, _| e.range_to_bounds(&(180..185)).unwrap());
+    let start = anchor.center();
+    assert!(cx.debug_bounds("identifier-hover").unwrap().bottom() <= anchor.top());
     scroll(cx, start, TouchPhase::Started);
+    for _ in 0..15 {
+        if cx
+            .debug_bounds("identifier-hover")
+            .unwrap()
+            .contains(&start)
+        {
+            break;
+        }
+        scroll(cx, start, TouchPhase::Moved);
+    }
+    assert!(
+        cx.debug_bounds("identifier-hover")
+            .unwrap()
+            .contains(&start)
+    );
     let first = offset(cx);
-    assert!(first < px(0.));
+    assert!(first < initial);
+    scroll(cx, start, TouchPhase::Moved);
+    assert!(offset(cx) < first);
+    // A second trackpad stroke at the same spot should keep scrolling
+    // the document, even though the popup has flipped under the pointer.
+    scroll(cx, start, TouchPhase::Ended);
+    let after_end = offset(cx);
+    assert!(
+        cx.debug_bounds("identifier-hover")
+            .unwrap()
+            .contains(&start)
+    );
+    scroll(cx, start, TouchPhase::Started);
+    assert!(offset(cx) < after_end);
     let popup = cx.debug_bounds("identifier-hover").unwrap().center();
     scroll(cx, popup, TouchPhase::Moved);
-    assert!(offset(cx) < first);
     let second = offset(cx);
-    let popup = cx.debug_bounds("identifier-hover").unwrap().center();
+    assert!(second < after_end);
     scroll(cx, popup, TouchPhase::Started);
     assert_eq!(offset(cx), second);
+    if notebook {
+        return;
+    }
     let output = view.read_with(cx, |w, _| w.output_scroll.clone());
     scroll(cx, output.bounds().center(), TouchPhase::Started);
     let previous = output.offset().y;

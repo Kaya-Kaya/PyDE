@@ -14,29 +14,49 @@ use std::{
 #[derive(Clone, Copy, PartialEq)]
 enum Pane {
     Editor,
+    Notebook,
     Output,
     Diagnostics,
     Variables,
     Stack,
 }
 
+#[derive(Clone, Copy)]
+struct ScrollOwner {
+    pane: Pane,
+    position: gpui::Point<gpui::Pixels>,
+    last: Instant,
+}
+
 #[derive(Default, Clone)]
-pub(super) struct Gesture(Rc<Cell<Option<(Instant, Pane)>>>);
+pub(super) struct Gesture(Rc<Cell<Option<ScrollOwner>>>);
 
 impl Gesture {
     fn redirect(&self, event: &ScrollEvent, under_pointer: Option<Pane>) -> Option<Pane> {
         // Wheel mice only emit Moved. macOS also sends momentum as Moved
         // immediately after Ended, so keep the owner briefly for that tail.
         let now = Instant::now();
-        let previous = self.0.take().filter(|(last, _)| {
-            event.touch_phase != TouchPhase::Started
-                && now.duration_since(*last) < Duration::from_millis(150)
+        let previous = self.0.take().filter(|owner| {
+            // A popup can flip under a stationary pointer between trackpad
+            // strokes. Only moving onto it or clicking should give it control.
+            (under_pointer.is_none() && owner.position == event.position)
+                || (event.touch_phase != TouchPhase::Started
+                    && now.duration_since(owner.last) < Duration::from_millis(150))
         });
-        let owner = previous.map(|(_, pane)| pane).or(under_pointer)?;
+        let pane = previous.map(|owner| owner.pane).or(under_pointer)?;
+        let redirected = Some(pane) != under_pointer;
         if event.touch_phase != TouchPhase::Cancelled {
-            self.0.set(Some((now, owner)));
+            // Redirected events over a popup aren't fresh hits on the pane.
+            let position = previous
+                .filter(|_| redirected)
+                .map_or(event.position, |owner| owner.position);
+            self.0.set(Some(ScrollOwner {
+                pane,
+                position,
+                last: now,
+            }));
         }
-        (Some(owner) != under_pointer).then_some(owner)
+        redirected.then_some(pane)
     }
 }
 
@@ -55,15 +75,28 @@ impl Workspace {
     pub(super) fn scroll_guard(&self, cx: &Context<Self>) -> impl IntoElement {
         let editor = self.editor.clone();
         let gesture = self.scroll_gesture.clone();
-        let mut panes = vec![(Pane::Output, self.output_scroll.clone())];
-        let diagnostics = (!self.problem_rows.is_empty()).then(|| self.problems_scroll.clone());
+        let view = cx.entity().entity_id();
+        let mut lists = Vec::new();
+        let mut panes = Vec::new();
+        if let Some(book) = &self.notebook {
+            lists.push((
+                Pane::Notebook,
+                book.read(cx).scroll.clone(),
+                book.entity_id(),
+            ));
+            panes.push((Pane::Variables, self.variables_scroll.clone()));
+        } else {
+            panes.push((Pane::Output, self.output_scroll.clone()));
+        }
+        if !self.problem_rows.is_empty() {
+            lists.push((Pane::Diagnostics, self.problems_scroll.clone(), view));
+        }
         if self.debug_commands.is_some() {
             panes.push(match self.debug_tab {
                 DebugTab::Variables => (Pane::Variables, self.variables_scroll.clone()),
                 DebugTab::CallStack => (Pane::Stack, self.stack_scroll.clone()),
             });
         }
-        let view = cx.entity().entity_id();
         // This hitbox sits above the panes but below deferred popups. A new
         // gesture on a popup therefore never acquires a background pane.
         canvas(
@@ -83,11 +116,11 @@ impl Workspace {
                         None
                     } else if editor.read(cx).input_bounds().contains(&event.position) {
                         Some(Pane::Editor)
-                    } else if diagnostics
-                        .as_ref()
-                        .is_some_and(|list| list.viewport_bounds().contains(&event.position))
+                    } else if let Some((pane, _, _)) = lists
+                        .iter()
+                        .find(|(_, list, _)| list.viewport_bounds().contains(&event.position))
                     {
-                        Some(Pane::Diagnostics)
+                        Some(*pane)
                     } else {
                         panes
                             .iter()
@@ -108,12 +141,12 @@ impl Workspace {
                                 state.set_scroll_offset(state.scroll_offset() + delta, cx);
                             }
                         });
-                    } else if owner == Pane::Diagnostics
-                        && let Some(list) = &diagnostics
+                    } else if let Some((_, list, entity)) =
+                        lists.iter().find(|(pane, _, _)| *pane == owner)
                     {
                         let delta = event.delta.pixel_delta(window.line_height());
                         list.scroll_by(-if delta.y == px(0.) { delta.x } else { delta.y });
-                        cx.notify(view);
+                        cx.notify(*entity);
                     } else if let Some((_, handle)) = panes.iter().find(|(pane, _)| *pane == owner)
                     {
                         scroll_list(handle, event, window.line_height(), owner == Pane::Output);

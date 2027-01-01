@@ -120,7 +120,7 @@ pub(super) struct Notebook {
     active: usize,
     editing: bool,
     focus: FocusHandle,
-    scroll: ListState,
+    pub(super) scroll: ListState,
     kernel: Option<smol::channel::Sender<Value>>,
     listener: Option<gpui::Task<()>>,
     interpreter: Option<PathBuf>,
