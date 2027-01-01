@@ -65,8 +65,13 @@ impl Workspace {
         let selected = state.selected_text().to_string();
         let insensitive = state.search_session().case_insensitive;
         let replace = replace && state.is_replaceable();
-        self.dismiss_hover(cx);
-        self.completion = None;
+        if let Some(controls) = &self.python_editor {
+            controls.update(cx, |controls, cx| {
+                controls.dismiss_hover(cx);
+                controls.completion = None;
+                cx.notify();
+            });
+        }
         self.editor.update(cx, |e, cx| {
             e.dismiss_completion_overlay(cx);
             e.set_search_replace_mode(replace, cx);

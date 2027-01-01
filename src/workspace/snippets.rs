@@ -1,4 +1,4 @@
-use super::Workspace;
+use super::PythonEditor;
 use crate::snippets::Session;
 use gpui::{Context, Entity, Window};
 use gpui_component::input::{EditorState, InputEdit, InputEditsEvent, Rope, RopeExt};
@@ -6,7 +6,7 @@ use lsp_types::CompletionTextEdit;
 
 // GPUI applies the plain text edit for both keyboard and mouse acceptance. Match
 // that edit to the menu item so selecting a placeholder adds no undo entry.
-pub(super) fn accepted_snippet(
+fn accepted_snippet(
     editor: &EditorState,
     edit: &InputEdit,
     text: &Rope,
@@ -33,7 +33,7 @@ pub(super) fn accepted_snippet(
     })
 }
 
-impl Workspace {
+impl PythonEditor {
     pub(super) fn track_snippets(
         editor: &Entity<EditorState>,
         window: &Window,
@@ -43,9 +43,6 @@ impl Workspace {
             editor,
             window,
             |this, editor, event: &InputEditsEvent, window, cx| {
-                if !this.document.is_python() {
-                    return;
-                }
                 if let [(edit, text)] = event.edits() {
                     // GPUI inserts the matching pair and leaves the caret between it.
                     // Only fill that fresh pair, never pasted definitions or existing arguments.

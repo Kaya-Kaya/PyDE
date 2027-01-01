@@ -170,7 +170,7 @@ pub(crate) struct CellProvider {
 }
 
 impl CellProvider {
-    fn document(&self, text: &Rope) -> Option<(Span, Rope)> {
+    pub(crate) fn document(&self, text: &Rope) -> Option<(Span, Rope)> {
         let snapshot = self.snapshot.borrow();
         let mut span = *snapshot.spans.iter().find(|s| s.index == self.index)?;
         let mut prefix = snapshot.text.slice(..span.byte).to_string();

@@ -37,6 +37,10 @@ open a PR, or rewrite published history when explicitly requested.
 
 ## Extending the project
 
+- Reuse existing implementations wherever possible. Before adding a control,
+  menu, shortcut handler, or editing behavior, check how Pyde already does it.
+  Extract shared logic when needed and keep only context-specific differences
+  in each caller. Python files and notebook cells share `PythonEditor`.
 - Keep narration out of the UI. If users need a warning or instructions,
   raise the issue with the project owner in conversation before adding any UI.
 - For drag-and-drop reordering, center the insertion line on the shared edge

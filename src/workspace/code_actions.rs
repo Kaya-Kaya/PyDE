@@ -1,4 +1,4 @@
-use super::{Workspace, typography};
+use super::{PythonEditor, typography};
 use crate::icons::Icon;
 use gpui::{
     AvailableSpace, Context, Entity, InteractiveElement, IntoElement, ParentElement, Pixels,
@@ -25,7 +25,7 @@ impl Menu {
     pub(super) fn popup(
         &self,
         editor: Entity<EditorState>,
-        cx: &Context<Workspace>,
+        cx: &Context<PythonEditor>,
     ) -> impl IntoElement {
         let font = typography::secondary(cx);
         let accent = cx.theme().accent;
@@ -113,7 +113,7 @@ impl Menu {
     }
 }
 
-impl Workspace {
+impl PythonEditor {
     pub(super) fn track_actions(editor: &Entity<EditorState>, cx: &mut Context<Self>) {
         // Use the editor's provider and trigger, replacing only its plain-text overlay.
         cx.observe(editor, |this, editor, cx| {
@@ -184,13 +184,20 @@ impl Workspace {
             return None;
         }
         let row = state.text().offset_to_point(state.cursor()).row;
+        // Cells have no line-number gutter. Their editor wrapper reserves
+        // this space just outside the text input instead.
+        let inset = if self.cell.is_some() {
+            GUTTER_WIDTH
+        } else {
+            Pixels::ZERO
+        };
         Some(deferred(
             canvas(
                 move |_, window, cx| {
                     let state = editor.read(cx);
                     let line = state.row_bounds(row)?;
                     let height = state.line_height()?;
-                    let origin = point(line.left(), line.top());
+                    let origin = point(line.left() - inset, line.top());
                     if origin.y < state.input_bounds().top()
                         || origin.y + height > state.input_bounds().bottom()
                     {

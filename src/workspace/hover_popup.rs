@@ -1,4 +1,4 @@
-use super::{Workspace, typography};
+use super::{PythonEditor, typography};
 use crate::editor::character_at;
 use gpui::{
     AvailableSpace, Context, Entity, InteractiveElement, IntoElement, ParentElement, SharedString,
@@ -48,7 +48,7 @@ pub(super) fn markdown_view(id: &'static str, markdown: SharedString, cx: &gpui:
         })
 }
 
-impl Workspace {
+impl PythonEditor {
     // The native popover fixes fenced code at 0.75rem. Keep the editor's
     // debounced provider and take over presentation for Markdown responses.
     pub(super) fn track_hover(editor: &Entity<EditorState>, cx: &mut Context<Self>) {
@@ -61,10 +61,12 @@ impl Workspace {
                 && let HoverContents::Markup(markup) = &hover.hover.contents
                 && markup.kind == MarkupKind::Markdown
             {
-                this.hover = Some(HoverPopup {
-                    range: hover.symbol_range.clone(),
-                    markdown: markup.value.clone().into(),
-                });
+                if this.completion.is_none() && this.action_menu.is_none() {
+                    this.hover = Some(HoverPopup {
+                        range: hover.symbol_range.clone(),
+                        markdown: markup.value.clone().into(),
+                    });
+                }
                 editor.update(cx, |state, cx| state.dismiss_hover_popover(cx));
                 cx.notify();
             } else if moved {
@@ -85,7 +87,7 @@ impl HoverPopup {
     pub(super) fn popup(
         &self,
         editor: Entity<EditorState>,
-        cx: &Context<Workspace>,
+        cx: &Context<PythonEditor>,
     ) -> impl IntoElement {
         let workspace = cx.weak_entity();
         let close = workspace.clone();
@@ -144,6 +146,12 @@ impl HoverPopup {
                 move |_, popup, window, cx| {
                     if let Some((mut popup, bounds)) = popup {
                         popup.paint(window, cx);
+                        let exit = workspace.clone();
+                        window.on_mouse_event(move |_: &gpui::MouseExitEvent, phase, _, cx| {
+                            if phase == gpui::DispatchPhase::Capture {
+                                let _ = exit.update(cx, |w, cx| w.dismiss_hover(cx));
+                            }
+                        });
                         window.on_mouse_event(move |event: &gpui::MouseMoveEvent, phase, _, cx| {
                             if phase == gpui::DispatchPhase::Capture
                                 && !bounds.contains(&event.position)

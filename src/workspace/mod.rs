@@ -13,6 +13,8 @@ mod macos;
 mod notebook;
 mod output;
 mod problems;
+mod python_editor;
+use python_editor::PythonEditor;
 mod runs;
 mod scroll;
 mod search;
@@ -30,9 +32,8 @@ mod variables;
 
 use crate::{
     document::Document,
-    editor::{Direction, select_soft_indent, toggle_comment},
-    language::{Completions, IdentifierHover, Signature, Ty},
-    snippets::Session,
+    editor::Direction,
+    language::{Completions, IdentifierHover, Ty},
 };
 use gpui::{
     App, AppContext, Context, Entity, InteractiveElement, IntoElement, KeyBinding, ParentElement,
@@ -40,9 +41,8 @@ use gpui::{
 };
 use gpui_component::highlighter::DiagnosticSet;
 use gpui_component::input::{
-    Backspace, Editor, EditorState, Enter, Escape, GoToDefinition, GutterDecorationCollection,
-    IndentInline, InputEvent, InputState, OutdentInline, RangeDecorationCollection,
-    ShowCompletions, TextDecorationCollection,
+    Editor, EditorState, Escape, GoToDefinition, GutterDecorationCollection, InputEvent,
+    InputState, RangeDecorationCollection, ShowCompletions, TextDecorationCollection,
 };
 use gpui_component::resizable::{
     ResizablePanelGroup, ResizableState, h_resizable, resizable_panel, v_resizable,
@@ -77,12 +77,8 @@ pub(crate) struct Workspace {
     tabs: Option<gpui::WeakEntity<Tabs>>,
     edge_inset: Pixels,
     editor: Entity<EditorState>,
-    actions: Rc<crate::language::Actions>,
-    action_menu: Option<code_actions::Menu>,
-    completion: Option<completion_popup::Menu>,
+    python_editor: Option<Entity<PythonEditor>>,
     search: search::SearchBar,
-    snippet: Option<Session>,
-    method_name: Rc<std::cell::Cell<Option<usize>>>,
     breakpoints: GutterDecorationCollection,
     execution_row: Option<usize>,
     document: Document,
@@ -119,10 +115,7 @@ pub(crate) struct Workspace {
     problem_highlight: RangeDecorationCollection,
     hint_fades: TextDecorationCollection,
     status: crate::language::DiagnosticStatus,
-    signature: Signature,
-    hover: Option<hover_popup::HoverPopup>,
     diagnostics_task: Task<()>,
-    signature_task: Task<()>,
 }
 
 impl Workspace {
@@ -154,15 +147,15 @@ impl Workspace {
                     document.saved.to_string()
                 })
         });
-        let method_name = Rc::new(std::cell::Cell::new(None));
+        let python_editor = python.then(|| PythonEditor::new(&editor, window, cx));
         let (problem_highlight, hint_fades, breakpoints) = editor.update(cx, |editor, cx| {
-            if python {
+            if let Some(controls) = &python_editor {
                 editor.set_highlighter_factory(crate::language::python_highlighter(), cx);
                 editor.lsp_mut().completion_menu.max_width = typography::completion_width(cx);
                 editor.lsp_mut().completion_provider = Some(Rc::new(Completions {
                     client: None,
                     tab: editor.indent_tab_size(),
-                    method_name: method_name.clone(),
+                    method_name: controls.read(cx).method_name.clone(),
                 }));
             }
             if !welcome && notebook.is_none() {
@@ -174,9 +167,6 @@ impl Workspace {
                 editor.create_gutter_decorations_collection(Vec::new(), cx),
             )
         });
-        if python {
-            Self::track_snippets(&editor, window, cx);
-        }
         cx.observe_global::<crate::settings::Settings>(|this, cx| {
             let width = cx.global::<crate::settings::Settings>().tab_size();
             let menu_width = typography::completion_width(cx);
@@ -195,13 +185,13 @@ impl Workspace {
                         hard_tabs: false,
                     };
                     editor.set_tab_size(tab, cx);
-                    if !this.document.is_python() {
+                    let Some(controls) = &this.python_editor else {
                         return;
-                    }
+                    };
                     editor.lsp_mut().completion_provider = Some(Rc::new(Completions {
                         client: this.client.as_deref().cloned(),
                         tab,
-                        method_name: this.method_name.clone(),
+                        method_name: controls.read(cx).method_name.clone(),
                     }));
                 });
             }
@@ -209,11 +199,6 @@ impl Workspace {
         })
         .detach();
         let search = search::SearchBar::new(&editor, window, cx);
-        if python {
-            Self::track_hover(&editor, cx);
-            Self::track_actions(&editor, cx);
-            Self::track_completions(&editor, cx);
-        }
         Self {
             welcome,
             notebook,
@@ -221,12 +206,8 @@ impl Workspace {
             tabs: None,
             edge_inset: Pixels::ZERO,
             editor,
-            actions: Default::default(),
-            action_menu: None,
-            completion: None,
+            python_editor,
             search,
-            snippet: None,
-            method_name,
             breakpoints,
             execution_row: None,
             document,
@@ -270,10 +251,7 @@ impl Workspace {
                 },
                 ..Default::default()
             },
-            signature: Signature::default(),
-            hover: None,
             diagnostics_task: Task::ready(()),
-            signature_task: Task::ready(()),
         }
     }
 
@@ -295,14 +273,7 @@ impl Workspace {
         self.client = None;
         self.ty_python = None;
         self.diagnostics_task = Task::ready(());
-        self.signature_task = Task::ready(());
-        self.signature = Signature::default();
-        self.hover = None;
-        self.completion = None;
-        self.action_menu = None;
-        self.actions = Default::default();
-        self.snippet = None;
-        self.method_name.set(None);
+        self.python_editor = None;
         self.run_task = None;
         self.debug_commands = None;
         self.stdin = None;
@@ -347,13 +318,19 @@ impl Workspace {
             return;
         };
         let client = Rc::new(client);
+        let Some(controls) = &self.python_editor else {
+            return;
+        };
+        controls.update(cx, |controls, _| {
+            controls.client = Some(client.as_ref().clone())
+        });
         self.editor.update(cx, |editor, cx| {
             let tab = editor.indent_tab_size();
             let lsp = editor.lsp_mut();
             lsp.completion_provider = Some(Rc::new(Completions {
                 client: Some(client.as_ref().clone()),
                 tab,
-                method_name: self.method_name.clone(),
+                method_name: controls.read(cx).method_name.clone(),
             }));
             lsp.hover_provider = Some(Rc::new(IdentifierHover {
                 client: client.as_ref().clone(),
@@ -374,29 +351,9 @@ impl Workspace {
         cx.subscribe(editor, |this, _, event, cx| {
             if matches!(event, InputEvent::Change) {
                 this.format_task = None;
-                this.dismiss_hover(cx);
                 cx.notify();
                 if this.document.is_python() {
                     this.check(cx);
-                }
-                if let Some(client) = this.client.clone() {
-                    this.signature_help(&client, cx);
-                }
-            }
-        })
-        .detach();
-        let mut cursor = editor.read(cx).cursor();
-        cx.observe(editor, move |this, editor, cx| {
-            // Keep native squiggles, but show messages only in the Diagnostics pane.
-            if editor.read(cx).diagnostic_popover().is_some() {
-                editor.update(cx, |editor, cx| editor.clear_diagnostic_popover(cx));
-            }
-            let next = editor.read(cx).cursor();
-            if next != cursor {
-                cursor = next;
-                cx.notify();
-                if let Some(client) = this.client.clone() {
-                    this.signature_help(&client, cx);
                 }
             }
         })
@@ -441,7 +398,6 @@ impl Workspace {
     }
 
     fn editor_surface(&self, cx: &Context<Self>) -> impl IntoElement {
-        let editor = self.editor.clone();
         let surface = div()
             .flex_1()
             .min_h_0()
@@ -454,128 +410,32 @@ impl Workspace {
             .on_action(cx.listener(|this, _: &MoveLinesDown, window, cx| {
                 this.move_lines(Direction::Down, window, cx)
             }));
-        let input = Editor::new(&self.editor)
-            .text_size(typography::editor(cx))
-            .h(gpui::relative(1.))
-            .appearance(false);
-        if !self.document.is_python() {
+        let Some(controls) = &self.python_editor else {
             // Match Python's 6px text gap plus GPUI's 18px fold-icon column.
-            let input =
-                input.gutter_style(gpui_component::input::GutterStyle::default().with_gap(px(24.)));
+            let input = Editor::new(&self.editor)
+                .text_size(typography::editor(cx))
+                .h_full()
+                .appearance(false)
+                .gutter_style(gpui_component::input::GutterStyle::default().with_gap(px(24.)));
             return surface.pr(self.edge_inset).child(input);
-        }
+        };
         surface
-            .capture_any_mouse_down(move |event, window, cx| {
-                crate::editor::definition_click(&editor, event, window, cx);
-            })
-            .on_action(cx.listener(|this, _: &ToggleComment, window, cx| {
-                this.editor
-                    .update(cx, |editor, cx| toggle_comment(editor, window, cx));
-            }))
             .capture_action(cx.listener(|this, _: &Escape, _, cx| {
-                if this.completion.take().is_some() {
-                    cx.stop_propagation();
-                    cx.notify();
-                    return;
-                }
-                if this.action_menu.take().is_some() {
-                    cx.stop_propagation();
-                    cx.notify();
-                    return;
-                }
-                this.close_search(cx);
-                this.dismiss_hover(cx);
-                this.snippet = None;
-                this.method_name.set(None);
-                this.signature_task = Task::ready(());
-                this.signature = Signature::default();
-                cx.notify();
-            }))
-            .capture_action(cx.listener(|this, _: &Backspace, _, cx| {
-                this.editor.update(cx, select_soft_indent);
-            }))
-            .capture_action(
-                cx.listener(|this, _: &gpui_component::input::MoveUp, _, cx| {
-                    if !this.move_completion(false, cx) {
-                        this.move_action(false, cx)
-                    }
-                }),
-            )
-            .capture_action(
-                cx.listener(|this, _: &gpui_component::input::MoveDown, _, cx| {
-                    if !this.move_completion(true, cx) {
-                        this.move_action(true, cx)
-                    }
-                }),
-            )
-            .capture_action(cx.listener(|this, action: &Enter, window, cx| {
-                if !action.secondary
-                    && let Some(menu) = &this.completion
+                if this
+                    .python_editor
+                    .as_ref()
+                    .is_some_and(|controls| controls.update(cx, PythonEditor::escape))
                 {
                     cx.stop_propagation();
-                    this.choose_completion(menu.selected, window, cx);
-                    return;
-                }
-                if !action.secondary
-                    && let Some(menu) = &this.action_menu
-                {
-                    cx.stop_propagation();
-                    this.choose_action(menu.selected, window, cx);
-                    return;
-                }
-                if !action.secondary
-                    && this.editor.update(cx, |editor, cx| {
-                        crate::editor::split_before_block(editor, window, cx)
-                    })
-                {
-                    cx.stop_propagation();
+                } else {
+                    this.close_search(cx);
                 }
             }))
-            .capture_action(cx.listener(|this, _: &OutdentInline, _, cx| {
-                this.navigate_snippet(true, cx);
-            }))
-            .capture_action(cx.listener(|this, _: &IndentInline, window, cx| {
-                let menu = this.completion.is_some();
-                if menu && (this.method_name.get().is_some() || !this.navigate_snippet(false, cx)) {
-                    cx.stop_propagation();
-                    window.dispatch_action(
-                        Box::new(Enter {
-                            secondary: false,
-                            shift: false,
-                        }),
-                        cx,
-                    );
-                } else if !menu {
-                    this.navigate_snippet(false, cx);
-                }
-            }))
-            .child(input)
+            .child(controls.clone())
             .children(self.execution_highlight(cx))
             .children(self.exception_message())
             .child(self.problem_tracker(cx))
             .child(self.breakpoint_gutter(cx))
-            .children(self.code_action_button(cx))
-            .children(
-                self.completion
-                    .as_ref()
-                    .map(|menu| menu.popup(self.editor.clone(), cx)),
-            )
-            .children(
-                self.action_menu
-                    .as_ref()
-                    .map(|menu| menu.popup(self.editor.clone(), cx)),
-            )
-            .children(
-                (self.completion.is_none()
-                    && self.action_menu.is_none()
-                    && !self.signature.label.is_empty())
-                .then(|| self.signature_popup()),
-            )
-            .children(
-                self.hover
-                    .as_ref()
-                    .map(|hover| hover.popup(self.editor.clone(), cx)),
-            )
     }
 
     fn panes(&self, output_width: Pixels, cx: &Context<Self>) -> impl IntoElement {

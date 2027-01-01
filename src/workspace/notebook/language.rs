@@ -1,6 +1,6 @@
 use super::{Notebook, typography};
 use crate::language::{
-    Actions, Signature, Ty,
+    Ty,
     notebook::{CellProvider, Snapshot},
 };
 use crate::workspace::problems::editor_diagnostics;
@@ -21,9 +21,7 @@ pub(super) struct Services {
     snapshot: Rc<RefCell<Rc<Snapshot>>>,
     reported: Option<Rc<Snapshot>>,
     check: Option<Task<()>>,
-    signature_task: Option<Task<()>>,
     definition: Option<Task<()>>,
-    pub(super) signature: Signature,
 }
 
 impl Notebook {
@@ -68,23 +66,29 @@ impl Notebook {
 
     pub(super) fn attach_providers(&self, cx: &mut Context<Self>) {
         for (index, cell) in self.cells.iter().enumerate() {
-            cell.editor.update(cx, |editor, cx| {
-                if !cell.code() {
-                    *editor.lsp_mut() = Default::default();
+            let Some(controls) = &cell.controls else {
+                cell.editor.update(cx, |editor, _| {
                     let text = editor.text().clone();
                     if let Some(set) = editor.diagnostics_mut() {
                         set.reset(&text);
                     }
-                    return;
-                }
+                });
+                continue;
+            };
+            let provider = controls.update(cx, |controls, cx| {
                 let provider = Rc::new(CellProvider {
                     snapshot: self.services.snapshot.clone(),
                     index,
                     client: self.services.client.clone(),
-                    tab: editor.indent_tab_size(),
+                    tab: cell.editor.read(cx).indent_tab_size(),
                     kernel: self.completions.clone(),
-                    method_name: cell.method_name.clone(),
+                    method_name: controls.method_name.clone(),
                 });
+                controls.client = self.services.client.clone();
+                controls.cell = Some(provider.clone());
+                provider
+            });
+            cell.editor.update(cx, |editor, cx| {
                 let lsp = editor.lsp_mut();
                 lsp.completion_menu.max_width = typography::completion_width(cx);
                 lsp.completion_provider = Some(provider.clone());
@@ -107,7 +111,6 @@ impl Notebook {
         ));
         self.services.snapshot.replace(snapshot.clone());
         self.services.definition = None;
-        self.signature_help(cx);
         let path = self.services.path.clone();
         self.services.check = Some(cx.spawn(async move |this, cx| {
             cx.background_executor()
@@ -143,7 +146,8 @@ impl Notebook {
                     local_fixes.entry(index).or_insert_with(Vec::new).push(fix);
                 }
                 for span in &snapshot.spans {
-                    book.cells[span.index].editor.update(cx, |editor, cx| {
+                    let cell = &book.cells[span.index];
+                    cell.editor.update(cx, |editor, cx| {
                         let text = editor.text().clone();
                         let mut report = DiagnosticSet::new(&text);
                         for diagnostic in by_cell.remove(&span.index).unwrap_or_default() {
@@ -153,11 +157,15 @@ impl Notebook {
                             set.reset(&text);
                             editor_diagnostics(&report, set);
                         }
-                        let actions = Actions::default()
-                            .refreshed(text, local_fixes.remove(&span.index).unwrap_or_default());
-                        editor.lsp_mut().code_action_providers = vec![Rc::new(actions)];
                         cx.notify();
                     });
+                    if let Some(controls) = &cell.controls {
+                        controls.update(cx, |controls, cx| {
+                            let text = cell.editor.read(cx).text().clone();
+                            let fixes = local_fixes.remove(&span.index).unwrap_or_default();
+                            controls.set_actions(controls.actions.refreshed(text, fixes), cx);
+                        });
+                    }
                 }
                 book.services.reported = Some(snapshot.clone());
                 let _ = book.owner.update(cx, |workspace, cx| {
@@ -266,35 +274,6 @@ impl Notebook {
                 {
                     book.jump(link.target_selection_range.start, window, cx);
                 }
-            });
-        }));
-    }
-
-    pub(super) fn signature_help(&mut self, cx: &mut Context<Self>) {
-        self.services.signature_task = None;
-        self.services.signature = Signature::default();
-        let Some(client) = self.services.client.clone() else {
-            return;
-        };
-        let snapshot = self.services.snapshot.borrow().clone();
-        let Some(span) = snapshot.spans.iter().find(|s| s.index == self.active) else {
-            return;
-        };
-        let editor = self.cells[self.active].editor.read(cx);
-        let offset = span.byte + editor.cursor();
-        if offset > snapshot.text.len() || !snapshot.text.is_char_boundary(offset) {
-            return;
-        }
-        self.services.signature_task = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor()
-                .timer(Duration::from_millis(90))
-                .await;
-            let signature = Signature::for_call(&client, snapshot.text.clone(), offset)
-                .await
-                .unwrap_or_default();
-            let _ = this.update(cx, |book, cx| {
-                book.services.signature = signature;
-                cx.notify();
             });
         }));
     }

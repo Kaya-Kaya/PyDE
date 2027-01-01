@@ -587,6 +587,8 @@ the live ty and Ruff integration tests using the same launch options.
 - `src/workspace/tabs/finder.rs` handles file discovery and the shared Nucleo picker.
 - `src/workspace/tabs/finder/grep.rs` searches file contents with ripgrep's Rust libraries.
 - `src/workspace/tabs/palette.rs` collects and runs Action Palette commands.
+- `src/workspace/python_editor.rs` shares code actions, completion menus, snippets,
+  hover documentation and signature help between Python files and notebook cells.
 - `src/workspace/mod.rs` connects the editor to the UI and defines the layout
   and key bindings. The other files in `workspace/` handle saving, breakpoints, Python
   output and debug controls, the Variables and Diagnostics panels, and the signature

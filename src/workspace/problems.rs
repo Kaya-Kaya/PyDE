@@ -210,7 +210,6 @@ impl Workspace {
                 window.on_mouse_event(move |_: &gpui::MouseExitEvent, phase, _, cx| {
                     if phase == gpui::DispatchPhase::Capture {
                         let _ = exit.update(cx, |this, cx| {
-                            this.dismiss_hover(cx);
                             this.hover_problem(None, cx);
                         });
                     }
@@ -468,10 +467,11 @@ impl Workspace {
                     return;
                 }
                 this.status = status;
-                this.actions = std::rc::Rc::new(this.actions.refreshed(text, fixes));
-                this.editor.update(cx, |editor, _| {
-                    editor.lsp_mut().code_action_providers = vec![this.actions.clone()];
-                });
+                if let Some(controls) = &this.python_editor {
+                    controls.update(cx, |controls, cx| {
+                        controls.set_actions(controls.actions.refreshed(text, fixes), cx)
+                    });
+                }
                 this.set_problems(items, cx);
             });
         });

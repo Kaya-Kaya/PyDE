@@ -346,100 +346,54 @@ impl Notebook {
                 }))
                 .into_any_element()
         } else {
-            let editor = cell.editor.clone();
             div()
                 .w_full()
                 .min_w_0()
                 .h((typography::editor(cx) * 1.5).ceil() * rows as f32 + px(12.))
                 .debug_selector(move || format!("cell-editor-{index}"))
                 .when(code, |d| {
-                    d.capture_any_mouse_down(move |event, window, cx| {
-                        crate::editor::definition_click(&editor, event, window, cx)
-                    })
-                    .capture_action(cx.listener(
-                        move |book, _: &gpui_component::input::GoToDefinition, window, cx| {
-                            cx.stop_propagation();
-                            book.go_to_definition(index, window, cx);
-                        },
-                    ))
-                    .on_action(cx.listener(
-                        move |book, _: &super::super::ToggleComment, window, cx| {
-                            book.cells[index]
-                                .editor
-                                .update(cx, |e, cx| crate::editor::toggle_comment(e, window, cx));
-                        },
-                    ))
-                    .on_action(cx.listener(
-                        move |book, _: &super::super::MoveLinesUp, window, cx| {
-                            book.cells[index].editor.update(cx, |e, cx| {
-                                crate::editor::move_lines(
-                                    e,
-                                    crate::editor::Direction::Up,
-                                    &mut [],
-                                    window,
-                                    cx,
-                                )
-                            });
-                        },
-                    ))
-                    .on_action(cx.listener(
-                        move |book, _: &super::super::MoveLinesDown, window, cx| {
-                            book.cells[index].editor.update(cx, |e, cx| {
-                                crate::editor::move_lines(
-                                    e,
-                                    crate::editor::Direction::Down,
-                                    &mut [],
-                                    window,
-                                    cx,
-                                )
-                            });
-                        },
-                    ))
-                    .capture_action(cx.listener(
-                        move |book, _: &gpui_component::input::IndentInline, window, cx| {
-                            book.cells[index].navigate(false, window, cx)
-                        },
-                    ))
-                    .capture_action(cx.listener(
-                        move |book, _: &gpui_component::input::OutdentInline, window, cx| {
-                            book.cells[index].navigate(true, window, cx)
-                        },
-                    ))
-                    .capture_action(cx.listener(
-                        move |book, _: &gpui_component::input::Backspace, _, cx| {
-                            book.cells[index]
-                                .editor
-                                .update(cx, crate::editor::select_soft_indent);
-                        },
-                    ))
-                    .capture_action(cx.listener(
-                        move |book, action: &gpui_component::input::Enter, window, cx| {
-                            if !action.secondary
-                                && book.cells[index].editor.update(cx, |e, cx| {
-                                    crate::editor::split_before_block(e, window, cx)
-                                })
-                            {
+                    d.pl(super::super::code_actions::GUTTER_WIDTH)
+                        .capture_action(cx.listener(
+                            move |book, _: &gpui_component::input::GoToDefinition, window, cx| {
                                 cx.stop_propagation();
-                            }
-                        },
-                    ))
+                                book.go_to_definition(index, window, cx);
+                            },
+                        ))
+                        .on_action(cx.listener(
+                            move |book, _: &super::super::MoveLinesUp, window, cx| {
+                                book.cells[index].editor.update(cx, |e, cx| {
+                                    crate::editor::move_lines(
+                                        e,
+                                        crate::editor::Direction::Up,
+                                        &mut [],
+                                        window,
+                                        cx,
+                                    )
+                                });
+                            },
+                        ))
+                        .on_action(cx.listener(
+                            move |book, _: &super::super::MoveLinesDown, window, cx| {
+                                book.cells[index].editor.update(cx, |e, cx| {
+                                    crate::editor::move_lines(
+                                        e,
+                                        crate::editor::Direction::Down,
+                                        &mut [],
+                                        window,
+                                        cx,
+                                    )
+                                });
+                            },
+                        ))
                 })
-                .child(
-                    Editor::new(&cell.editor)
+                .child(match &cell.controls {
+                    Some(controls) => controls.clone().into_any_element(),
+                    None => Editor::new(&cell.editor)
                         .appearance(false)
                         .text_size(typography::editor(cx))
-                        .h_full(),
-                )
-                .when(
-                    code && active && self.editing && !self.services.signature.label.is_empty(),
-                    |d| {
-                        d.child(Workspace::signature_for(
-                            cell.editor.clone(),
-                            &self.services.signature,
-                            true,
-                        ))
-                    },
-                )
+                        .h_full()
+                        .into_any_element(),
+                })
                 .into_any_element()
         };
         let surface = div()

@@ -1,4 +1,4 @@
-use super::Workspace;
+use super::PythonEditor;
 use crate::language::{Signature, Ty};
 use gpui::{
     AvailableSpace, Context, Focusable, InteractiveElement, IntoElement, ParentElement,
@@ -7,16 +7,11 @@ use gpui::{
 use gpui_component::{ActiveTheme, ThemeStyled};
 use std::time::Duration;
 
-impl Workspace {
+impl PythonEditor {
     pub(super) fn signature_popup(&self) -> impl IntoElement {
-        Self::signature_for(self.editor.clone(), &self.signature, false)
-    }
-
-    pub(super) fn signature_for(
-        editor: gpui::Entity<gpui_component::input::EditorState>,
-        help: &Signature,
-        cell: bool,
-    ) -> impl IntoElement + use<> {
+        let editor = self.editor.clone();
+        let help = &self.signature;
+        let cell = self.cell.is_some();
         let docs = help.documentation.clone();
         let signature = gpui::StyledText::new(help.label.clone()).with_highlights(
             help.active.clone().map(|range| {
@@ -101,9 +96,7 @@ impl Workspace {
 
     pub(super) fn signature_help(&mut self, client: &Ty, cx: &mut Context<Self>) {
         let client = client.clone();
-        let editor = self.editor.read(cx);
-        let text = editor.text().clone();
-        let cursor = editor.cursor();
+        let (text, cursor) = Self::source(self.editor.read(cx), self.cell.as_deref());
         self.signature_task = cx.spawn(async move |this, cx| {
             smol::Timer::after(Duration::from_millis(90)).await;
             let signature = Signature::for_call(&client, text, cursor)

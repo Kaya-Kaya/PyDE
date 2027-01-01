@@ -4,6 +4,59 @@ use gpui::{App, px};
 use lsp_types::{Diagnostic, DiagnosticSeverity};
 
 #[gpui::test]
+fn notebook_code_actions_use_the_python_menu_and_edit_only_the_target_cell(
+    cx: &mut gpui::TestAppContext,
+) {
+    cx.update(gpui_component::init);
+    cx.update(bind_keys);
+    let doc = Document::untitled(crate::document::FileKind::Notebook);
+    let (view, cx) =
+        cx.add_window_view(move |window, cx| Workspace::with_document(doc, window, cx));
+    cx.run_until_parked();
+    cx.simulate_input("first = 42");
+    cx.simulate_keystrokes("escape b");
+    cx.run_until_parked();
+    let controls = view.read_with(cx, |w, cx| {
+        w.notebook.as_ref().unwrap().read(cx).cell_controls(1)
+    });
+    let source = "import os\nprint(first)";
+    cx.update(|window, cx| {
+        controls.update(cx, |controls, cx| {
+            controls.editor.update(cx, |editor, cx| {
+                editor.set_value(source, window, cx);
+                editor.set_selected_range(2..2, cx);
+            });
+            controls.set_actions(crate::language::Actions::with_test_fix(source.into()), cx);
+        })
+    });
+    cx.run_until_parked();
+    let bulb = cx.debug_bounds("code-actions").unwrap().center();
+    cx.simulate_click(bulb, Default::default());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("action-menu").is_some());
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("action-menu").is_none());
+    cx.simulate_keystrokes(if cfg!(target_os = "macos") {
+        "cmd-."
+    } else {
+        "ctrl-."
+    });
+    cx.run_until_parked();
+    let menu = cx.debug_bounds("action-menu").unwrap().center();
+    cx.simulate_click(menu, Default::default());
+    cx.run_until_parked();
+    view.read_with(cx, |w, cx| {
+        let book = w.notebook.as_ref().unwrap().read(cx);
+        assert_eq!(book.cell_editor(0).read(cx).value().as_ref(), "first = 42");
+        assert_eq!(
+            book.cell_editor(1).read(cx).value().as_ref(),
+            "print(first)"
+        );
+    });
+}
+
+#[gpui::test]
 fn notebook_tab_completes_in_focused_cell_and_saves_local_edits(cx: &mut gpui::TestAppContext) {
     cx.update(gpui_component::init);
     cx.update(bind_keys);
@@ -617,12 +670,16 @@ fn gutter_and_shortcut_offer_an_undoable_fix(cx: &mut gpui::TestAppContext) {
     cx.update(gpui_component::init);
     let source = "import os\nprint('😀')";
     let (view, cx) = cx.add_window_view(|window, cx| {
-        let mut w = Workspace::with_document(Document::default(), window, cx);
-        w.actions = std::rc::Rc::new(crate::language::Actions::with_test_fix(source.into()));
+        let w = Workspace::with_document(Document::default(), window, cx);
+        w.python_editor
+            .as_ref()
+            .unwrap()
+            .update(cx, |controls, cx| {
+                controls.set_actions(crate::language::Actions::with_test_fix(source.into()), cx)
+            });
         w.editor.update(cx, |e, cx| {
             e.set_value(source, window, cx);
             e.set_selected_range(2..2, cx);
-            e.lsp_mut().code_action_providers = vec![w.actions.clone()];
         });
         w
     });
@@ -1702,7 +1759,14 @@ fn class_method_completion_selects_body_and_undo_restores_prefix(cx: &mut gpui::
     cx.simulate_input("class Person:\n    def");
     cx.simulate_keystrokes("space");
     cx.run_until_parked();
-    assert!(view.read_with(cx, |w, _| w.completion.is_some()));
+    assert!(view.read_with(cx, |w, cx| {
+        w.python_editor
+            .as_ref()
+            .unwrap()
+            .read(cx)
+            .completion
+            .is_some()
+    }));
     for ch in ["_", "_", "e", "q"] {
         cx.simulate_input(ch);
     }
@@ -1792,7 +1856,9 @@ fn loop_snippet_keeps_indentation_and_selects_each_stop(cx: &mut gpui::TestAppCo
         "pass"
     );
     cx.simulate_keystrokes("escape");
-    assert!(view.read_with(cx, |workspace, _| workspace.snippet.is_none()));
+    assert!(view.read_with(cx, |w, cx| {
+        w.python_editor.as_ref().unwrap().read(cx).snippet.is_none()
+    }));
 }
 
 #[gpui::test]

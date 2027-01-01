@@ -1,6 +1,6 @@
 //! GPUI's stock completion overlay truncates stacked documentation to one line.
 //! Keep its completion results and insertion logic, but lay out both panes here.
-use super::{Workspace, hover_popup::markdown_view, typography};
+use super::{PythonEditor, hover_popup::markdown_view, typography};
 use gpui::{
     AvailableSpace, Context, Entity, InteractiveElement, IntoElement, ParentElement,
     ScrollStrategy, SharedString, StatefulInteractiveElement, Styled, UniformListScrollHandle,
@@ -20,7 +20,7 @@ pub(super) struct Menu {
     lookup: Option<gpui::Task<()>>,
 }
 
-impl Workspace {
+impl PythonEditor {
     pub(super) fn track_completions(editor: &Entity<EditorState>, cx: &mut Context<Self>) {
         cx.observe(editor, |this, editor, cx| {
             let state = editor.read(cx);
@@ -89,9 +89,8 @@ impl Workspace {
             )
         {
             let name = item.label.clone();
-            let snapshot = self.editor.read(cx).text().clone();
             let revision = menu.revision;
-            let cursor = menu.cursor;
+            let (snapshot, cursor) = Self::source(self.editor.read(cx), self.cell.as_deref());
             menu.lookup = Some(cx.spawn(async move |this, cx| {
                 smol::Timer::after(std::time::Duration::from_millis(140)).await;
                 if let Some(body) = client.completion_docs(snapshot, cursor, name).await {
@@ -157,7 +156,7 @@ impl Menu {
     pub(super) fn popup(
         &self,
         editor: Entity<EditorState>,
-        cx: &Context<Workspace>,
+        cx: &Context<PythonEditor>,
     ) -> impl IntoElement {
         let selected = self.selected;
         let docs = self.docs.clone();

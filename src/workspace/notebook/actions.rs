@@ -1,120 +1,6 @@
 use super::{Cell, Notebook};
-use gpui::{App, Context, Focusable, InteractiveElement, KeyBinding, Window};
+use gpui::{App, Context, InteractiveElement, KeyBinding, Window};
 use serde_json::Value;
-
-impl Cell {
-    pub(super) fn edited(
-        &mut self,
-        event: &gpui_component::input::InputEditsEvent,
-        window: &mut Window,
-        cx: &mut Context<Notebook>,
-    ) {
-        if let [(edit, text)] = event.edits() {
-            let editor = self.editor.read(cx);
-            if edit.start_byte == edit.old_end_byte
-                && edit.new_end_byte == edit.start_byte + 2
-                && editor.cursor() == edit.start_byte + 1
-                && editor.text() == text
-                && text.slice(edit.start_byte..edit.new_end_byte) == "()"
-                && let Some(receiver) = crate::language::method_receiver(text, edit.start_byte)
-            {
-                self.snippet = None;
-                self.method_name.set(None);
-                self.editor
-                    .update(cx, |e, cx| e.insert(receiver, window, cx));
-                return;
-            }
-            if let Some((session, method)) =
-                super::super::snippets::accepted_snippet(editor, edit, text)
-            {
-                self.method_name
-                    .set(method.then(|| session.selections()[0].start));
-                self.snippet = Some(session);
-                self.select_stop(cx);
-                if method {
-                    self.editor
-                        .update(cx, |e, cx| e.show_completions(window, cx));
-                }
-                return;
-            }
-        }
-        if let Some(session) = &mut self.snippet
-            && (event.edits().len() != session.selections().len()
-                || !event.edits().iter().all(|(edit, _)| {
-                    session.edit(edit.start_byte..edit.old_end_byte, edit.new_end_byte)
-                }))
-        {
-            self.snippet = None;
-            self.method_name.set(None);
-        }
-    }
-
-    fn select_stop(&mut self, cx: &mut Context<Notebook>) {
-        let Some(session) = &self.snippet else { return };
-        self.editor.update(cx, |e, cx| {
-            e.dismiss_completion_overlay(cx);
-            e.set_selections(
-                session
-                    .selections()
-                    .iter()
-                    .cloned()
-                    .map(|range| (range, self.method_name.get().is_some()))
-                    .collect(),
-                cx,
-            );
-        });
-        if session.finished() {
-            self.snippet = None;
-        }
-    }
-
-    pub(super) fn navigate(
-        &mut self,
-        backwards: bool,
-        window: &mut Window,
-        cx: &mut Context<Notebook>,
-    ) {
-        let editor = self.editor.read(cx);
-        if let Some(session) = &self.snippet {
-            let selections = editor.selections();
-            if selections.len() != session.selections().len()
-                || !selections.iter().all(|(range, _)| session.contains(range))
-            {
-                self.snippet = None;
-                self.method_name.set(None);
-            }
-        }
-        if !backwards
-            && editor.completion_menu_state().open
-            && (self.method_name.get().is_some() || self.snippet.is_none())
-        {
-            // The cell's native menu owns the selected item, including any
-            // arrow-key navigation. Accept it through the same path as Enter.
-            cx.stop_propagation();
-            let focus = self.editor.focus_handle(cx);
-            window.defer(cx, move |window, cx| {
-                if focus.is_focused(window) {
-                    focus.dispatch_action(
-                        &gpui_component::input::Enter {
-                            secondary: false,
-                            shift: false,
-                        },
-                        window,
-                        cx,
-                    );
-                }
-            });
-            return;
-        }
-        let Some(session) = &mut self.snippet else {
-            return;
-        };
-        self.method_name.set(None);
-        cx.stop_propagation();
-        session.navigate(backwards);
-        self.select_stop(cx);
-    }
-}
 
 gpui::actions!(
     pyde,
@@ -196,7 +82,7 @@ impl Notebook {
         cx: &mut Context<Self>,
     ) {
         let index = index.min(self.cells.len());
-        let cell = Cell::new(self.format.cell(kind), self.completions.clone(), window, cx);
+        let cell = Cell::new(self.format.cell(kind), window, cx);
         self.cells.insert(index, cell);
         self.structure_changed(cx);
         self.select(index, true, window, cx);
@@ -229,8 +115,6 @@ impl Notebook {
             return;
         }
         cell.data["cell_type"] = Value::from(kind);
-        cell.snippet = None;
-        cell.method_name.set(None);
         cell.rendered = false;
         if kind == "code" {
             cell.clear();
@@ -241,7 +125,7 @@ impl Notebook {
             cell.outputs.clear();
             cell.display_ids.clear();
         }
-        cell.configure(self.completions.clone(), cx);
+        cell.configure(window, cx);
         self.structure_changed(cx);
         self.modified = true;
         self.select(index, false, window, cx);
@@ -285,17 +169,10 @@ impl Notebook {
             }))
             .capture_action(cx.listener(|s, _: &CellCommandMode, w, cx| {
                 cx.stop_propagation();
-                if let Some(cell) = s.cells.get_mut(s.active) {
-                    let state = cell.editor.read(cx);
-                    if state.completion_menu_state().open || state.code_action_menu_state().open {
-                        cell.editor.update(cx, |e, cx| {
-                            e.dismiss_completion_overlay(cx);
-                            e.dismiss_code_action_overlay(cx);
-                        });
-                        return;
-                    }
-                    cell.snippet = None;
-                    cell.method_name.set(None);
+                if let Some(controls) = s.cells.get(s.active).and_then(|c| c.controls.as_ref())
+                    && controls.update(cx, super::super::PythonEditor::escape)
+                {
+                    return;
                 }
                 s.select(s.active, false, w, cx)
             }))
