@@ -116,7 +116,7 @@ impl Icon {
             Self::OpenFolder => "\u{f07c}",
             Self::Search => "\u{f002}",
             Self::FileFind => "\u{f0969}",
-            Self::Grep => "\u{f0af4}",
+            Self::Grep => "\u{f0fb9}",
             Self::File => "\u{f15b}",
             Self::Python => "\u{f0320}",
             Self::Notebook => "\u{e80f}",
