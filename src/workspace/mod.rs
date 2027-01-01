@@ -394,7 +394,17 @@ impl Workspace {
                 }),
             )
             .children(self.search_bar(cx))
-            .child(self.editor_surface(cx))
+            .child(if let Some(book) = &self.notebook {
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .child(book.clone())
+                    .child(self.problem_tracker(cx))
+                    .into_any_element()
+            } else {
+                self.editor_surface(cx).into_any_element()
+            })
     }
 
     fn editor_surface(&self, cx: &Context<Self>) -> impl IntoElement {
@@ -447,19 +457,13 @@ impl Workspace {
             .as_ref()
             .and_then(|tabs| tabs.upgrade())
             .and_then(|tabs| tabs.read(cx).split_state(cx));
-        let left = self
-            .notebook
-            .as_ref()
-            .map(|book| {
-                div()
-                    .relative()
-                    .size_full()
-                    .child(book.clone())
-                    .child(self.problem_tracker(cx))
-                    .into_any_element()
-            })
-            .unwrap_or_else(|| self.editor_pane(cx).into_any_element());
-        Self::split_panes(left, self.right_panel(cx), output_width, split).into_any_element()
+        Self::split_panes(
+            self.editor_pane(cx),
+            self.right_panel(cx),
+            output_width,
+            split,
+        )
+        .into_any_element()
     }
 
     fn right_panel(&self, cx: &Context<Self>) -> gpui::AnyElement {

@@ -2,6 +2,7 @@ mod actions;
 mod execution;
 mod language;
 mod output;
+mod search;
 mod view;
 use super::{Workspace, typography};
 use crate::{
@@ -20,6 +21,7 @@ struct Cell {
     rendered: bool,
     editor: Entity<EditorState>,
     problem_highlight: gpui_component::input::RangeDecorationCollection,
+    search_outline: gpui_component::input::RangeDecorationCollection,
     collapsed: bool,
     outputs: Vec<output::Output>,
     display_ids: Vec<Option<String>>,
@@ -53,6 +55,7 @@ impl Cell {
         let size = cx.global::<crate::settings::Settings>().tab_size();
         let editor = cx.new(|cx| {
             EditorState::new(window, cx)
+                .searchable(false)
                 .language("text")
                 .line_number(false)
                 .folding(false)
@@ -69,12 +72,14 @@ impl Cell {
             };
             match event {
                 InputEvent::Change => {
+                    this.refresh_search(cx);
                     if this.cells[i].code() {
                         this.update_source(cx);
                     }
                     cx.notify();
                 }
                 InputEvent::Focus => {
+                    this.cells[i].rendered = false;
                     this.active = i;
                     this.editing = true;
                     cx.notify();
@@ -93,6 +98,9 @@ impl Cell {
             rendered: data["cell_type"] == "markdown",
             data,
             problem_highlight: editor.update(cx, |e, cx| {
+                e.create_range_decorations_collection(Vec::new(), cx)
+            }),
+            search_outline: editor.update(cx, |e, cx| {
                 e.create_range_decorations_collection(Vec::new(), cx)
             }),
             editor,
@@ -127,6 +135,7 @@ pub(super) struct Notebook {
     prompt: Option<(String, Entity<InputState>)>,
     error: Option<String>,
     services: language::Services,
+    search: Option<search::Search>,
 }
 
 impl Notebook {
@@ -178,6 +187,7 @@ impl Notebook {
                 prompt: None,
                 error: None,
                 services: Default::default(),
+                search: None,
             };
             book.saved(cx);
             book.focus_active(window, cx);

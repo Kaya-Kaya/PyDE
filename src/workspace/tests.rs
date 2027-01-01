@@ -562,6 +562,73 @@ fn edge_tabs_preserve_edits_and_do_not_resize_the_editor(cx: &mut gpui::TestAppC
 }
 
 #[gpui::test]
+fn notebook_find_and_replace_spans_cells_but_not_outputs(cx: &mut gpui::TestAppContext) {
+    cx.update(gpui_component::init);
+    cx.update(bind_keys);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("search.ipynb");
+    let source = serde_json::json!({"nbformat":4,"nbformat_minor":5,"metadata":{},"cells":[
+        {"id":"a","cell_type":"code","source":"foo = 'foo'","metadata":{},"execution_count":1,"outputs":[{"output_type":"stream","name":"stdout","text":"foo"}]},
+        {"id":"b","cell_type":"markdown","source":"# Foo","metadata":{}},
+        {"id":"c","cell_type":"raw","source":"food foo","metadata":{}}
+    ]});
+    std::fs::write(&path, source.to_string()).unwrap();
+    let doc = Document::open(&path).unwrap();
+    let (view, cx) = cx.add_window_view(move |w, cx| Workspace::with_document(doc, w, cx));
+    cx.run_until_parked();
+    let book = view.read_with(cx, |w, _| w.notebook.clone().unwrap());
+    let label =
+        |cx: &mut gpui::VisualTestContext| book.read_with(cx, |book, cx| book.search_label(cx));
+    cx.simulate_keystrokes(if cfg!(target_os = "macos") {
+        "cmd-f"
+    } else {
+        "ctrl-f"
+    });
+    cx.run_until_parked();
+    assert!(
+        cx.debug_bounds("search-panel").unwrap().bottom()
+            <= cx.debug_bounds("cell-editor-0").unwrap().top()
+    );
+    cx.simulate_input("foo");
+    cx.run_until_parked();
+    assert_eq!(label(cx), "1/5");
+    for (key, expected) in [
+        ("shift-enter", "5/5"),
+        ("enter", "1/5"),
+        ("enter", "2/5"),
+        ("enter", "3/5"),
+    ] {
+        cx.simulate_keystrokes(key);
+        cx.run_until_parked();
+        assert_eq!(label(cx), expected);
+    }
+    assert!(cx.debug_bounds("cell-editor-1").is_some());
+    for name in ["Match whole word", "Toggle replace"] {
+        let point = cx.debug_bounds(name).unwrap().center();
+        cx.simulate_click(point, Default::default());
+        cx.run_until_parked();
+    }
+    cx.simulate_input("bar");
+    cx.dispatch_action(gpui_component::input::ReplaceNext);
+    cx.run_until_parked();
+    assert_eq!(label(cx), "1/3");
+    cx.dispatch_action(gpui_component::input::ReplaceAll);
+    cx.run_until_parked();
+    assert_eq!(label(cx), "0/0");
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("search-panel").is_none());
+    cx.dispatch_action(super::Save);
+    cx.run_until_parked();
+    let saved: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    assert_eq!(saved["cells"][0]["source"], "bar = 'bar'");
+    assert_eq!(saved["cells"][0]["outputs"], source["cells"][0]["outputs"]);
+    assert_eq!(saved["cells"][1]["source"], "# bar");
+    assert_eq!(saved["cells"][2]["source"], "food bar");
+}
+
+#[gpui::test]
 fn search_keys_navigate_and_replace_without_editing_the_query(cx: &mut gpui::TestAppContext) {
     cx.update(gpui_component::init);
     cx.update(bind_keys);

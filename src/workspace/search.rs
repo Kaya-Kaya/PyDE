@@ -62,7 +62,10 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let state = self.editor.read(cx);
-        let selected = state.selected_text().to_string();
+        let selected = self.notebook.as_ref().map_or_else(
+            || state.selected_text().to_string(),
+            |book| book.read(cx).selected_text(cx),
+        );
         let insensitive = state.search_session().case_insensitive;
         let replace = replace && state.is_replaceable();
         if let Some(controls) = &self.python_editor {
@@ -88,6 +91,9 @@ impl Workspace {
 
     pub(super) fn close_search(&mut self, cx: &mut Context<Self>) {
         if self.editor.read(cx).search_session().is_active() {
+            if let Some(book) = &self.notebook {
+                book.update(cx, |b, cx| b.close_search(cx));
+            }
             self.editor.update(cx, |e, cx| e.close_search(cx));
             self.search.outline.clear(cx);
             cx.notify();
@@ -98,6 +104,12 @@ impl Workspace {
         let query = self.search.query.read(cx).value();
         self.editor
             .update(cx, |e, cx| e.set_search_query(query, insensitive, cx));
+        if let Some(book) = &self.notebook {
+            let session = self.editor.read(cx).search_session();
+            let query = session.query.clone();
+            let whole = session.is_whole_word();
+            book.update(cx, |b, cx| b.search(query, insensitive, whole, cx));
+        }
         self.refresh_match(cx);
     }
 
@@ -119,6 +131,10 @@ impl Workspace {
     }
 
     fn navigate_match(&mut self, backwards: bool, cx: &mut Context<Self>) {
+        if let Some(book) = &self.notebook {
+            book.update(cx, |b, cx| b.navigate_match(backwards, cx));
+            return;
+        }
         self.editor.update(cx, |e, cx| {
             if backwards {
                 e.previous_search_match(cx);
@@ -131,6 +147,10 @@ impl Workspace {
 
     fn replace_matches(&mut self, all: bool, window: &mut Window, cx: &mut Context<Self>) {
         let value = self.search.replacement.read(cx).value();
+        if let Some(book) = &self.notebook {
+            book.update(cx, |b, cx| b.replace_matches(all, &value, window, cx));
+            return;
+        }
         self.editor.update(cx, |e, cx| {
             if all {
                 e.replace_all_search_matches(&value, window, cx);
@@ -161,7 +181,11 @@ impl Workspace {
         let replace = session.replace_mode && editor.is_replaceable();
         let insensitive = session.case_insensitive;
         let whole = session.is_whole_word();
-        let matches = !session.matcher.is_empty();
+        let label = self.notebook.as_ref().map_or_else(
+            || session.matcher.label(),
+            |book| book.read(cx).search_label(cx),
+        );
+        let matches = label != "0/0";
         let button = |label: &'static str, icon: Icon, selected: bool| {
             let hover = cx.theme().accent;
             div()
@@ -217,7 +241,7 @@ impl Workspace {
                         cx.listener(move |this, _, _, cx| {
                             this.editor
                                 .update(cx, |e, cx| e.set_search_whole_word(!whole, cx));
-                            this.refresh_match(cx);
+                            this.update_query(insensitive, cx);
                         }),
                     )),
             );
@@ -253,22 +277,19 @@ impl Workspace {
                         .when(!matches, |b| b.opacity(0.5))
                         .on_click(cx.listener(|this, _, _, cx| this.navigate_match(false, cx))),
                 )
-                .child(
-                    div()
-                        .text_size(typography::secondary(cx))
-                        .child(session.matcher.label()),
-                )
+                .child(div().text_size(typography::secondary(cx)).child(label))
                 .child(
                     button("Close search", Icon::Close, false).on_click(cx.listener(
                         |this, _, window, cx| {
                             this.close_search(cx);
-                            this.editor.focus_handle(cx).focus(window, cx);
+                            this.document_focus(cx).focus(window, cx);
                         },
                     )),
                 );
         Some(
             div()
                 .id("search-panel")
+                .debug_selector(|| "search-panel".into())
                 .key_context("SearchPanel")
                 .flex()
                 .flex_col()
@@ -291,7 +312,7 @@ impl Workspace {
                 .capture_action(cx.listener(|this, _: &Escape, window, cx| {
                     cx.stop_propagation();
                     this.close_search(cx);
-                    this.editor.focus_handle(cx).focus(window, cx);
+                    this.document_focus(cx).focus(window, cx);
                 }))
                 .capture_action(cx.listener(|this, _: &IndentInline, window, cx| {
                     cx.stop_propagation();

@@ -60,6 +60,7 @@ impl Notebook {
     }
 
     pub(super) fn structure_changed(&mut self, cx: &mut Context<Self>) {
+        self.sync_search(cx);
         self.attach_providers(cx);
         self.update_source(cx);
     }

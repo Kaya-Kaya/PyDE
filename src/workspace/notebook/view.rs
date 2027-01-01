@@ -216,7 +216,7 @@ impl Notebook {
         let running = self.running == Some(id);
         let code = cell.code();
         let markdown = cell.data["cell_type"] == "markdown";
-        let rendered = cell.rendered;
+        let rendered = cell.rendered && !self.show_source(index);
         let colors = cx.theme();
         let font = typography::interface(cx);
         let count = if running {

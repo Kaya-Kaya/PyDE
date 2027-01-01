@@ -23,6 +23,24 @@ gpui::actions!(
 pub(in crate::workspace) fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new(
+            if cfg!(target_os = "macos") {
+                "cmd-f"
+            } else {
+                "ctrl-f"
+            },
+            gpui_component::input::Search,
+            Some("NotebookCommand"),
+        ),
+        KeyBinding::new(
+            if cfg!(target_os = "macos") {
+                "cmd-shift-f"
+            } else {
+                "ctrl-h"
+            },
+            gpui_component::input::Replace,
+            Some("NotebookCommand"),
+        ),
+        KeyBinding::new(
             "ctrl-enter",
             RunCell,
             Some("NotebookCommand || Notebook > Input"),

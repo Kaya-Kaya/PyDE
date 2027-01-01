@@ -130,7 +130,7 @@ impl Shortcut {
 
     fn group(&self) -> Option<Group> {
         let action = self.original.action().name();
-        if self.context.starts_with("Notebook") {
+        if self.context.starts_with("Notebook") && action.starts_with("pyde::") {
             return Some(Group::Notebook);
         }
         if action == "ui::Confirm" && self.context == "PopupMenu" {
